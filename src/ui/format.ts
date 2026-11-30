@@ -10,6 +10,26 @@ export function fmtMoney(v: number | string | null | undefined): string {
   return Math.round(n).toLocaleString('vi-VN')
 }
 
+// Tiền CÓ THỂ LẺ: phân tách nghìn '.', thập phân ',' (vi-VN). Dùng cho đơn giá chưa VAT (thường lẻ,
+// vd 2.166.666,67 = 2.340.000 ÷ 1,08). `maxDecimals` mặc định 2 (khớp cột NUMERIC(15,2)).
+export function fmtMoneyDec(v: number | string | null | undefined, maxDecimals = 2): string {
+  if (v === null || v === undefined || v === '') return ''
+  const n = typeof v === 'string' ? Number(v) : v
+  if (!Number.isFinite(n)) return ''
+  return n.toLocaleString('vi-VN', { maximumFractionDigits: maxDecimals })
+}
+
+// Bóc chuỗi người dùng gõ (có thể '.' phân tách nghìn + ',' thập phân, HOẶC '.' thập phân) -> số | null.
+// Quy tắc: có ',' => kiểu vi-VN ('.' nghìn, ',' thập phân). Không ',' mà nhiều '.' => coi '.' là nghìn.
+export function parseDecMoney(s: string): number | null {
+  let t = String(s ?? '').replace(/[^\d.,]/g, '')
+  if (!t) return null
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.')
+  else { const p = t.split('.'); if (p.length > 2) t = p.join('') }
+  const n = Number(t)
+  return Number.isFinite(n) ? n : null
+}
+
 // Ngày: luôn DD/MM/YYYY (không theo locale trình duyệt). Nhận ISO/Date/chuỗi.
 export function fmtDate(v: string | Date | null | undefined): string {
   if (!v) return ''

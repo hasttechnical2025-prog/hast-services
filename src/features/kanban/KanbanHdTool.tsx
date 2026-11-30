@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { Copy, AlertCircle, CheckCircle, Clock, ArrowRight, User, Users, Hash, CheckSquare, Layers, FileText, RefreshCw, Landmark, Pencil, Download, Upload, Info, GripVertical, Send, Lock, LockOpen, Scissors } from "lucide-react"
-import { SearchInput, DateRangeField } from "@/ui"
+import { SearchInput, DateRangeField, MoneyInput } from "@/ui"
 import { exportRowsToExcel } from "@/lib/excel"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -2959,12 +2959,11 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                                   <div className="grid grid-cols-2 gap-2">
                                     <label className="flex flex-col gap-1">
                                       <span className="t3 text-slate-400">Đơn giá</span>
-                                      <Input
+                                      <MoneyInput
                                         value={editName.gia}
-                                        onChange={e => setEditName({ ...editName, gia: e.target.value })}
+                                        onChange={v => setEditName({ ...editName, gia: v })}
                                         placeholder="Đơn giá"
-                                        inputMode="numeric"
-                                        className="h-9 bg-white text-xs text-right"
+                                        className="h-9 text-xs"
                                       />
                                     </label>
                                     <label className="flex flex-col gap-1">

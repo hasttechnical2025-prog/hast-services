@@ -8,7 +8,7 @@ import { LOAI_HD_BAO_TRI, nghiBaoTri, coBaoTriThang, moTaLichBaoTri, fmtThang } 
 import { CustomerCombobox } from './CustomerCombobox'
 import { MaterialCombobox } from './MaterialCombobox'
 import { createCustomer, saveJob, importPdf, fetchMayStatus, addKhoItem, closeGiamDinh, checkReport, type ReportDup } from './api'
-import { fmtDate } from '@/ui'
+import { fmtDate, MoneyInput } from '@/ui'
 import { emptyForm, emptyVatTu, todayVN, LOAI_CV_CAN_VAT_TU, RENTAL_LOAI_HD, kmZeroRule, type Job, type JobForm as JForm } from './types'
 
 type GdItem = { id: string; ma_hang: string; ten_hang: string; so_luong: number; selected: boolean }
@@ -406,7 +406,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
                     <div className="flex gap-2 items-end">
                       <div className="flex-1 min-w-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Mã hàng hóa (Kho)</label><MaterialCombobox inventory={inventory} value={vt.ma_hang} onChange={v => setVt(index, 'ma_hang', v)} committed={committed} /></div>
                       <div className="w-16 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">SL</label><input type="number" min={1} className="w-full h-9 px-2 text-sm rounded-md border border-slate-200 bg-white outline-none focus:border-blue-500" value={vt.so_luong} onChange={e => setVt(index, 'so_luong', e.target.value)} /></div>
-                      <div className="w-28 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Đơn giá</label><input inputMode="numeric" placeholder="0" className="w-full h-9 px-2 text-sm rounded-md border border-slate-200 bg-white outline-none focus:border-blue-500 text-right" value={vt.don_gia === '' ? '' : Number(vt.don_gia).toLocaleString('vi-VN')} onChange={e => setVt(index, 'don_gia', e.target.value.replace(/\D/g, ''))} /></div>
+                      <div className="w-28 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Đơn giá</label><MoneyInput value={vt.don_gia} onChange={v => setVt(index, 'don_gia', v)} /></div>
                       <div className="w-20 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">VAT %</label><input type="number" min={0} step="0.1" placeholder="0" className="w-full h-9 px-2 text-sm rounded-md border border-slate-200 bg-white outline-none focus:border-blue-500" value={vt.vat} onChange={e => setVt(index, 'vat', e.target.value)} /></div>
                       <div className="w-32 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Thành tiền</label><div className="h-9 flex items-center justify-end px-2 rounded-md border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700 whitespace-nowrap overflow-hidden">{thanhTien.toLocaleString('vi-VN')} đ</div></div>
                       <label className="shrink-0 flex items-center gap-1.5 h-9 cursor-pointer select-none"><input type="checkbox" checked={vt.hoa_don} onChange={e => setVt(index, 'hoa_don', e.target.checked)} className="w-4 h-4 accent-blue-600" /><span className="text-xs font-medium text-slate-600">HĐ</span></label>
