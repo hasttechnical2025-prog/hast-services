@@ -14,19 +14,19 @@ export async function POST() {
     const session = await requireRole('admin', 'tech_admin')
     if (!session) return NextResponse.json({ error: 'Không có quyền' }, { status: 401 })
     if (!chamcongConfigured()) {
-      return NextResponse.json({ error: 'Chưa cấu hình CHAMCONG_SUPABASE_URL/KEY trên server' }, { status: 400 })
+      return NextResponse.json({ error: 'Chưa cấu hình đích đồng bộ chấm công trên server' }, { status: 400 })
     }
 
     const { data, error } = await supabaseAdmin
       .from('soct_nghi_phep')
-      .select('id, loai, tu_ngay, den_ngay, buoi, soct_users!user_id ( full_name )')
+      .select('id, loai, tu_ngay, den_ngay, buoi, soct_users!user_id ( full_name, ma_cham_cong )')
       .eq('trang_thai', 'da_duyet')
       .range(0, 9999)
     if (error) throw error
 
     const dons: DonNghi[] = ((data || []) as any[]).map(r => ({
       id: r.id, loai: r.loai as LoaiNghi, tu_ngay: r.tu_ngay, den_ngay: r.den_ngay,
-      buoi: r.buoi as Buoi, full_name: r.soct_users?.full_name || '',
+      buoi: r.buoi as Buoi, full_name: r.soct_users?.full_name || '', ma_cham_cong: r.soct_users?.ma_cham_cong || null,
     }))
 
     const res = await reconcileNghiPhep(dons)

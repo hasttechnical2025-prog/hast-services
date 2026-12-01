@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     const onlyKtv = searchParams.get('ktv') === 'true'
 
     const columns = session.role === 'admin'
-      ? 'id, full_name, role, username, telegram_id, is_active, kd_quan_ly'
+      ? 'id, full_name, role, username, telegram_id, is_active, kd_quan_ly, ma_cham_cong'
       : 'id, full_name, role'
 
     let query = supabaseAdmin.from('soct_users').select(columns)
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json()
-    const { full_name, role, username, password, telegram_id, kd_quan_ly } = body
+    const { full_name, role, username, password, telegram_id, kd_quan_ly, ma_cham_cong } = body
 
     if (!full_name || !role || !username || !password) {
       return NextResponse.json({ error: 'Thiếu thông tin bắt buộc' }, { status: 400 })
@@ -64,8 +64,9 @@ export async function POST(request: Request) {
         password: hashPassword(password),
         telegram_id: telegram_id || null,
         kd_quan_ly: role === 'kinh_doanh' ? !!kd_quan_ly : false,   // cờ chỉ có ý nghĩa với kinh_doanh
+        ma_cham_cong: role === 'ktv' ? (String(ma_cham_cong || '').trim().toUpperCase() || null) : null, // mã nối chấm công, chỉ KTV
       })
-      .select('id, full_name, role, username, telegram_id, kd_quan_ly')
+      .select('id, full_name, role, username, telegram_id, kd_quan_ly, ma_cham_cong')
       .single()
 
     if (error) {
@@ -92,7 +93,7 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json()
-    const { id, full_name, role, username, password, telegram_id, is_active, kd_quan_ly } = body
+    const { id, full_name, role, username, password, telegram_id, is_active, kd_quan_ly, ma_cham_cong } = body
 
     if (!id) {
       return NextResponse.json({ error: 'Thiếu ID nhân viên' }, { status: 400 })
@@ -131,6 +132,10 @@ export async function PUT(request: Request) {
     if (kd_quan_ly !== undefined || role !== undefined) {
       updates.kd_quan_ly = (willBeRole === 'kinh_doanh') ? !!kd_quan_ly : false
     }
+    // Mã nối chấm công — chỉ có nghĩa với KTV; role khác -> null.
+    if (ma_cham_cong !== undefined || role !== undefined) {
+      updates.ma_cham_cong = (willBeRole === 'ktv') ? (String(ma_cham_cong || '').trim().toUpperCase() || null) : null
+    }
 
     // Nếu có mật khẩu mới, băm mật khẩu
     if (password && password.trim() !== '') {
@@ -141,7 +146,7 @@ export async function PUT(request: Request) {
       .from('soct_users')
       .update(updates)
       .eq('id', id)
-      .select('id, full_name, role, username, telegram_id, is_active, kd_quan_ly')
+      .select('id, full_name, role, username, telegram_id, is_active, kd_quan_ly, ma_cham_cong')
       .single()
 
     if (error) {

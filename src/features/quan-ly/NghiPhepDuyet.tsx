@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { Check, X, CalendarClock, RefreshCw, UploadCloud, Trash2 } from "lucide-react"
+import { Check, X, CalendarClock, RefreshCw, UploadCloud, Trash2, PlugZap } from "lucide-react"
 import { useRealtimeRefetch } from "@/lib/useRealtime"
 import { LEAVE_TOPIC, LEAVE_EVENT } from "@/lib/realtime"
 import { LOAI_LABEL, moTaKhoang, type LoaiNghi, type Buoi } from "@/lib/nghi-phep"
@@ -45,6 +45,8 @@ export default function NghiPhepDuyet({ notify, onPending, isAdmin }: {
   const [rejectReason, setRejectReason] = useState("")
   const [del, setDel] = useState<Don | null>(null)   // đơn đang chờ xác nhận XÓA (admin)
   const [syncing, setSyncing] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [checkRes, setCheckRes] = useState<{ target: string; reachable: boolean; ping_err: string | null; ktv_total: number; ktv_thieu_ma: string[] } | null>(null)
 
   const fetchData = useCallback(async () => {
     try {
@@ -105,6 +107,24 @@ export default function NghiPhepDuyet({ notify, onPending, isAdmin }: {
     } catch { notify?.('error', 'Lỗi kết nối!') } finally { setSyncing(false) }
   }
 
+  // KIỂM TRA KẾT NỐI (preflight): đích hiện tại + webhook phản hồi + KTV chưa gắn mã.
+  const TARGET_LABEL: Record<string, string> = { webhook: 'App Chấm công 2027', legacy: 'App Chấm công cũ', none: 'Chưa cấu hình' }
+  const doCheck = async () => {
+    setChecking(true)
+    try {
+      const res = await fetch('/api/admin/nghi-phep/kiem-tra')
+      const j = await res.json()
+      if (res.ok) {
+        setCheckRes(j)
+        const tgt = TARGET_LABEL[j.target] || j.target
+        if (j.target === 'none') notify?.('error', 'Chưa cấu hình đích đồng bộ chấm công trên server.')
+        else if (!j.reachable) notify?.('error', `${tgt}: kết nối LỖI${j.ping_err ? ` — ${j.ping_err}` : ''}.`)
+        else if (j.ktv_thieu_ma?.length) notify?.('error', `${tgt}: kết nối OK, nhưng ${j.ktv_thieu_ma.length} KTV chưa gắn mã.`)
+        else notify?.('success', `${tgt}: kết nối OK, cả ${j.ktv_total} KTV đã gắn mã.`)
+      } else notify?.('error', j.error || 'Không kiểm tra được')
+    } catch { notify?.('error', 'Lỗi kết nối!') } finally { setChecking(false) }
+  }
+
   const DonCard = ({ d, actionable, status }: { d: Don; actionable: boolean; status?: boolean }) => (
     <div className="bg-white rounded-xl border border-slate-200 p-3">
       <div className="flex items-start justify-between gap-2">
@@ -151,10 +171,30 @@ export default function NghiPhepDuyet({ notify, onPending, isAdmin }: {
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-bold text-slate-700">Đơn chờ duyệt {pending.length > 0 && <span className="ml-1 text-rose-600">({pending.length})</span>}</h3>
         <div className="flex items-center gap-1.5">
+          <button onClick={doCheck} disabled={checking} className="h-9 w-9 p-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-40" title="Kiểm tra kết nối app Chấm công (đích, phản hồi, KTV thiếu mã)"><PlugZap className={`w-4 h-4 ${checking ? 'animate-pulse' : ''}`} /></button>
           <button onClick={doSync} disabled={syncing} className="h-9 w-9 p-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-40" title="Đồng bộ nghỉ phép đã duyệt sang app Chấm công (tự chấm P)"><UploadCloud className={`w-4 h-4 ${syncing ? 'animate-pulse' : ''}`} /></button>
           <button onClick={fetchData} className="h-9 px-3 gap-1.5 text-xs font-medium inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" title="Tải lại"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Tải lại</button>
         </div>
       </div>
+
+      {checkRes && (() => {
+        const ok = checkRes.target !== 'none' && checkRes.reachable && (checkRes.ktv_thieu_ma?.length || 0) === 0
+        const warn = checkRes.target !== 'none' && checkRes.reachable && (checkRes.ktv_thieu_ma?.length || 0) > 0
+        const tone = ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : warn ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-rose-50 border-rose-200 text-rose-800'
+        return (
+          <div className={`rounded-xl border p-3 text-xs ${tone} flex items-start justify-between gap-2`}>
+            <div className="space-y-1">
+              <div className="font-semibold">Đích: {TARGET_LABEL[checkRes.target] || checkRes.target} · {checkRes.target === 'none' ? 'chưa cấu hình' : checkRes.reachable ? 'kết nối OK' : `kết nối LỖI${checkRes.ping_err ? ` (${checkRes.ping_err})` : ''}`}</div>
+              {checkRes.target !== 'none' && (
+                (checkRes.ktv_thieu_ma?.length || 0) === 0
+                  ? <div>Cả {checkRes.ktv_total} KTV đang hoạt động đã gắn mã chấm công.</div>
+                  : <div>{checkRes.ktv_thieu_ma.length}/{checkRes.ktv_total} KTV <b>chưa gắn mã</b>: {checkRes.ktv_thieu_ma.join(', ')}</div>
+              )}
+            </div>
+            <button onClick={() => setCheckRes(null)} className="shrink-0 text-current/60 hover:text-current" title="Đóng"><X className="w-4 h-4" /></button>
+          </div>
+        )
+      })()}
 
       {loading && pending.length === 0 ? (
         <div className="text-center text-sm text-slate-400 py-8"><RefreshCw className="w-5 h-5 animate-spin mx-auto mb-1.5 text-blue-600" />Đang tải đơn nghỉ phép...</div>

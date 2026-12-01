@@ -91,7 +91,7 @@ export async function PUT(request: Request) {
       .update({ trang_thai, nguoi_duyet_id: session.id, ghi_chu_duyet: ghi_chu, decided_at: new Date().toISOString() })
       .eq('id', id)
       .eq('trang_thai', 'cho_duyet') // chỉ duyệt đơn đang chờ (tránh double)
-      .select('id, user_id, loai, tu_ngay, den_ngay, buoi, so_ngay, soct_users!user_id ( full_name, telegram_id )')
+      .select('id, user_id, loai, tu_ngay, den_ngay, buoi, so_ngay, soct_users!user_id ( full_name, telegram_id, ma_cham_cong )')
       .single()
     if (error) {
       if (error.code === 'PGRST116') return NextResponse.json({ error: 'Đơn đã được xử lý hoặc không tồn tại' }, { status: 409 })
@@ -107,7 +107,7 @@ export async function PUT(request: Request) {
     if (action === 'duyet' && chamcongConfigured()) {
       sync_chamcong = await syncNghiPhepDuyet({
         id: row.id, loai: row.loai as LoaiNghi, tu_ngay: row.tu_ngay, den_ngay: row.den_ngay,
-        buoi: row.buoi as Buoi, full_name: u?.full_name || '',
+        buoi: row.buoi as Buoi, full_name: u?.full_name || '', ma_cham_cong: u?.ma_cham_cong || null,
       })
       if (!sync_chamcong.ok) console.error('Sync nghỉ phép -> chấm công lỗi:', sync_chamcong.err)
     }
