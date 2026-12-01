@@ -11,7 +11,7 @@ export const runtime = 'nodejs'
 // Đẩy TẤT CẢ đơn 'da_duyet' (không lọc ngày) để phần "xóa mồ côi" tính đúng phạm vi.
 export async function POST() {
   try {
-    const session = await requireRole('admin', 'tech_admin')
+    const session = await requireRole('admin')
     if (!session) return NextResponse.json({ error: 'Không có quyền' }, { status: 401 })
     if (!chamcongConfigured()) {
       return NextResponse.json({ error: 'Chưa cấu hình đích đồng bộ chấm công trên server' }, { status: 400 })

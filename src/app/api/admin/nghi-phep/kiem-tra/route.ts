@@ -9,7 +9,7 @@ export const runtime = 'nodejs'
 // danh sách KTV đang hoạt động CHƯA gắn mã chấm công (để không sót khi đồng bộ).
 export async function GET() {
   try {
-    const session = await requireRole('admin', 'tech_admin')
+    const session = await requireRole('admin')
     if (!session) return NextResponse.json({ error: 'Không có quyền' }, { status: 401 })
 
     const ping = await pingChamcong()
