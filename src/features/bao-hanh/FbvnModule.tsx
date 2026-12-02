@@ -4,7 +4,7 @@ import { useToast, SearchInput, ClearFilters } from '@/ui'
 import { useConfirm } from '@/components/ConfirmDialog'
 import DateField from '@/components/DateField'
 import { useShared } from '@/features/_shell/SharedDataProvider'
-import { onAirFromFob, isExpired, vnTodayISO } from '@/lib/bao-hanh'
+import { onAirFromFob, isExpired, vnTodayISO, buildKhoBH } from '@/lib/bao-hanh'
 import { Plus, Upload, FileDown, Download, FileText, ClipboardList, Pencil, Trash2, Search, ShieldCheck, AlertTriangle, X, ArrowLeftRight } from 'lucide-react'
 
 type Tab = 'so' | 'plinvoice' | 'dmhang'
@@ -44,9 +44,12 @@ export function FbvnModule() {
       const [a, b, c] = await Promise.all([
         fetch('/api/admin/bao-hanh/fbvn').then(r => r.json()),
         fetch('/api/admin/bao-hanh/plinvoice').then(r => r.json()),
-        fetch('/api/admin/bao-hanh/dmhang').then(r => r.json()),
+        fetch('/api/admin/bao-hanh/dmhang').then(r => r.json()),  // chỉ danh mục mã thô
       ])
-      setList(a.data || []); setPlinvoice(b.data || []); setDmhang(c.data || []); setDmOrphan(c.orphan || [])
+      const cases = a.data || []
+      // Tồn kho BH tính NGAY TẠI CLIENT từ danh sách ca vừa tải (không đọc bảng fbvn lần 2).
+      const kho = buildKhoBH(c.data || [], cases)
+      setList(cases); setPlinvoice(b.data || []); setDmhang(kho.data); setDmOrphan(kho.orphan)
     } catch { notify('error', 'Lỗi tải dữ liệu') } finally { setLoading(false) }
   }, [notify])
   useEffect(() => { load() }, [load])
@@ -179,6 +182,15 @@ function SoTab({ list, loading, plinvoice, dmhang, ktvOptions, customers, notify
     const res = await fetch(`/api/admin/bao-hanh/fbvn?id=${r.id}`, { method: 'DELETE' })
     if (res.ok) { notify('success', 'Đã xóa'); reload() } else notify('error', 'Lỗi xóa')
   }
+  // Danh sách Sổ KHÔNG mang các cột chỉ form Sửa dùng (text EN/VN, máy, BB…) để nhẹ egress →
+  // bấm Sửa thì nạp FULL dòng theo id. Lỗi mạng → fallback dùng dòng nhẹ (form sẽ báo thiếu).
+  const openEdit = async (r: any) => {
+    try {
+      const res = await fetch(`/api/admin/bao-hanh/fbvn?id=${r.id}`)
+      const j = await res.json()
+      setEditing(res.ok && j.data ? j.data : r)
+    } catch { setEditing(r) }
+  }
   const undoLapTra = async (r: any) => {
     if (!(await confirm('Hủy lắp trả — mở lại trạng thái "đang mượn"?', { confirmLabel: 'Hủy lắp trả', danger: true }))) return
     const res = await fetch('/api/admin/bao-hanh/lap-tra', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, undo: true }) })
@@ -266,7 +278,7 @@ function SoTab({ list, loading, plinvoice, dmhang, ktvOptions, customers, notify
                         {r.lap_tra && <button title="Hủy lắp trả (mở lại đang mượn)" onClick={() => undoLapTra(r)} className="hover:text-amber-600 mr-2"><ArrowLeftRight className="w-4 h-4 inline opacity-40" /></button>}
                         {r.co_claim && <button title="Xuất Form (A)" onClick={() => dl(`/api/admin/bao-hanh/form-a?id=${r.id}`)} className="hover:text-blue-600 mr-2"><FileText className="w-4 h-4 inline" /></button>}
                         {r.co_ban_giao && <button title="Xuất BB Bàn giao" onClick={() => dl(`/api/admin/bao-hanh/bb?id=${r.id}`)} className="hover:text-blue-600 mr-2"><ClipboardList className="w-4 h-4 inline" /></button>}
-                        <button title="Sửa" onClick={() => setEditing(r)} className="hover:text-blue-600 mr-2"><Pencil className="w-4 h-4 inline" /></button>
+                        <button title="Sửa" onClick={() => openEdit(r)} className="hover:text-blue-600 mr-2"><Pencil className="w-4 h-4 inline" /></button>
                         <button title="Xóa" onClick={() => del(r)} className="hover:text-rose-600"><Trash2 className="w-4 h-4 inline" /></button>
                       </td>
                     </tr>

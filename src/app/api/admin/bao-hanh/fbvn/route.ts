@@ -55,12 +55,32 @@ function expiredError(p: any): string | null {
   return null
 }
 
-export async function GET() {
+// Cột cho DANH SÁCH Sổ bảo hành: ĐỦ để hiển thị bảng + lọc/tìm + CSV + nút thao tác.
+// CỐ Ý BỎ các cột chỉ form Sửa dùng (contents/possible_cause/tinh_trang_vi/nguyen_nhan_vi,
+// item_no/fob_date/invoice_no/do_no/don_vi/defect_date, dia_chi/counter/huong_giai_quyet/
+// nguoi_lien_he/dien_thoai/ngay_hen_tra/ghi_chu) + các cột judg_*/att_* đã CHẾT + metadata.
+// Form Sửa nạp full dòng qua GET ?id=; route Xuất Form A/BB tự query theo id. Giảm egress đường
+// nạp Sổ (được gọi mỗi lần mở module + mỗi lần reload sau thao tác).
+const LIST_COLS = [
+  'id', 'ngay', 'ktv', 'serial', 'model', 'product_code', 'on_air',
+  'so_form_a', 'so_bb', 'fbvn_claim_no', 'customer', 'ten_claim', 'ma_tra_ve', 'goods_received_date',
+  'claim_sent', 'goods_received', 'back_to_customer', 'co_claim', 'co_ban_giao',
+  'lap_tra', 'lap_tra_ma', 'lap_tra_sl', 'lap_tra_luc',
+].join(', ')
+
+export async function GET(request: Request) {
   try {
     const session = await requireRole('admin')
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
+    // ?id= : nạp FULL 1 dòng (cho form Sửa — cần mọi cột, kể cả các cột bỏ khỏi danh sách).
+    const id = new URL(request.url).searchParams.get('id')
+    if (id) {
+      const { data, error } = await supabaseAdmin.from('soct_bh_fbvn').select('*').eq('id', id).single()
+      if (error) throw error
+      return NextResponse.json({ data })
+    }
     const rows = await selectAll<any>((from, to) =>
-      supabaseAdmin.from('soct_bh_fbvn').select('*').order('id', { ascending: false }).range(from, to))
+      supabaseAdmin.from('soct_bh_fbvn').select(LIST_COLS).order('id', { ascending: false }).range(from, to))
     return NextResponse.json({ data: rows || [] })
   } catch (error: any) {
     console.error('Error GET bh/fbvn:', error)
