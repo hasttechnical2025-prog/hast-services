@@ -2,15 +2,15 @@
 import { useRef, useState } from 'react'
 import type { Job } from './types'
 
-// Cột "Loại việc" — hover hiện popover vật tư (hoặc Ghi chú cho loại "Khác"). Port từ
-// LoaiViecVatTuCell (admin). Popover position:fixed bám rect (tránh bị bảng cắt).
+// Cột "Loại việc" — hover hiện popover: khối Vật tư và/hoặc khối Ghi chú (mọi loại việc).
+// Port từ LoaiViecVatTuCell (admin). Popover position:fixed bám rect (tránh bị bảng cắt).
 export function LoaiViecCell({ job }: { job: Job }) {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const ref = useRef<HTMLSpanElement>(null)
   const vts = (job.soct_chi_tiet_vat_tu || []).filter(v => !v.da_tra)
   const hasVt = vts.length > 0
   const ghi = String(job.ghi_chu || '').trim()
-  const hasGhi = !hasVt && job.loai_cong_viec === 'Khác' && ghi.length > 0
+  const hasGhi = ghi.length > 0   // MỌI loại việc; hiện độc lập, kể cả khi có vật tư
   const has = hasVt || hasGhi
   const show = () => {
     if (!has) return
@@ -22,8 +22,8 @@ export function LoaiViecCell({ job }: { job: Job }) {
       className={has ? 'cursor-help border-b border-dotted border-slate-300' : ''}>
       {job.loai_cong_viec || '—'}
       {pos && has && (
-        <div className="fixed z-[80] w-max max-w-[min(92vw,440px)] rounded-lg border border-slate-200 bg-white shadow-xl p-2.5 text-left" style={{ top: pos.top, left: pos.left }}>
-          {hasVt ? (
+        <div className="fixed z-[80] w-max max-w-[min(92vw,440px)] max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white shadow-xl p-2.5 text-left" style={{ top: pos.top, left: pos.left }}>
+          {hasVt && (
             <>
               <div className="t3 font-bold uppercase text-slate-500 mb-1.5">Vật tư ({vts.length})</div>
               <div className="space-y-1">
@@ -38,11 +38,12 @@ export function LoaiViecCell({ job }: { job: Job }) {
                 ))}
               </div>
             </>
-          ) : (
-            <>
+          )}
+          {hasGhi && (
+            <div className={hasVt ? 'mt-2 pt-2 border-t border-slate-200' : ''}>
               <div className="t3 font-bold uppercase text-slate-500 mb-1.5">Ghi chú</div>
               <div className="text-xs text-slate-700 leading-snug whitespace-pre-wrap break-words">{ghi}</div>
-            </>
+            </div>
           )}
         </div>
       )}
