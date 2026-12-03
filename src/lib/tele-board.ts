@@ -29,7 +29,7 @@ async function buildBoardText(today: string): Promise<string> {
     .is('nguon', null)
     .order('created_at', { ascending: true })
 
-  const chuaNhan: string[] = [], dangLam: string[] = [], hoanThanh: string[] = [], chuaHt: string[] = []
+  const chuaNhan: string[] = [], daNhan: string[] = [], dangLam: string[] = [], hoanThanh: string[] = [], chuaHt: string[] = []
   for (const j of (data || []) as any[]) {
     const kh = j.soct_khach_hang
     const tenKh = kh?.soct_khach_cum?.ten_khach_hang || kh?.ten_khach_hang || 'Khách lẻ'
@@ -39,18 +39,19 @@ async function buildBoardText(today: string): Promise<string> {
     const line = `• ${ktv ? '<b>' + esc(ktv) + '</b> - ' : ''}${esc(model)}${model ? ' * ' : ''}${esc(tenKh)}${viec ? ` (${esc(viec)})` : ''}`
     const kq = j.ket_qua || 'Chờ nhận'
     if (kq === 'Chờ nhận') chuaNhan.push(line)
+    else if (kq === 'Đã nhận') daNhan.push(line)  // đã giao/nhận nhưng chưa bắt đầu làm
     else if (kq === 'Hoàn thành') hoanThanh.push(line)
     else if (kq === 'Chưa hoàn thành') chuaHt.push(line)
-    else dangLam.push(line)  // Đã nhận / Đang làm
+    else dangLam.push(line)  // Đang làm
   }
 
   const sec = (icon: string, title: string, arr: string[]) => arr.length ? `\n${icon} <b>${title}</b> (${arr.length})\n${arr.join('\n')}\n` : ''
   const head = `📋 <b>BẢNG VIỆC HÔM NAY · ${dmy(today)}</b>\n`
-  let txt = head + sec('⏳', 'Chưa nhận', chuaNhan) + sec('🔧', 'Đang làm', dangLam) + sec('✅', 'Hoàn thành', hoanThanh) + sec('⚠️', 'Chưa hoàn thành', chuaHt)
-  if (chuaNhan.length + dangLam.length + hoanThanh.length + chuaHt.length === 0) txt += '\n<i>Chưa có việc nào hôm nay.</i>'
+  let txt = head + sec('⏳', 'Chưa nhận', chuaNhan) + sec('✋', 'Đã nhận', daNhan) + sec('🔧', 'Đang làm', dangLam) + sec('✅', 'Hoàn thành', hoanThanh) + sec('⚠️', 'Chưa hoàn thành', chuaHt)
+  if (chuaNhan.length + daNhan.length + dangLam.length + hoanThanh.length + chuaHt.length === 0) txt += '\n<i>Chưa có việc nào hôm nay.</i>'
   // Giới hạn 4096: ngày quá đông thì gộp "Hoàn thành" thành số lượng.
   if (txt.length > 4000) {
-    txt = head + sec('⏳', 'Chưa nhận', chuaNhan) + sec('🔧', 'Đang làm', dangLam) + `\n✅ <b>Hoàn thành:</b> ${hoanThanh.length} việc\n` + sec('⚠️', 'Chưa hoàn thành', chuaHt)
+    txt = head + sec('⏳', 'Chưa nhận', chuaNhan) + sec('✋', 'Đã nhận', daNhan) + sec('🔧', 'Đang làm', dangLam) + `\n✅ <b>Hoàn thành:</b> ${hoanThanh.length} việc\n` + sec('⚠️', 'Chưa hoàn thành', chuaHt)
   }
   return txt.slice(0, 4096)
 }
