@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ClipboardList, CheckCircle2, Clock, Wallet, RefreshCw, Plus, Pencil, Trash2, MapPin, Send, Hand, Hash, FileDown, CalendarArrowDown, CopyX, Boxes, ChevronLeft, AlertTriangle } from 'lucide-react'
+import { ClipboardList, CheckCircle2, Clock, Wallet, RefreshCw, Plus, Pencil, Trash2, MapPin, Send, Hand, Hash, FileDown, CalendarArrowDown, CopyX, Boxes, ChevronLeft, AlertTriangle, Bell } from 'lucide-react'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { fmtThoiLuong } from '@/lib/thoi-gian'
 import { phieuTaoChip, buoiGio, PHIEU_TAO_TONE } from '@/lib/phieu-tao'
@@ -194,6 +194,24 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
       notify('success', 'Đã chuyển phiếu sang "Hoàn thành".'); load(true)
     } catch { notify('error', 'Lỗi kết nối!') }
   }
+  // 🔔 Admin nhắc KTV cập nhật trạng thái qua Telegram (DM riêng, tế nhị). Khóa lại 30' phía server;
+  // client giữ map "vừa nhắc" để làm mờ nút ngay (lạc quan). KTV chưa liên kết Telegram -> nút mờ.
+  const [nhacLuc, setNhacLuc] = useState<Record<string, number>>({})
+  const ktvCoTele = (ktvId?: string | null) => !!ktvId && !!users.find((u: any) => u.id === ktvId)?.telegram_id
+  const vuaNhac = (id: string) => (nhacLuc[id] || 0) > Date.now() - 30 * 60000
+  const nhacKtv = async (j: Job) => {
+    const ten = j.soct_users?.full_name || 'KTV'
+    const khach = j.soct_khach_hang?.ten_khach_hang || 'khách hàng'
+    if (!(await confirm(`Nhắc ${ten} cập nhật trạng thái phiếu ở "${khach}" qua Telegram?`, { confirmLabel: 'Gửi nhắc', danger: false }))) return
+    try {
+      const res = await fetch('/api/admin/cong-viec/nhac-trang-thai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: j.id }) })
+      const jr = await res.json().catch(() => ({}))
+      if (!res.ok) { notify('error', jr.error || 'Không gửi được'); if (res.status === 429) setNhacLuc(p => ({ ...p, [j.id]: Date.now() })); return }
+      setNhacLuc(p => ({ ...p, [j.id]: Date.now() }))
+      notify('success', `Đã nhắc ${jr.ktv || ten} qua Telegram.`)
+    } catch { notify('error', 'Lỗi kết nối!') }
+  }
+
   const traJob = traJobId ? jobs.find(j => j.id === traJobId) || null : null
 
   // Xuất Excel — CHỈ danh sách đang lọc (visibleRows), 14 cột khớp bản admin.
@@ -317,6 +335,16 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
             {(['Chờ nhận', 'Đã nhận'].includes(j.ket_qua) || role === 'admin') && (
               <button onClick={() => openEdit(j)} title={['Chờ nhận', 'Đã nhận'].includes(j.ket_qua) ? 'Sửa phiếu' : 'Sửa phiếu (admin)'} className="w-7 h-7 rounded border border-blue-200 text-blue-600 hover:bg-blue-50 flex items-center justify-center"><Pencil className="w-3.5 h-3.5" /></button>
             )}
+            {role === 'admin' && ['Đã nhận', 'Đang làm'].includes(j.ket_qua) && (() => {
+              const coTele = ktvCoTele(j.ktv_id); const daNhac = vuaNhac(j.id); const off = !coTele || daNhac
+              return (
+                <button onClick={() => !off && nhacKtv(j)} disabled={off}
+                  title={!coTele ? 'KTV chưa liên kết Telegram' : daNhac ? 'Vừa nhắc — thử lại sau 30 phút' : 'Nhắc KTV cập nhật trạng thái (Telegram)'}
+                  className={`w-7 h-7 rounded border flex items-center justify-center ${off ? 'border-slate-200 text-slate-300 cursor-not-allowed' : 'border-violet-200 text-violet-600 hover:bg-violet-50'}`}>
+                  <Bell className="w-3.5 h-3.5" />
+                </button>
+              )
+            })()}
             {role === 'admin' && j.ket_qua === 'Đang làm' && (
               <button onClick={() => revertDaNhan(j)} title='Đưa về "Đã nhận" (KTV bấm nhầm Đang làm)' className="w-7 h-7 rounded border border-amber-200 text-amber-600 hover:bg-amber-50 flex items-center justify-center"><ChevronLeft className="w-3.5 h-3.5" /></button>
             )}
