@@ -1363,6 +1363,13 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   // Khóa gộp theo khách (cụm > điểm máy), khớp lan can server. Thuê/CPC & Phí BT không gộp.
   const billKeyOf = (t: any) => t?.soct_khach_hang?.ma_khach_cum ? `cum:${t.soct_khach_hang.ma_khach_cum}` : `may:${t.id_khach_hang}`
   const canSelectCard = (card: any) => !card.tickets.some((t: any) => t.nguon === 'thue_cpc' || t.nguon === 'phi_bao_tri')
+  // Thẻ đang khóa (bất kỳ phiếu nào trong lô bị khóa) -> KHÔNG đưa vào gộp (tránh đụng phiếu đang xử lý).
+  const isCardLocked = (card: any) => card.tickets.some((t: any) => !!t.khoa_boi)
+  // Tên khách hiển thị của 1 thẻ (cho dải tóm tắt gộp).
+  const cardKhachTen = (card: any) => {
+    const t0 = card.tickets[0]; const cum = t0?.soct_khach_hang?.soct_khach_cum
+    return t0?.ten_khach_hd || (cum ? (cum.ten_khach_hang || '') : (t0?.soct_khach_hang?.ten_khach_hang || '')) || 'Khách'
+  }
   // Thẻ còn hiển thị ở cột 1 -> lọc selection chết (thẻ đã bàn giao/thu hồi).
   const selCardIds = Object.keys(selCot1).filter(k => selCot1[k] && cardsCol1.some(c => c.id === k))
   const clearSel = () => setSelCot1({})
@@ -1384,6 +1391,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   // Gộp các THẺ đang chọn: gom ticket ids, kiểm cùng khách phía client (báo lỗi sớm).
   const doGopSelected = () => {
     const cards = cardsCol1.filter(c => selCardIds.includes(c.id))
+    if (cards.some(isCardLocked)) { showNotification('error', 'Có thẻ đang khóa trong lựa chọn — bỏ chọn thẻ khóa rồi gộp lại.'); return }
     if (cards.length < 2) { showNotification('error', 'Chọn ít nhất 2 thẻ để gộp.'); return }
     const keys = [...new Set(cards.map(c => billKeyOf(c.tickets[0])))]
     if (keys.length > 1) { showNotification('error', 'Các thẻ khác khách hàng — không gộp chung hóa đơn.'); return }
@@ -1396,32 +1404,45 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
 
   // "Gộp hết theo khách": mỗi nhóm khách ở cột 1 có >=2 thẻ (bỏ Thuê/CPC·Phí BT) -> 1 lô.
   const doGopHetTheoKhach = () => {
+    const selectable = cardsCol1.filter(canSelectCard)
+    const lockedCount = selectable.filter(isCardLocked).length
     const groups = new Map<string, any[]>()
-    cardsCol1.filter(canSelectCard).forEach(c => {
+    selectable.filter(c => !isCardLocked(c)).forEach(c => {   // thẻ khóa bị loại khỏi danh sách gộp
       const k = billKeyOf(c.tickets[0])
       if (!groups.has(k)) groups.set(k, [])
       groups.get(k)!.push(c)
     })
     const batches = [...groups.values()].filter(g => g.length >= 2)
-    if (batches.length === 0) { showNotification('error', 'Không có khách nào có từ 2 thẻ trở lên để gộp.'); return }
+    const lockNote = lockedCount > 0 ? ` (đã bỏ qua ${lockedCount} thẻ đang khóa)` : ''
+    if (batches.length === 0) { showNotification('error', `Không có khách nào có từ 2 thẻ trở lên để gộp${lockNote}.`); return }
     const soThe = batches.reduce((s, g) => s + g.length, 0)
     setConfirmDialog({
       title: 'Gộp hết theo khách hàng?',
-      message: `Sẽ gộp ${soThe} thẻ thành ${batches.length} lô (mỗi khách = 1 hóa đơn). Sau đó bạn vẫn Tách lẻ lại được. Tiếp tục?`,
+      message: `Sẽ gộp ${soThe} thẻ thành ${batches.length} lô (mỗi khách = 1 hóa đơn)${lockNote}. Sau đó bạn vẫn Tách lẻ lại được. Tiếp tục?`,
       onConfirm: async () => {
         setGopBusy(true)
+        let ok = 0; const failed: string[] = []
         try {
           for (const g of batches) {
             const ids = g.flatMap((c: any) => c.tickets.map((t: any) => t.id))
-            await fetch('/api/admin/kanban-hd/gop', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'gop', ids }),
-            })
+            try {
+              const res = await fetch('/api/admin/kanban-hd/gop', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'gop', ids }),
+              })
+              if (res.ok) ok++; else failed.push(cardKhachTen(g[0]))
+            } catch { failed.push(cardKhachTen(g[0])) }
           }
-          showNotification('success', `Đã gộp ${soThe} thẻ thành ${batches.length} lô theo khách.`)
+          const parts = [`Đã gộp ${ok}/${batches.length} lô`]
+          if (lockedCount > 0) parts.push(`bỏ qua ${lockedCount} thẻ đang khóa`)
+          if (failed.length > 0) {
+            const list = failed.slice(0, 5).join(', ') + (failed.length > 5 ? '…' : '')
+            showNotification('error', `${parts.join(' · ')} · ${failed.length} lô lỗi: ${list}`)
+          } else {
+            showNotification('success', parts.join(' · '))
+          }
           clearSel(); load()
-        } catch { showNotification('error', 'Lỗi gộp theo khách') }
-        finally { setGopBusy(false) }
+        } finally { setGopBusy(false) }
       },
     })
   }
