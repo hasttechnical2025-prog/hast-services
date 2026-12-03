@@ -8,7 +8,7 @@ import { broadcastJobsChanged, broadcastKhoChanged } from '@/lib/realtime'
 // Trả -> ton_kho += so_luong; Hủy trả -> ton_kho -= so_luong. Giữ dòng để đối soát.
 export async function POST(request: Request) {
   try {
-    const session = await requireRole('admin', 'tech_admin')
+    const session = await requireRole('admin')   // chỉ admin được trả vật tư về kho (tránh tech_admin bấm nhầm)
     if (!session) return NextResponse.json({ error: 'Không có quyền thực hiện thao tác này' }, { status: 401 })
 
     const { id, da_tra } = await request.json()

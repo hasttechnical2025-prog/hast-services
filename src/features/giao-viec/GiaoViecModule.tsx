@@ -351,7 +351,7 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
             {role === 'admin' && j.ket_qua === 'Chưa hoàn thành' && (
               <button onClick={() => chuyenHoanThanh(j)} title='Chuyển sang "Hoàn thành" (KTV hiểu lầm — VD khách từ chối nhận hàng)' className="w-7 h-7 rounded border border-emerald-200 text-emerald-600 hover:bg-emerald-50 flex items-center justify-center"><CheckCircle2 className="w-3.5 h-3.5" /></button>
             )}
-            {canDelete && j.ket_qua === 'Hoàn thành' && hasVt && (
+            {isAdmin && j.ket_qua === 'Hoàn thành' && hasVt && (
               <button onClick={() => setTraJobId(j.id)} title="Vật tư / Trả về kho" className="w-7 h-7 rounded border border-indigo-200 text-indigo-600 hover:bg-indigo-50 flex items-center justify-center"><Boxes className="w-3.5 h-3.5" /></button>
             )}
             {canDeleteJob(j) && <button onClick={() => onDelete(j)} title="Xóa phiếu" className="w-7 h-7 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button>}
