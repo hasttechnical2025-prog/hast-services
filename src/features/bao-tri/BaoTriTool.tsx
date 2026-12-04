@@ -50,6 +50,9 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
   const [text, setText] = useState("")
   const [preview, setPreview] = useState<{ ma_may: string, cust: any, excluded: boolean, counter: string, prev: number | null }[] | null>(null)
   const [records, setRecords] = useState<any[]>([])
+  const [prevCounters, setPrevCounters] = useState<Map<string, number>>(new Map()) // counter kỳ gần nhất < tháng đang xem, để bắt "counter thấp hơn kỳ trước"
+  const [prevCounterKey, setPrevCounterKey] = useState<string>('')
+  const [chiXemLoi, setChiXemLoi] = useState(false) // dải cảnh báo: chỉ hiện các dòng cần kiểm tra
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [subTab, setSubTab] = useState<'da_bao_tri' | 'chua_bao_tri' | 'tam_dung' | 'doi_chieu' | 'thong_ke'>('da_bao_tri')
@@ -149,6 +152,31 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
     })
     return list
   }, [records, daSortField, daSortAsc, customers, daSearch]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Dò lỗi nhập liệu trên TOÀN BỘ record trong tháng (không phụ thuộc trang đang xem):
+  // 1) mã không khớp khách hàng (gõ sai), 2) mã trùng trong tháng, 3) counter thấp hơn kỳ trước (máy không chạy lùi).
+  const recordErrors = useMemo(() => {
+    const countMa = new Map<string, number>()
+    for (const r of records) { const k = String(r.ma_may).toLowerCase(); countMa.set(k, (countMa.get(k) || 0) + 1) }
+    const map = new Map<any, string[]>()
+    const trungMa = new Set<string>()
+    let nKhongKhop = 0, nCounter = 0
+    for (const r of records) {
+      const k = String(r.ma_may).toLowerCase()
+      const errs: string[] = []
+      if (!customerByMaMay.get(k)) errs.push('khong_khop')
+      if ((countMa.get(k) || 0) > 1) { errs.push('trung'); trungMa.add(k) }
+      const prev = prevCounters.get(k)
+      if (prev != null && r.counter != null && Number(r.counter) < prev) errs.push('counter')
+      if (errs.length) { map.set(r.id, errs); if (errs.includes('khong_khop')) nKhongKhop++; if (errs.includes('counter')) nCounter++ }
+    }
+    return { map, nKhongKhop, nTrung: trungMa.size, nCounter, total: map.size }
+  }, [records, customers, prevCounters]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const displayRecords = useMemo(
+    () => (chiXemLoi && recordErrors.total > 0) ? sortedRecords.filter((r: any) => recordErrors.map.has(r.id)) : sortedRecords,
+    [chiXemLoi, sortedRecords, recordErrors],
+  )
 
   const [chuaSortField, setChuaSortField] = useState<string>("ma_may")
   const [chuaSortAsc, setChuaSortAsc] = useState<boolean>(true)
@@ -302,7 +330,31 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
 
   useEffect(() => { fetchRecords(thangNam) }, [thangNam]) // eslint-disable-line react-hooks/exhaustive-deps
   useRealtimeRefetch(BAOTRI_TOPIC, DATA_EVENT, () => fetchRecords(thangNam))
-  const paged = usePaged(sortedRecords)
+
+  // Nạp counter kỳ trước (1 lần/tháng-xem, có cache) để bắt counter chạy lùi. Tái dùng endpoint năm sẵn có → egress tối thiểu.
+  useEffect(() => {
+    if (active !== 'da_bao_tri' || prevCounterKey === thangNam) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/admin/bao-tri?nam=${thangNam.slice(0, 4)}`)
+        const j = await res.json()
+        const last = new Map<string, number>()
+        const lastThang = new Map<string, string>()
+        for (const r of (j.data || [])) {
+          if (r.counter == null) continue
+          const t = String(r.thang_nam)
+          if (t >= thangNam) continue // chỉ lấy kỳ TRƯỚC tháng đang xem
+          const k = String(r.ma_may).toLowerCase()
+          if (!lastThang.has(k) || t > (lastThang.get(k) as string)) { lastThang.set(k, t); last.set(k, Number(r.counter)) }
+        }
+        if (!cancelled) { setPrevCounters(last); setPrevCounterKey(thangNam) }
+      } catch { /* không có counter cũ thì bỏ qua, không chặn hiển thị */ }
+    })()
+    return () => { cancelled = true }
+  }, [active, thangNam]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const paged = usePaged(displayRecords)
   const chuaBaoTriPaged = usePaged(sortedChuaBaoTri)
   const tamDungPaged = usePaged(sortedTamDung)
   const tkPaged = usePaged(thongKeFiltered, 'baotri-tk')
@@ -858,17 +910,28 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
                 </table>
           </ListFrame>
         ) : active === 'da_bao_tri' ? (
-          <ListFrame paged={sortedRecords.length > 0 ? paged : undefined} unit="máy" toolbar={
-            <div className="flex items-center gap-2 flex-wrap">
-              <SearchInput value={daSearch} onChange={setDaSearch} placeholder="Tìm mã máy / tên khách / model…" className="w-full sm:w-72" />
-              <div className="ml-auto flex items-center gap-2">
-                <Button variant="outline" onClick={xuatBaoTriExcel} disabled={sortedRecords.length === 0} title={`Xuất Excel (${sortedRecords.length} máy)`} className="h-9 px-3 gap-1.5 text-xs">
-                  <Download className="w-4 h-4" /> Xuất DS đã bảo trì
-                </Button>
-                <Button variant="outline" onClick={xoaTatCaThang} disabled={records.length === 0} title="Xóa toàn bộ bảo trì tháng này" className="h-9 px-3 gap-1.5 text-xs border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400">
-                  <Trash2 className="w-4 h-4" /> Xóa toàn bộ
-                </Button>
+          <ListFrame paged={displayRecords.length > 0 ? paged : undefined} unit="máy" toolbar={
+            <div className="space-y-2 w-full">
+              <div className="flex items-center gap-2 flex-wrap">
+                <SearchInput value={daSearch} onChange={setDaSearch} placeholder="Tìm mã máy / tên khách / model…" className="w-full sm:w-72" />
+                <div className="ml-auto flex items-center gap-2">
+                  <Button variant="outline" onClick={xuatBaoTriExcel} disabled={sortedRecords.length === 0} title={`Xuất Excel (${sortedRecords.length} máy)`} className="h-9 px-3 gap-1.5 text-xs">
+                    <Download className="w-4 h-4" /> Xuất DS đã bảo trì
+                  </Button>
+                  <Button variant="outline" onClick={xoaTatCaThang} disabled={records.length === 0} title="Xóa toàn bộ bảo trì tháng này" className="h-9 px-3 gap-1.5 text-xs border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400">
+                    <Trash2 className="w-4 h-4" /> Xóa toàn bộ
+                  </Button>
+                </div>
               </div>
+              {recordErrors.total > 0 && (
+                <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                  <span className="font-medium text-red-700">⚠ {recordErrors.total} dòng cần kiểm tra:</span>
+                  {recordErrors.nKhongKhop > 0 && <span className="text-red-600">{recordErrors.nKhongKhop} không khớp khách</span>}
+                  {recordErrors.nTrung > 0 && <span className="text-amber-600">{recordErrors.nTrung} mã trùng trong tháng</span>}
+                  {recordErrors.nCounter > 0 && <span className="text-red-600">{recordErrors.nCounter} counter thấp hơn kỳ trước</span>}
+                  <button onClick={() => setChiXemLoi(v => !v)} className={`ml-auto px-2.5 py-1 rounded-md text-xs font-medium border transition ${chiXemLoi ? 'bg-red-600 text-white border-red-600 hover:bg-red-700' : 'bg-white text-red-700 border-red-300 hover:bg-red-100'}`}>{chiXemLoi ? 'Xem tất cả' : 'Chỉ xem dòng lỗi'}</button>
+                </div>
+              )}
             </div>
           }>
               <table className="w-full text-left text-sm text-slate-600">
@@ -902,16 +965,19 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
                     <TableLoading colSpan={4} label="Đang tải danh sách..." />
                   ) : records.length === 0 ? (
                     <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Chưa có máy nào được đánh dấu bảo trì tháng này.</td></tr>
-                  ) : sortedRecords.length === 0 ? (
-                    <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Không tìm thấy máy khớp &quot;{daSearch}&quot;.</td></tr>
+                  ) : displayRecords.length === 0 ? (
+                    <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">{chiXemLoi ? 'Không còn dòng lỗi.' : `Không tìm thấy máy khớp "${daSearch}".`}</td></tr>
                   ) : paged.pageItems.map((r) => {
                     const kh = customerByMaMay.get(String(r.ma_may).toLowerCase())
+                    const errs = recordErrors.map.get(r.id) || []
+                    const hasErr = errs.length > 0
+                    const prev = prevCounters.get(String(r.ma_may).toLowerCase())
                     return (
-                      <tr key={r.id} className="hover:bg-slate-50 transition-colors">
-                        {col.show('ma_may') && <td className="px-4 py-3 font-mono font-medium text-slate-700">{r.ma_may}</td>}
-                        {col.show('khach') && <td className="px-4 py-3">{kh ? kh.ten_khach_hang : <span className="text-slate-400 italic">Không khớp khách hàng</span>}</td>}
+                      <tr key={r.id} className={`transition-colors ${hasErr ? 'bg-red-50 hover:bg-red-100' : 'hover:bg-slate-50'}`}>
+                        {col.show('ma_may') && <td className="px-4 py-3 font-mono font-medium text-slate-700">{r.ma_may}{errs.includes('trung') && <span className="ml-1.5 font-sans text-xs font-medium text-amber-600" title="Mã này xuất hiện nhiều lần trong tháng">· trùng</span>}</td>}
+                        {col.show('khach') && <td className="px-4 py-3">{kh ? kh.ten_khach_hang : <span className="text-red-600 font-medium" title="Mã máy không khớp danh bạ khách — có thể nhập sai">Không khớp khách hàng</span>}</td>}
                         {col.show('model') && <td className="px-4 py-3 text-slate-500">{kh ? kh.model || '—' : '—'}</td>}
-                        {col.show('counter') && <td className="px-4 py-3 text-right font-mono text-slate-600">{r.counter != null ? Number(r.counter).toLocaleString('vi-VN') : <span className="text-slate-300">—</span>}</td>}
+                        {col.show('counter') && <td className={`px-4 py-3 text-right font-mono ${errs.includes('counter') ? 'text-red-600 font-medium' : 'text-slate-600'}`} title={errs.includes('counter') ? `Thấp hơn kỳ trước (${prev != null ? Number(prev).toLocaleString('vi-VN') : '—'}) — máy không thể chạy lùi, kiểm tra lại` : undefined}>{r.counter != null ? Number(r.counter).toLocaleString('vi-VN') : <span className="text-slate-300">—</span>}{errs.includes('counter') && <span className="ml-1">↓</span>}</td>}
                         {col.show('xoa') && <td className="px-4 py-3 text-center">
                           <button onClick={() => handleDelete(r.id)} className="text-red-500 hover:text-red-700 p-1.5 bg-red-50 hover:bg-red-100 rounded-md transition"><Trash2 className="w-4 h-4" /></button>
                         </td>}
