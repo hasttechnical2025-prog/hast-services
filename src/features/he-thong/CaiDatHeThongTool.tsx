@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
 import { TAB_ROLES, DEFAULT_TAB_VIS } from '@/lib/tabs'
 import { V2_PERM_ROWS } from '@/lib/v2-nav'
+import { parsePhuongTienList, PHUONG_TIEN_CFG_KEY, type PhuongTien } from '@/lib/km-rule'
 
 // Port NGUYÊN CaiDatHeThongTool từ admin (y hệt): cấu hình hệ thống + ma trận PHÂN QUYỀN tab
 // (role × tab/tab con/tab cháu). Gọi lại /api/admin/cau-hinh, /api/admin/ngay-nghi.
@@ -235,6 +236,8 @@ export function CaiDatHeThongTool({ cauHinh, onUpdateSuccess, showNotification }
         </div>
       </div>
 
+      <PhuongTienConfig cauHinh={cauHinh} onUpdateSuccess={onUpdateSuccess} showNotification={showNotification} />
+
       <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
         <h3 className="text-lg font-semibold text-slate-700">Ngày nghỉ Lễ / Tết</h3>
         <div className="flex gap-2 items-end">
@@ -444,6 +447,57 @@ export function CaiDatHeThongTool({ cauHinh, onUpdateSuccess, showNotification }
 
       <div className="flex justify-end">
         <Button onClick={save} disabled={saving} className="h-10">{saving ? 'Đang lưu...' : 'Lưu cài đặt'}</Button>
+      </div>
+    </div>
+  )
+}
+
+// Cấu hình danh sách PHƯƠNG TIỆN (lưu riêng vào soct_cau_hinh['phuong_tien_ds'] dạng JSON).
+// Mỗi phương tiện có cờ "km=0" (per-item) + 1 mặc định. Xem @/lib/km-rule.
+function PhuongTienConfig({ cauHinh, onUpdateSuccess, showNotification }: { cauHinh: Record<string, string>, onUpdateSuccess: () => void, showNotification: (type: 'success' | 'error', msg: string) => void }) {
+  const [list, setList] = useState<PhuongTien[]>(() => parsePhuongTienList(cauHinh[PHUONG_TIEN_CFG_KEY]))
+  const [saving, setSaving] = useState(false)
+  const setRow = (i: number, patch: Partial<PhuongTien>) => setList(prev => prev.map((p, idx) => idx === i ? { ...p, ...patch } : p))
+  const setDefault = (i: number) => setList(prev => prev.map((p, idx) => ({ ...p, mac_dinh: idx === i })))
+  const addRow = () => setList(prev => [...prev, { ten: '', km0: true }])
+  const delRow = (i: number) => setList(prev => prev.filter((_, idx) => idx !== i))
+
+  const save = async () => {
+    const clean = list.map(p => ({ ten: p.ten.replace(/[\[\]]/g, '').trim(), km0: !!p.km0, mac_dinh: !!p.mac_dinh })).filter(p => p.ten)
+    if (clean.length === 0) { showNotification('error', 'Cần ít nhất 1 phương tiện.'); return }
+    const names = clean.map(p => p.ten.toLowerCase())
+    if (new Set(names).size !== names.length) { showNotification('error', 'Tên phương tiện bị trùng.'); return }
+    if (!clean.some(p => p.mac_dinh)) clean[0].mac_dinh = true
+    setSaving(true)
+    try {
+      const res = await fetch('/api/admin/cau-hinh', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: { [PHUONG_TIEN_CFG_KEY]: JSON.stringify(clean) } }) })
+      if (res.ok) { showNotification('success', 'Đã lưu danh sách phương tiện.'); onUpdateSuccess() }
+      else { const e = await res.json(); showNotification('error', e.error || 'Lỗi lưu') }
+    } catch { showNotification('error', 'Lỗi kết nối!') } finally { setSaving(false) }
+  }
+
+  return (
+    <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
+      <div>
+        <h3 className="text-lg font-semibold text-slate-700">Phương tiện (công tác phí KTV)</h3>
+        <p className="text-xs text-slate-400 mt-1">Chọn ở form giao việc; nhãn <span className="font-mono">[Tên]</span> ghép vào đầu ghi chú (KTV đọc trên Telegram). Bật <b>km=0</b> cho phương tiện không tính công tác phí (vd xe công ty, gửi hàng).</p>
+      </div>
+      <div className="space-y-2">
+        <div className="grid grid-cols-[1fr_auto_auto_auto] gap-3 items-center text-xs font-semibold text-slate-500 px-1">
+          <span>Tên phương tiện</span><span className="text-center w-16">km = 0</span><span className="text-center w-20">Mặc định</span><span className="w-8"></span>
+        </div>
+        {list.map((p, i) => (
+          <div key={i} className="grid grid-cols-[1fr_auto_auto_auto] gap-3 items-center">
+            <Input value={p.ten} onChange={e => setRow(i, { ten: e.target.value })} placeholder="VD: Xe công ty" className="bg-white h-9" />
+            <label className="w-16 flex justify-center"><input type="checkbox" checked={!!p.km0} onChange={e => setRow(i, { km0: e.target.checked })} className="w-4 h-4 accent-blue-600" /></label>
+            <label className="w-20 flex justify-center"><input type="radio" name="pt_default" checked={!!p.mac_dinh} onChange={() => setDefault(i)} className="w-4 h-4 accent-blue-600" /></label>
+            <button onClick={() => delRow(i)} className="w-8 flex justify-center text-slate-400 hover:text-red-500" title="Xóa"><Trash2 className="w-4 h-4" /></button>
+          </div>
+        ))}
+      </div>
+      <div className="flex justify-between items-center">
+        <Button onClick={addRow} variant="outline" className="h-9 text-sm"><Plus className="w-4 h-4 mr-1" /> Thêm phương tiện</Button>
+        <Button onClick={save} disabled={saving} className="h-9">{saving ? 'Đang lưu...' : 'Lưu phương tiện'}</Button>
       </div>
     </div>
   )

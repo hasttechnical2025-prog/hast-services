@@ -20,6 +20,7 @@ import { LoaiViecCell } from './LoaiViecCell'
 import { ChungTuButton } from './ChungTuButton'
 import { TraKhoModal } from './TraKhoModal'
 import { todayVN, jobTien, LOAI_CV_FALLBACK, type Job } from './types'
+import { parsePhuongTienList, phuongTienLabel, splitGhiChu, PHUONG_TIEN_CFG_KEY } from '@/lib/km-rule'
 
 const STATUSES = ['Chờ nhận', 'Đã nhận', 'Đang làm', 'Hoàn thành', 'Chưa hoàn thành']
 
@@ -33,7 +34,8 @@ function statusCls(k: string): string {
 
 export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error', msg: string) => void }) {
   const { customers, inventory, users, committed, dmOptions, refetchInventory } = useShared()
-  const { user } = useSession()
+  const { user, config } = useSession()
+  const ptList = useMemo(() => parsePhuongTienList(config[PHUONG_TIEN_CFG_KEY]), [config])
   const role = user?.role || ''
   const canCreate = ['admin', 'tech_admin', 'staff'].includes(role)
   const canDelete = role !== 'staff'                 // admin/tech_admin
@@ -216,7 +218,7 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
 
   // Xuất Excel — CHỈ danh sách đang lọc (visibleRows), 14 cột khớp bản admin.
   const exportExcel = async () => {
-    const headers = ['Ngày', 'Số phiếu', 'Khách hàng', 'Địa chỉ', 'Mã máy', 'Model', 'SL', 'Loại việc', 'Mã hàng', 'Tên hàng', 'SL hàng', 'KTV', 'KM', 'Trạng thái', 'Ghi chú']
+    const headers = ['Ngày', 'Số phiếu', 'Khách hàng', 'Địa chỉ', 'Mã máy', 'Model', 'SL', 'Loại việc', 'Mã hàng', 'Tên hàng', 'SL hàng', 'KTV', 'Phương tiện', 'KM', 'Trạng thái', 'Ghi chú']
     const rows = visibleRows.map(j => {
       const vt = j.soct_chi_tiet_vat_tu || []
       return [
@@ -226,7 +228,8 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
         vt.map(v => v.ma_hang).filter(Boolean).join(', '),
         vt.map(v => v.soct_kho_hang?.ten_hang || v.ma_hang).filter(Boolean).join(', '),
         vt.filter(v => v.ma_hang).map(v => v.so_luong ?? '').join(', '),
-        j.soct_users?.full_name || 'Chưa giao', j.km, j.ket_qua, j.ghi_chu || '',
+        j.soct_users?.full_name || 'Chưa giao',
+        phuongTienLabel(j.ghi_chu, ptList), j.km, j.ket_qua, splitGhiChu(j.ghi_chu, ptList).note,
       ]
     })
     try { await exportRowsToExcel('so-cong-tac', headers, rows) }

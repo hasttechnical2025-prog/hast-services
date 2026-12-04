@@ -12,7 +12,8 @@ export type JobForm = {
   ktv_id: string
   ktv2_id: string
   report: string
-  ghi_chu: string
+  ghi_chu: string            // chỉ phần NGƯỜI DÙNG gõ (không gồm nhãn [Phương tiện])
+  phuong_tien: string        // nhãn phương tiện; ghép vào đầu ghi_chu khi lưu (xem km-rule)
   mien_phi: boolean
   vat_tu: VatTuRow[]
   // Khai khách mới (khi id_khach_hang === 'NEW')
@@ -57,12 +58,7 @@ export function jobTien(job: Job): { tong: number; coHD: boolean } {
   return { tong: Math.round(tong), coHD: vt.some(v => v.hoa_don) }
 }
 
-// KM = 0 khi: ghi chú có "CPN" (gửi chuyển phát, KTV không đi) HOẶC loại việc "Hỗ trợ online".
-// Dùng chung cho form (khóa ô KM) và server (ép km=0 lúc lưu). Áp từ lúc tạo/sửa trở đi.
-export function kmZeroRule(loaiCongViec?: string | null, ghiChu?: string | null): boolean {
-  if (String(loaiCongViec || '').trim().toLowerCase() === 'hỗ trợ online') return true
-  return /cpn/i.test(String(ghiChu || ''))
-}
+// Luật KM = 0 + Phương tiện đã dời sang @/lib/km-rule (nguồn chân lý dùng chung client/server).
 
 export const LOAI_CV_CAN_VAT_TU = ['Giao mực', 'Thay vật tư']
 export const LOAI_CV_FALLBACK = ['Sửa chữa', 'Bảo trì', 'Lắp đặt', 'Giao mực', 'Thay vật tư', 'Kiểm tra', 'Khác']
@@ -71,7 +67,7 @@ export const RENTAL_LOAI_HD = ['Máy thuê', 'Máy CPC']
 export function emptyForm(todayISO: string): JobForm {
   return {
     ngay: todayISO, ma_may: '', id_khach_hang: '', loai_cong_viec: '', km: 0, so_luong: 1,
-    ktv_id: '', ktv2_id: '', report: '', ghi_chu: '', mien_phi: false, vat_tu: [],
+    ktv_id: '', ktv2_id: '', report: '', ghi_chu: '', phuong_tien: '', mien_phi: false, vat_tu: [],
     ten_khach_hang_moi: '', dia_chi_moi: '', model_moi: '', vi_tri_dat_may_moi: '',
   }
 }

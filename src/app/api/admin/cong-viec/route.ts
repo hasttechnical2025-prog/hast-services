@@ -3,6 +3,7 @@ import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
 import { broadcastJobsChanged, broadcastKhoChanged } from '@/lib/realtime'
 import { getCauHinh } from '@/lib/config'
+import { parsePhuongTienList, kmZero, PHUONG_TIEN_CFG_KEY } from '@/lib/km-rule'
 import { logAudit } from '@/lib/audit'
 import { clampTapISO, clampPhut } from '@/lib/thoi-gian'
 import { sendTelegramMessage, editTelegramMessageText } from '@/lib/telegram'
@@ -12,17 +13,14 @@ import { normReport } from '@/lib/report'
 // Giao mực / Thay vật tư BẮT BUỘC có Số phiếu + ít nhất 1 vật tư (loại khác thì không).
 // Chặn ở server để gọi API trực tiếp cũng không lọt. Trả chuỗi lỗi hoặc null.
 const LOAI_CV_CAN_VAT_TU = ['Giao mực', 'Thay vật tư']
-// KM = 0 khi: ghi chú có "CPN" (gửi chuyển phát, KTV không đi) HOẶC loại việc "Hỗ trợ online".
-// Lưới an toàn phía server (áp cả /admin, /m, PDF import) — áp từ lúc tạo/sửa trở đi.
-function kmZeroRule(loai_cong_viec: any, ghi_chu: any): boolean {
-  if (String(loai_cong_viec || '').trim().toLowerCase() === 'hỗ trợ online') return true
-  return /cpn/i.test(String(ghi_chu || ''))
-}
-// Chốt km khi lưu phiếu: CPN/Hỗ trợ online -> 0; client gửi km>0 -> dùng.
+// Chốt km khi lưu phiếu — luật km=0 dùng chung @/lib/km-rule (Hỗ trợ online / phương tiện có cờ km0 /
+// fallback "CPN"). Lưới an toàn phía server (áp cả /admin, /m, PDF import); client gửi km>0 -> dùng.
 // honorExplicit=true (SỬA phiếu): lấy ĐÚNG km gửi lên, KỂ CẢ 0 — admin chủ đích đặt km=0.
 // honorExplicit=false (TẠO mới): km trống/0 (vd mobile gửi cứng 0) -> TỰ lấy km_mac_dinh của điểm máy.
 async function resolveKm(loai_cong_viec: any, ghi_chu: any, km: any, id_khach_hang: any, honorExplicit = false): Promise<number> {
-  if (kmZeroRule(loai_cong_viec, ghi_chu)) return 0
+  const cfg = await getCauHinh()
+  const ptList = parsePhuongTienList(cfg[PHUONG_TIEN_CFG_KEY])
+  if (kmZero(loai_cong_viec, ghi_chu, ptList)) return 0
   const kmNum = Number(km) || 0
   // Sửa phiếu: có gửi km (số, kể cả 0) -> tôn trọng, KHÔNG lấp km_mac_dinh. Chỉ bỏ qua khi km thực sự trống.
   if (honorExplicit && km !== null && km !== undefined && km !== '') return kmNum

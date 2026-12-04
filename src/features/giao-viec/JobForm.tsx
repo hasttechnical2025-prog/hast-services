@@ -9,7 +9,9 @@ import { CustomerCombobox } from './CustomerCombobox'
 import { MaterialCombobox } from './MaterialCombobox'
 import { createCustomer, saveJob, importPdf, fetchMayStatus, addKhoItem, closeGiamDinh, checkReport, type ReportDup } from './api'
 import { fmtDate, MoneyInput } from '@/ui'
-import { emptyForm, emptyVatTu, todayVN, LOAI_CV_CAN_VAT_TU, RENTAL_LOAI_HD, kmZeroRule, type Job, type JobForm as JForm } from './types'
+import { emptyForm, emptyVatTu, todayVN, LOAI_CV_CAN_VAT_TU, RENTAL_LOAI_HD, type Job, type JobForm as JForm } from './types'
+import { useSession } from '@/features/_shell/SessionProvider'
+import { parsePhuongTienList, ptMacDinh, splitGhiChu, composeGhiChu, kmZero as kmZeroFn, PHUONG_TIEN_CFG_KEY } from '@/lib/km-rule'
 
 type GdItem = { id: string; ma_hang: string; ten_hang: string; so_luong: number; selected: boolean }
 
@@ -28,13 +30,16 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   refetchInventory: () => void
 }) {
   const editing = !!editingJob
+  const { config } = useSession()
+  const ptList = useMemo(() => parsePhuongTienList(config[PHUONG_TIEN_CFG_KEY]), [config])
   const [form, setForm] = useState<JForm>(() => {
-    if (!editingJob) return emptyForm(todayVN())
+    if (!editingJob) return { ...emptyForm(todayVN()), phuong_tien: ptMacDinh(ptList) }
+    const { pt, note } = splitGhiChu(editingJob.ghi_chu, ptList)   // bóc nhãn phương tiện khỏi ghi chú
     return {
       ngay: editingJob.ngay || todayVN(), ma_may: editingJob.ma_may || '', id_khach_hang: editingJob.id_khach_hang || '',
       loai_cong_viec: editingJob.loai_cong_viec || '', km: editingJob.km || 0, so_luong: editingJob.so_luong || 1,
       ktv_id: editingJob.ktv_id || '', ktv2_id: editingJob.ktv2_id || '', report: editingJob.report || '',
-      ghi_chu: editingJob.ghi_chu || '', mien_phi: !!editingJob.mien_phi,
+      ghi_chu: note, phuong_tien: pt || ptMacDinh(ptList), mien_phi: !!editingJob.mien_phi,
       vat_tu: (editingJob.soct_chi_tiet_vat_tu || []).map(v => ({ ma_hang: v.ma_hang, so_luong: String(v.so_luong), don_gia: String(v.don_gia ?? ''), vat: String(v.vat ?? '8'), hoa_don: !!v.hoa_don })),
       ten_khach_hang_moi: '', dia_chi_moi: '', model_moi: '', vi_tri_dat_may_moi: '',
     }
@@ -92,8 +97,13 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
     else setForm(prev => ({ ...prev, ma_may: val, id_khach_hang: prev.id_khach_hang === 'NEW' ? 'NEW' : '' }))
   }
 
-  // KM = 0 khi gửi CPN (ghi chú) hoặc loại việc "Hỗ trợ online" — KTV không di chuyển.
-  const kmZero = kmZeroRule(form.loai_cong_viec, form.ghi_chu)
+  // KM = 0 theo luật chung (loại "Hỗ trợ online" / phương tiện có cờ km0 / fallback "CPN").
+  // Dùng ghi chú ĐÃ GHÉP nhãn phương tiện để khớp y server.
+  const composedGhiChu = composeGhiChu(form.phuong_tien, form.ghi_chu, ptList)
+  const kmZero = kmZeroFn(form.loai_cong_viec, composedGhiChu, ptList)
+  const kmZeroReason = form.loai_cong_viec?.trim().toLowerCase() === 'hỗ trợ online'
+    ? 'Hỗ trợ online'
+    : (ptList.find(p => p.ten === form.phuong_tien && p.km0)?.ten || (/cpn/i.test(form.ghi_chu) ? 'CPN' : form.phuong_tien))
 
   // Autofill km khi chọn khách; điền mã máy theo khách nếu đang trống. KHÔNG autofill km nếu đang thuộc luật km=0.
   useEffect(() => {
@@ -182,7 +192,9 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   // ===== Lưu =====
   const executeSave = async (closeGd: boolean, custId: string) => {
     try {
-      await saveJob(form, custId, editing ? editingJob!.id : null)
+      // Ghép nhãn [Phương tiện] vào ĐẦU ghi chú trước khi lưu (để KTV đọc trên Telegram).
+      const formToSave = { ...form, ghi_chu: composeGhiChu(form.phuong_tien, form.ghi_chu, ptList) }
+      await saveJob(formToSave, custId, editing ? editingJob!.id : null)
       if (closeGd && mayStatus?.giam_dinh?.length > 0) {
         if (!form.report.trim()) notify('error', 'Đã lưu việc, nhưng cần Số phiếu để đóng giám định.')
         else await Promise.all(mayStatus.giam_dinh.map((g: any) => closeGiamDinh(g.id, form.ngay, form.report)))
@@ -356,26 +368,32 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
             )
           })()}
 
-          {/* Loại · SL · Số phiếu · KM */}
+          {/* Loại · SL · Số phiếu · Phương tiện · KM */}
           <div className="grid grid-cols-2 md:grid-cols-12 gap-4">
-            <div className="space-y-1.5 col-span-2 md:col-span-4"><label className={lbl}>Loại công việc <span className="text-red-500">*</span></label>
+            <div className="space-y-1.5 col-span-2 md:col-span-3"><label className={lbl}>Loại công việc <span className="text-red-500">*</span></label>
               <select className={inp} value={form.loai_cong_viec} onChange={e => set('loai_cong_viec', e.target.value)}>
                 <option value="" disabled>— Chọn loại việc —</option>
                 {form.loai_cong_viec && !loaiOptions.includes(form.loai_cong_viec) && <option value={form.loai_cong_viec}>{form.loai_cong_viec} (không còn trong danh mục)</option>}
                 {loaiOptions.map(o => <option key={o} value={o}>{o}</option>)}
               </select>
             </div>
-            <div className="space-y-1.5 col-span-1 md:col-span-2"><label className={lbl}>Số lượng</label><input type="number" min={1} className={inp} value={form.so_luong} onChange={e => set('so_luong', parseInt(e.target.value) || 1)} /></div>
-            <div className="space-y-1.5 col-span-2 md:col-span-4"><label className={lbl}>Số phiếu (Report)</label>
+            <div className="space-y-1.5 col-span-1 md:col-span-1"><label className={lbl}>Số lượng</label><input type="number" min={1} className={inp} value={form.so_luong} onChange={e => set('so_luong', parseInt(e.target.value) || 1)} /></div>
+            <div className="space-y-1.5 col-span-2 md:col-span-3"><label className={lbl}>Số phiếu (Report)</label>
               <input className={`${inp} ${reportDup ? 'border-red-400 ring-1 ring-red-300' : ''}`} placeholder="VD: 958102" value={form.report}
                 onChange={e => { set('report', e.target.value); if (reportDup) setReportDup(null) }}
                 onBlur={e => runReportCheck(e.target.value)} />
               {reportChecking && <div className="text-[11px] text-slate-500">Đang kiểm tra số phiếu…</div>}
               {reportDup && <div className="text-[11px] text-red-600 font-bold">⚠️ Số phiếu "{reportDup.report}" đã tồn tại — không thể lưu trùng ({dupLabel(reportDup)}).</div>}
             </div>
+            <div className="space-y-1.5 col-span-1 md:col-span-3"><label className={lbl}>Phương tiện</label>
+              <select className={inp} value={form.phuong_tien} onChange={e => set('phuong_tien', e.target.value)}>
+                {form.phuong_tien && !ptList.some(p => p.ten === form.phuong_tien) && <option value={form.phuong_tien}>{form.phuong_tien}</option>}
+                {ptList.map(p => <option key={p.ten} value={p.ten}>{p.ten}{p.km0 ? ' (0 km)' : ''}</option>)}
+              </select>
+            </div>
             <div className="space-y-1.5 col-span-1 md:col-span-2"><label className={lbl}>Khoảng cách (KM)</label>
-              <input type="number" step="0.1" min={0} disabled={kmZero} title={kmZero ? 'Gửi CPN / Hỗ trợ online — không tính km' : undefined} className={`${inp} ${kmZero ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}`} value={form.km} onChange={e => set('km', parseFloat(e.target.value) || 0)} />
-              {kmZero && <p className="t3 text-amber-600">{form.loai_cong_viec?.trim().toLowerCase() === 'hỗ trợ online' ? 'Hỗ trợ online' : 'Gửi CPN'} — không tính km</p>}
+              <input type="number" step="0.1" min={0} disabled={kmZero} title={kmZero ? `${kmZeroReason} — không tính km` : undefined} className={`${inp} ${kmZero ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}`} value={form.km} onChange={e => set('km', parseFloat(e.target.value) || 0)} />
+              {kmZero && <p className="t3 text-amber-600">{kmZeroReason} — không tính km</p>}
             </div>
           </div>
 
@@ -439,6 +457,9 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
           <div className="space-y-1.5">
             <label className={lbl}>Ghi chú {ghiChuBatBuoc && <span className="text-rose-600 text-xs">* (bắt buộc với loại việc "Khác")</span>}</label>
             <textarea className={`w-full p-3 rounded-md border text-sm focus:border-blue-500 outline-none min-h-[80px] ${ghiChuBatBuoc && !form.ghi_chu.trim() ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200'}`} placeholder={ghiChuBatBuoc ? 'Nêu rõ công việc cụ thể (vì loại việc là "Khác")...' : 'Nhập ghi chú cho KTV...'} value={form.ghi_chu} onChange={e => set('ghi_chu', e.target.value)} />
+            {composedGhiChu !== form.ghi_chu.trim() && (
+              <p className="t3 text-slate-500">KTV sẽ thấy: <span className="font-medium text-slate-700">{composedGhiChu}</span></p>
+            )}
           </div>
         </div>
 
