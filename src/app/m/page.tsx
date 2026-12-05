@@ -1,9 +1,12 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { QrCode, ClipboardList, FileText, Boxes, AlertTriangle, Home, CalendarCheck, Search, Users, MapPin, X, RefreshCw, Palmtree, LayoutGrid, ChevronLeft, ChevronRight } from "lucide-react"
+import { QrCode, ClipboardList, FileText, Boxes, AlertTriangle, Home, CalendarCheck, Users, MapPin, X, RefreshCw, Palmtree, LayoutGrid, ChevronLeft, ChevronRight, Clock, Plus, Pencil, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import DateField from "@/components/DateField"
+import { useConfirm } from "@/components/ConfirmDialog"
+import { SearchInput } from "@/ui"
 import AccountSettings from "@/components/AccountSettings"
 import AccountSheet from "@/components/AccountSheet"
 import NghiPhepDuyet from "@/components/NghiPhepDuyet"
@@ -11,6 +14,7 @@ import LamTiepBanner from "@/components/LamTiepBanner"
 import { useRealtimeRefetch } from "@/lib/useRealtime"
 import { LEAVE_TOPIC, LEAVE_EVENT } from "@/lib/realtime"
 import { fmtThoiLuong } from "@/lib/thoi-gian"
+import { thuVN, fmtNgayVN, khoangGio, type OtRow } from "@/lib/ot"
 import { phieuTaoChip, PHIEU_TAO_TONE } from "@/lib/phieu-tao"
 import { haptic } from "@/lib/haptic"
 
@@ -25,14 +29,13 @@ const EXCLUDE_LOAI = ['Giao mực', 'Thay vật tư']
 const DEFAULT_LOAI = ['Lắp máy', 'Sửa máy', 'Bảo trì', 'Bảo hành', 'Hỗ trợ thầu', 'Hỗ trợ đại lý', 'Khiếu nại', 'Kiểm tra', 'Khác']
 
 const fmtDate = (s: string) => { if (!s) return ''; const d = new Date(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` }
-const fmtVnd = (n: any) => Math.round(Number(n) || 0).toLocaleString('vi-VN')
 
 export default function OfficeMobile() {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [denied, setDenied] = useState(false)
-  const [tab, setTab] = useState<'viec' | 'giao' | 'kanban_hd' | 'them'>('viec')
-  const [themView, setThemView] = useState<'menu' | 'nghi' | 'kho_thue'>('menu')
+  const [tab, setTab] = useState<'viec' | 'giao' | 'them'>('viec')
+  const [themView, setThemView] = useState<'menu' | 'nghi' | 'kho_thue' | 'ot'>('menu')
   const [leaveCount, setLeaveCount] = useState(0)
   const [showSettings, setShowSettings] = useState(false)
   const [showAccount, setShowAccount] = useState(false)
@@ -114,7 +117,7 @@ export default function OfficeMobile() {
   if (!user) return (
     <main className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
       {banner}
-      <form onSubmit={handleLogin} className="w-full max-w-sm bg-white p-6 rounded-xl shadow-sm border border-slate-200 space-y-4">
+      <form onSubmit={handleLogin} data-allow-enter className="w-full max-w-sm bg-white p-6 rounded-xl shadow-sm border border-slate-200 space-y-4">
         <button type="button" onClick={() => { window.location.href = '/' }} className="flex items-center gap-1 text-xs text-slate-400 hover:text-slate-600" title="Về màn hình chọn vai trò">
           <Home className="w-4 h-4" /> Trang chủ
         </button>
@@ -161,15 +164,16 @@ export default function OfficeMobile() {
           <GiaoViecMobile customers={customers} technicians={technicians} loaiOptions={loaiOptions} notify={notify} />
         )}
 
-        {tab === 'kanban_hd' && (
-          <TheoDoiHdMobile notify={notify} />
-        )}
-
         {tab === 'them' && (
           themView === 'nghi' ? (
             <div className="space-y-3">
               <button onClick={() => setThemView('menu')} className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800"><ChevronLeft className="w-4 h-4" /> Thêm</button>
               <NghiPhepDuyet notify={notify} onPending={setLeaveCount} isAdmin={user?.role === 'admin'} />
+            </div>
+          ) : themView === 'ot' ? (
+            <div className="space-y-3">
+              <button onClick={() => setThemView('menu')} className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800"><ChevronLeft className="w-4 h-4" /> Thêm</button>
+              <OtMobile notify={notify} />
             </div>
           ) : themView === 'kho_thue' ? (
             <div className="space-y-3">
@@ -186,6 +190,14 @@ export default function OfficeMobile() {
                 </div>
                 <ChevronRight className="w-5 h-5 text-slate-300" />
               </button>
+              <button onClick={() => setThemView('ot')} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                <Clock className="w-6 h-6 text-indigo-600 shrink-0" />
+                <div className="flex-1">
+                  <div className="font-semibold text-slate-800 text-sm">Làm thêm giờ (OT)</div>
+                  <div className="text-xs text-slate-500">Ghi ca OT cho KTV · xem theo tháng</div>
+                </div>
+                <ChevronRight className="w-5 h-5 text-slate-300" />
+              </button>
               <button onClick={() => setThemView('kho_thue')} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
                 <Boxes className="w-6 h-6 text-blue-600 shrink-0" />
                 <div className="flex-1">
@@ -199,8 +211,8 @@ export default function OfficeMobile() {
         )}
       </main>
 
-      <nav className="bg-white border-t border-slate-200 grid grid-cols-4 sticky bottom-0 z-30 pb-[env(safe-area-inset-bottom)]">
-        {([['viec', 'Việc hôm nay', CalendarCheck], ['giao', 'Giao việc', ClipboardList], ['kanban_hd', 'Kanban HĐ', FileText], ['them', 'Thêm', LayoutGrid]] as const).map(([k, label, Icon]) => (
+      <nav className="bg-white border-t border-slate-200 grid grid-cols-3 sticky bottom-0 z-30 pb-[env(safe-area-inset-bottom)]">
+        {([['viec', 'Việc hôm nay', CalendarCheck], ['giao', 'Giao việc', ClipboardList], ['them', 'Thêm', LayoutGrid]] as const).map(([k, label, Icon]) => (
           <button key={k} onClick={() => { setTab(k); if (k === 'them') setThemView('menu') }} className={`relative py-2.5 flex flex-col items-center gap-0.5 text-[11px] font-medium ${tab === k ? 'text-blue-600' : 'text-slate-400'}`}>
             <Icon className="w-5 h-5" />
             {k === 'them' && leaveCount > 0 && (
@@ -292,20 +304,7 @@ function ViecHomNay() {
 
       {/* Tìm kiếm + đổi cách nhóm */}
       <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm mã máy / khách hàng" className="pl-8 pr-7 h-9 text-sm" />
-          {q && (
-            <button
-              type="button"
-              onClick={() => setQ('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-semibold"
-              title="Xóa tìm kiếm"
-            >
-              ✕
-            </button>
-          )}
-        </div>
+        <SearchInput value={q} onChange={setQ} placeholder="Tìm mã máy / khách hàng" className="flex-1" />
         <button
           onClick={() => setGroupBy(g => g === 'status' ? 'ktv' : 'status')}
           className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 flex items-center gap-1.5 shrink-0"
@@ -554,143 +553,186 @@ function GiaoViecMobile({ customers, technicians, loaiOptions, notify }: {
   )
 }
 
-// ── Tab Kanban HĐ: theo dõi phiếu đã chuyển kế toán — lên HĐ chưa / thanh toán chưa (CHỈ XEM) ──
-// tech_admin đi hiện trường xem nhanh trạng thái hóa đơn. Dùng chung API kanban-hd (tech_admin đọc được).
-function TheoDoiHdMobile({ notify }: { notify: (t: 'success' | 'error', m: string) => void }) {
-  const [jobs, setJobs] = useState<any[]>([])
+// ── OT (Làm thêm giờ) trong "Thêm": ghi/sửa/xóa ca OT cho KTV, xem theo tháng ──
+// Nhẹ hơn desktop: KHÔNG nhập Excel (admin/PC), KHÔNG xuất .docx/CSV (làm trên PC).
+// API /api/admin/ot chặn bằng quyền tab quan_ly.lam_them_gio + role admin/tech_admin.
+const otYmNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+const otThangLabel = (ym: string) => { const [y, m] = ym.split('-'); return `Tháng ${m}/${y}` }
+type OtForm = { id?: string; nhan_vien_id: string; ngay: string; tu_gio: string; den_gio: string; dia_diem: string; dau_viec: string; ket_qua: string; ghi_chu: string }
+const otEmptyForm = (): OtForm => ({ nhan_vien_id: '', ngay: '', tu_gio: '', den_gio: '', dia_diem: '', dau_viec: '', ket_qua: 'Hoàn thành', ghi_chu: '' })
+
+function OtMobile({ notify }: { notify: (t: 'success' | 'error', m: string) => void }) {
+  const { confirm, confirmNode } = useConfirm()
+  const [users, setUsers] = useState<{ id: string; full_name: string }[]>([])
+  const [thang, setThang] = useState(otYmNow())
+  const [nv, setNv] = useState('all')
+  const [rows, setRows] = useState<OtRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<'cho_hd' | 'cho_tt' | 'da_tt'>('cho_tt') // mặc định Chờ thanh toán (quan tâm nhất)
-  const [q, setQ] = useState('')
+  const [form, setForm] = useState<OtForm | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [busyDel, setBusyDel] = useState<string | null>(null)
 
-  // silent=true: refetch NGẦM (realtime) — không bật spinner, không toast lỗi, tránh chớp nháy.
-  const load = async (silent = false) => {
-    if (!silent) setLoading(true)
-    try { const r = await fetch('/api/admin/kanban-hd'); const j = await r.json(); if (r.ok) setJobs(j.data || []); else if (!silent) notify('error', j.error || 'Lỗi tải') }
-    catch { if (!silent) notify('error', 'Lỗi kết nối') } finally { if (!silent) setLoading(false) }
+  const thangOptions = useMemo(() => {
+    const list: string[] = []
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1)
+    for (let i = 0; i < 14; i++) { list.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); d.setMonth(d.getMonth() - 1) }
+    return list
+  }, [])
+
+  useEffect(() => {
+    fetch('/api/admin/users?ktv=true').then(r => r.ok ? r.json() : null)
+      .then(j => { if (j?.data) setUsers((j.data as any[]).filter(u => u.full_name)) }).catch(() => { /* bỏ qua */ })
+  }, [])
+
+  const load = async () => {
+    setLoading(true)
+    try {
+      const res = await fetch(`/api/admin/ot?thang=${thang}&nv=${nv}`)
+      const j = await res.json()
+      if (res.ok) setRows(j.data || []); else notify('error', j.error || 'Không tải được danh sách')
+    } catch { notify('error', 'Lỗi kết nối!') } finally { setLoading(false) }
   }
-  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  useRealtimeRefetch(JOBS_TOPIC, JOBS_EVENT, () => load(true), true)
+  useEffect(() => { load() }, [thang, nv]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const thisMonth = new Date().toISOString().slice(0, 7)
-  // Tổng sau thuế (bỏ dòng đã trả kho) + làm tròn — khớp cách tính trên PC.
-  const tongOf = (tk: any[]) => Math.round(tk.flatMap((t: any) => t.soct_chi_tiet_vat_tu || []).filter((v: any) => !v.da_tra)
-    .reduce((s: number, v: any) => s + v.so_luong * v.don_gia * (1 + (Number(v.vat) || 0) / 100), 0))
-    + tk.reduce((s: number, t: any) => s + (Number(t.lam_tron) || 0), 0)
-  const daysSince = (d: string) => d ? Math.floor((Date.now() - new Date(d + 'T00:00:00').getTime()) / 86400000) : null
-  const khachTen = (t: any) => t?.soct_khach_hang?.soct_khach_cum?.ten_khach_hang || t?.soct_khach_hang?.ten_khach_hang || '—'
-  // Sắp xếp giống PC (mới nhất lên đầu): Chờ lên HĐ theo NGÀY PHIẾU; Chờ TT/Đã TT theo NGÀY XUẤT HĐ.
-  const cardNgay = (c: any) => (c.tickets || []).reduce((m: string, t: any) => (String(t.ngay || '') > m ? String(t.ngay || '') : m), '')
-  const cardXuat = (c: any) => (c.tickets || []).reduce((m: string, t: any) => { const d = String(t.ngay_xuat_hd || t.ngay || ''); return d > m ? d : m }, '')
-
-  // Gom nhóm: Chờ lên HĐ theo cụm/máy (Thuê/CPC 1 phiếu/thẻ); Chờ TT + Đã TT theo số HĐ.
-  const bucketCards = (which: 'cho_hd' | 'cho_tt' | 'da_tt') => {
-    const list = jobs.filter((t: any) => {
-      const s = t.trang_thai_hd
-      if (which === 'cho_hd') return s === 'Chờ xuất HĐ' || s === 'Đang xử lý HĐ'
-      if (which === 'cho_tt') return s === 'Đã lên hóa đơn'
-      return s === 'Đã thanh toán' && String(t.ngay_xuat_hd || '').startsWith(thisMonth)
-    })
-    const m = new Map<string, any>()
-    for (const t of list) {
-      const key = which === 'cho_hd'
-        ? (t.nguon === 'thue_cpc' ? `tc:${t.id}` : (t.soct_khach_hang?.ma_khach_cum ? `cum:${t.soct_khach_hang.ma_khach_cum}` : `may:${t.id_khach_hang}`))
-        : (t.so_hoa_don || `no:${t.id}`)
-      if (!m.has(key)) m.set(key, { key, khach: khachTen(t), tickets: [] })
-      m.get(key).tickets.push(t)
-    }
-    return [...m.values()].sort((a, b) => which === 'cho_hd' ? cardNgay(b).localeCompare(cardNgay(a)) : cardXuat(b).localeCompare(cardXuat(a)))
+  const save = async () => {
+    if (!form) return
+    if (!form.nhan_vien_id) return notify('error', 'Chưa chọn nhân viên')
+    if (!form.ngay) return notify('error', 'Chưa chọn ngày')
+    setSaving(true)
+    try {
+      const res = await fetch('/api/admin/ot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) })
+      const j = await res.json()
+      if (res.ok) { haptic([10, 40, 10]); notify('success', form.id ? 'Đã lưu ca OT.' : 'Đã thêm ca OT.'); setForm(null); load() }
+      else notify('error', j.error || 'Không lưu được')
+    } catch { notify('error', 'Lỗi kết nối!') } finally { setSaving(false) }
   }
-  const cChoHd = useMemo(() => bucketCards('cho_hd'), [jobs]) // eslint-disable-line
-  const cChoTt = useMemo(() => bucketCards('cho_tt'), [jobs]) // eslint-disable-line
-  const cDaTt = useMemo(() => bucketCards('da_tt'), [jobs]) // eslint-disable-line
 
-  const noDong = useMemo(() => cChoTt.reduce((a: any, c: any) => {
-    const con = Math.max(0, tongOf(c.tickets) - (Number(c.tickets[0].so_tien_da_thu) || 0))
-    if (con > 0) { a.n++; a.tong += con; const d = daysSince(c.tickets[0].ngay_xuat_hd); if (d != null && d > 30) a.qua++ }
-    return a
-  }, { n: 0, tong: 0, qua: 0 }), [cChoTt]) // eslint-disable-line
+  const del = async (r: OtRow) => {
+    if (!(await confirm(`Xóa ca OT ngày ${fmtNgayVN(r.ngay)} của ${r.soct_users?.full_name || ''}?`, { confirmLabel: 'Xóa', danger: true }))) return
+    setBusyDel(r.id)
+    try {
+      const res = await fetch(`/api/admin/ot?id=${r.id}`, { method: 'DELETE' })
+      const j = await res.json()
+      if (res.ok) { notify('success', 'Đã xóa ca OT.'); load() }
+      else notify('error', j.error || 'Không xóa được')
+    } catch { notify('error', 'Lỗi kết nối!') } finally { setBusyDel(null) }
+  }
 
-  const active = filter === 'cho_hd' ? cChoHd : filter === 'cho_tt' ? cChoTt : cDaTt
-  const qq = q.trim().toLowerCase()
-  const shown = qq ? active.filter((c: any) => `${c.khach} ${c.tickets.map((t: any) => `${t.report || ''} ${t.so_hoa_don || ''}`).join(' ')}`.toLowerCase().includes(qq)) : active
+  const openAdd = () => setForm({ ...otEmptyForm(), nhan_vien_id: nv !== 'all' ? nv : '' })
+  const openEdit = (r: OtRow) => setForm({
+    id: r.id, nhan_vien_id: r.nhan_vien_id, ngay: r.ngay, tu_gio: r.tu_gio || '', den_gio: r.den_gio || '',
+    dia_diem: r.dia_diem || '', dau_viec: r.dau_viec || '', ket_qua: r.ket_qua || 'Hoàn thành', ghi_chu: r.ghi_chu || '',
+  })
 
-  const chip = (k: 'cho_hd' | 'cho_tt' | 'da_tt', label: string, n: number) => (
-    <button onClick={() => setFilter(k)} className={`flex-1 rounded-lg py-1.5 px-1 text-[10px] font-semibold border leading-tight ${filter === k ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200'}`}>
-      {label}<div className={`text-base font-bold ${filter === k ? 'text-white' : 'text-slate-800'}`}>{n}</div>
-    </button>
-  )
+  const selCls = 'w-full h-10 px-2.5 rounded-md border border-slate-200 text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500'
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm khách / số phiếu / số HĐ" className="pl-8 pr-7 h-10 bg-white" />
-          {q && (
-            <button
-              type="button"
-              onClick={() => setQ('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-semibold"
-              title="Xóa tìm kiếm"
-            >
-              ✕
-            </button>
-          )}
+      <div className="flex items-center justify-between">
+        <h2 className="font-bold text-slate-800 text-sm flex items-center gap-1.5"><Clock className="w-5 h-5 text-indigo-600" /> Làm thêm giờ ({rows.length})</h2>
+        <div className="flex items-center gap-1.5">
+          <button onClick={load} className="p-1.5 text-slate-400 hover:text-blue-600" title="Tải lại"><RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} /></button>
+          <Button onClick={openAdd} className="h-9 px-3 text-sm font-semibold gap-1.5"><Plus className="w-4 h-4" /> Thêm ca</Button>
         </div>
-        <button onClick={() => load()} className="p-2 text-slate-400 hover:text-blue-600"><RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} /></button>
       </div>
 
-      {noDong.n > 0 && (
-        <div className="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs px-3 py-2">
-          Còn <b>{noDong.n}</b> hóa đơn chưa thu · <b>{fmtVnd(noDong.tong)}đ</b>{noDong.qua > 0 ? <> · <span className="text-red-600 font-semibold">{noDong.qua} quá hạn (&gt;30 ngày)</span></> : null}
-        </div>
-      )}
-
-      <div className="flex gap-2">
-        {chip('cho_hd', 'Chờ lên HĐ', cChoHd.length)}
-        {chip('cho_tt', 'Chờ thanh toán', cChoTt.length)}
-        {chip('da_tt', 'Đã TT tháng này', cDaTt.length)}
+      <div className="grid grid-cols-2 gap-2">
+        <select value={thang} onChange={e => setThang(e.target.value)} className={selCls}>
+          {thangOptions.map(t => <option key={t} value={t}>{otThangLabel(t)}</option>)}
+        </select>
+        <select value={nv} onChange={e => setNv(e.target.value)} className={selCls}>
+          <option value="all">Tất cả KTV</option>
+          {users.map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+        </select>
       </div>
 
-      {loading && jobs.length === 0 ? (
+      {loading && rows.length === 0 ? (
         <p className="text-center text-sm text-slate-400 py-10">Đang tải…</p>
-      ) : shown.length === 0 ? (
-        <p className="text-center text-sm text-slate-400 py-10">Không có phiếu nào.</p>
+      ) : rows.length === 0 ? (
+        <p className="text-center text-sm text-slate-400 py-10">Chưa có ca OT nào trong {otThangLabel(thang).toLowerCase()}.</p>
       ) : (
-        <div className="space-y-2.5">
-          {shown.map((c: any) => {
-            const t0 = c.tickets[0]
-            const tong = tongOf(c.tickets)
-            const daThu = Number(t0.so_tien_da_thu) || 0
-            const con = Math.max(0, tong - daThu)
-            const d = daysSince(t0.ngay_xuat_hd)
-            const ageCls = d == null ? '' : d > 30 ? 'text-red-600' : d >= 15 ? 'text-amber-600' : 'text-emerald-600'
-            const reports = c.tickets.map((t: any) => t.report).filter(Boolean)
-            return (
-              <div key={c.key} className="bg-white rounded-xl border border-slate-200 p-3 space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="font-semibold text-slate-800 text-sm leading-tight">{c.khach}</div>
-                  {filter === 'cho_hd' && <span className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${t0.trang_thai_hd === 'Đang xử lý HĐ' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>{t0.trang_thai_hd === 'Đang xử lý HĐ' ? 'Đang lên HĐ' : 'Chờ lên HĐ'}</span>}
-                  {filter === 'cho_tt' && <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200">Chờ thanh toán</span>}
-                  {filter === 'da_tt' && <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">Đã thanh toán</span>}
-                </div>
-                {reports.length > 0 && <div className="text-[11px] text-slate-400 font-mono">Phiếu {reports.join(' · ')}</div>}
-                {filter !== 'cho_hd' && (
-                  <div className="text-[11px] text-slate-500">
-                    HĐ <b className="text-slate-700">{t0.so_hoa_don || '—'}</b>
-                    {t0.ngay_xuat_hd ? ` · ${fmtDate(t0.ngay_xuat_hd)}` : ''}
-                    {filter === 'cho_tt' && d != null ? <> · <span className={`font-semibold ${ageCls}`}>{d} ngày</span></> : null}
+        <div className="space-y-2">
+          {rows.map(r => (
+            <div key={r.id} className="bg-white rounded-xl border border-slate-200 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-800">{r.soct_users?.full_name || '—'}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    <span className="font-medium text-slate-600">{fmtNgayVN(r.ngay)}</span> · {thuVN(r.ngay)}
+                    {khoangGio(r.tu_gio, r.den_gio) ? <> · {khoangGio(r.tu_gio, r.den_gio)}</> : null}
                   </div>
-                )}
-                <div className="flex items-center justify-between pt-0.5">
-                  <span className="text-sm font-bold text-slate-800">{fmtVnd(tong)}đ</span>
-                  {filter === 'cho_tt' && daThu > 0 && con > 0 && <span className="text-[10px] text-emerald-600">đã thu {fmtVnd(daThu)}đ</span>}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button onClick={() => openEdit(r)} className="h-8 w-8 inline-flex items-center justify-center rounded-md border border-slate-200 text-slate-500 active:bg-slate-50" title="Sửa"><Pencil className="w-4 h-4" /></button>
+                  <button onClick={() => del(r)} disabled={busyDel === r.id} className="h-8 w-8 inline-flex items-center justify-center rounded-md border border-rose-200 text-rose-500 active:bg-rose-50 disabled:opacity-50" title="Xóa"><Trash2 className="w-4 h-4" /></button>
                 </div>
               </div>
-            )
-          })}
+              {r.dia_diem && <div className="text-xs text-slate-500 mt-1.5 flex items-start gap-1"><MapPin className="w-3 h-3 mt-0.5 shrink-0" /><span className="line-clamp-2">{r.dia_diem}</span></div>}
+              {r.dau_viec && <div className="text-xs text-slate-600 mt-1">{r.dau_viec}</div>}
+              {r.ghi_chu && <div className="text-[11px] text-slate-400 mt-1">Ghi chú: {r.ghi_chu}</div>}
+            </div>
+          ))}
         </div>
       )}
+
+      {form && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={() => setForm(null)}>
+          <div className="bg-white w-full max-w-md rounded-t-2xl p-4 space-y-3 max-h-[88vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-slate-800">{form.id ? 'Sửa ca OT' : 'Thêm ca OT'}</h3>
+              <button onClick={() => setForm(null)} className="text-slate-400 p-1"><X className="w-5 h-5" /></button>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-600">Nhân viên <span className="text-rose-500">*</span></label>
+              <select value={form.nhan_vien_id} onChange={e => setForm({ ...form, nhan_vien_id: e.target.value })} className={selCls}>
+                <option value="">— Chọn KTV —</option>
+                {users.map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-600">Ngày <span className="text-rose-500">*</span></label>
+              <DateField value={form.ngay} onChange={v => setForm({ ...form, ngay: v })} heightClass="h-10" className="w-full" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">Từ giờ</label>
+                <input type="time" step={1800} value={form.tu_gio} onChange={e => setForm({ ...form, tu_gio: e.target.value })} className={selCls} />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">Đến giờ</label>
+                <input type="time" step={1800} value={form.den_gio} onChange={e => setForm({ ...form, den_gio: e.target.value })} className={selCls} />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-600">Địa điểm</label>
+              <Input value={form.dia_diem} onChange={e => setForm({ ...form, dia_diem: e.target.value })} placeholder="VD: VP Trung ương - 1A Hùng Vương" className="bg-white" />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-600">Đầu việc cụ thể</label>
+              <textarea rows={2} value={form.dau_viec} onChange={e => setForm({ ...form, dau_viec: e.target.value })} placeholder="Nội dung công việc" className="w-full p-2.5 rounded-md border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">Kết quả</label>
+                <Input value={form.ket_qua} onChange={e => setForm({ ...form, ket_qua: e.target.value })} placeholder="Hoàn thành" className="bg-white" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">Ghi chú</label>
+                <Input value={form.ghi_chu} onChange={e => setForm({ ...form, ghi_chu: e.target.value })} className="bg-white" />
+              </div>
+            </div>
+
+            <Button onClick={save} disabled={saving} className="w-full h-11 font-semibold">{saving ? 'Đang lưu…' : (form.id ? 'Lưu' : 'Thêm ca OT')}</Button>
+          </div>
+        </div>
+      )}
+      {confirmNode}
     </div>
   )
 }
