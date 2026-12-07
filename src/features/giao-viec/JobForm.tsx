@@ -457,9 +457,6 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
           <div className="space-y-1.5">
             <label className={lbl}>Ghi chú {ghiChuBatBuoc && <span className="text-rose-600 text-xs">* (bắt buộc với loại việc "Khác")</span>}</label>
             <textarea className={`w-full p-3 rounded-md border text-sm focus:border-blue-500 outline-none min-h-[80px] ${ghiChuBatBuoc && !form.ghi_chu.trim() ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200'}`} placeholder={ghiChuBatBuoc ? 'Nêu rõ công việc cụ thể (vì loại việc là "Khác")...' : 'Nhập ghi chú cho KTV...'} value={form.ghi_chu} onChange={e => set('ghi_chu', e.target.value)} />
-            {composedGhiChu !== form.ghi_chu.trim() && (
-              <p className="t3 text-slate-500">KTV sẽ thấy: <span className="font-medium text-slate-700">{composedGhiChu}</span></p>
-            )}
           </div>
         </div>
 
