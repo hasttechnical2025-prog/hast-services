@@ -12,6 +12,9 @@ type Buoi = "sang" | "chieu"
 
 // Chuẩn hóa để SO SÁNH trong giỏ (chống trùng): bỏ mọi ký tự không phải chữ-số, viết hoa.
 const normStr = (s: string) => (s || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase()
+// Khóa GOM CHUYẾN theo địa điểm: dùng đúng chuỗi hiển thị (vị trí đặt máy || địa chỉ), gộp khoảng trắng + viết thường.
+// -> cùng 1 địa chỉ = 1 chuyến = CTP tính 1 lần (office 1 dòng khách/máy nên KHÔNG gom theo id được).
+const addrKey = (c: Customer) => (c.vi_tri_dat_may || c.dia_chi || "").replace(/\s+/g, " ").trim().toLowerCase()
 // Làm sạch chuỗi QR gửi lên server: NFKC + bỏ ký tự ẩn iOS (zero-width/BOM/nbsp/điều khiển).
 function cleanRaw(s: string): string {
   return String(s || "")
@@ -29,7 +32,7 @@ function buoiBayGio(): Buoi {
 // KTV quét Sổ bảo trì tại khách -> tạo/đóng phiếu "Bảo trì" (quét để HOÀN THÀNH). Không đụng loại việc khác.
 export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "error", msg: string) => void }) {
   const [items, setItems] = useState<Item[]>([])
-  const [buoiByCust, setBuoiByCust] = useState<Record<string, Buoi>>({})
+  const [buoiByAddr, setBuoiByAddr] = useState<Record<string, Buoi>>({})
   const [isScanning, setIsScanning] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const lastCode = useRef<string>("")
@@ -89,34 +92,36 @@ export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "e
           baoTri: j.baoTri,
         } : i))
         if (j.status === "ok" && j.customer) {
-          setBuoiByCust((prev) => (prev[j.customer.id] ? prev : { ...prev, [j.customer.id]: buoiBayGio() }))
+          const k = addrKey(j.customer)
+          setBuoiByAddr((prev) => (prev[k] ? prev : { ...prev, [k]: buoiBayGio() }))
         }
       })
       .catch(() => setItems((prev) => prev.map((i) => normStr(i.key) === rawNorm ? { ...i, status: "loi" } : i)))
   }
 
   function removeItem(key: string) { setItems((prev) => prev.filter((i) => i.key !== key)) }
-  function setBuoi(custId: string, b: Buoi) { setBuoiByCust((prev) => ({ ...prev, [custId]: b })) }
+  function setBuoi(k: string, b: Buoi) { setBuoiByAddr((prev) => ({ ...prev, [k]: b })) }
 
-  // Nhóm máy HỢP LỆ theo khách (đã lọc #NA / hết HĐ / đã bảo trì tháng này).
+  // Nhóm máy HỢP LỆ theo ĐỊA CHỈ (đã lọc #NA / hết HĐ / đã bảo trì tháng này).
   const groups = useMemo(() => {
-    const map = new Map<string, { cust: Customer; machines: Item[] }>()
+    const map = new Map<string, { key: string; cust: Customer; machines: Item[] }>()
     for (const it of items) {
       if (it.status !== "ok" || !it.customer || it.baoTri?.daThangNay) continue
-      const g = map.get(it.customer.id) || { cust: it.customer, machines: [] }
+      const k = addrKey(it.customer)
+      const g = map.get(k) || { key: k, cust: it.customer, machines: [] }
       g.machines.push(it)
-      map.set(it.customer.id, g)
+      map.set(k, g)
     }
     return [...map.values()]
   }, [items])
 
   const errorItems = items.filter((i) => i.status === "khong_co" || i.status === "khac_hd" || i.status === "loi" || (i.status === "ok" && i.baoTri?.daThangNay))
-  const checkingCount = items.filter((i) => i.status === "checking").length
+  const checkingItems = items.filter((i) => i.status === "checking")
   const soMay = groups.reduce((n, g) => n + g.machines.length, 0)
 
   async function submit() {
     const payload: { ma_may: string; buoi: Buoi }[] = []
-    for (const g of groups) for (const m of g.machines) payload.push({ ma_may: m.customer!.ma_may, buoi: buoiByCust[g.cust.id] || buoiBayGio() })
+    for (const g of groups) for (const m of g.machines) payload.push({ ma_may: m.customer!.ma_may, buoi: buoiByAddr[g.key] || buoiBayGio() })
     if (payload.length === 0) { notify("error", "Chưa có máy hợp lệ để tạo phiếu."); return }
     setSubmitting(true)
     try {
@@ -126,7 +131,7 @@ export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "e
       const j = await res.json()
       if (res.ok) {
         notify("success", `Đã tạo ${j.soPhieu} phiếu · ${j.soMay} máy${j.soDong ? ` (đóng ${j.soDong} phiếu office)` : ""}.`)
-        setItems([]); setBuoiByCust({}); setIsScanning(false)
+        setItems([]); setBuoiByAddr({}); setIsScanning(false)
       } else notify("error", j.error || "Lỗi tạo phiếu.")
     } catch {
       notify("error", "Lỗi kết nối khi tạo phiếu.")
@@ -146,10 +151,10 @@ export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "e
 
   return (
     <div className="space-y-3">
-      {/* Khu quét */}
+      {/* Khu quét — GHIM lại để không trôi khi giỏ dài */}
       {isScanning ? (
-        <div className="space-y-2">
-          <div id="qr-reader-bt" className="w-full rounded-xl overflow-hidden bg-slate-900" style={{ minHeight: 220 }} />
+        <div className="sticky top-0 z-20 bg-slate-50 pb-2 space-y-2">
+          <div id="qr-reader-bt" className="w-full rounded-xl overflow-hidden bg-slate-900" style={{ minHeight: 200 }} />
           <Button variant="outline" onClick={() => setIsScanning(false)} className="w-full gap-2 h-10 border-slate-300 text-slate-600">
             <CameraOff className="w-4 h-4" /> Tắt camera
           </Button>
@@ -166,14 +171,14 @@ export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "e
       )}
 
       {/* Giỏ quét */}
-      {(groups.length > 0 || errorItems.length > 0 || checkingCount > 0) && (
+      {(groups.length > 0 || errorItems.length > 0 || checkingItems.length > 0) && (
         <div className="text-xs text-slate-500 pt-1">
-          Giỏ quét · {groups.length} chuyến{checkingCount > 0 ? ` · đang tra ${checkingCount}` : ""}
+          Giỏ quét · {groups.length} chuyến{checkingItems.length > 0 ? ` · đang tra ${checkingItems.length}` : ""}
         </div>
       )}
 
       {groups.map((g) => (
-        <div key={g.cust.id} className="bg-white rounded-xl border border-slate-200 p-3">
+        <div key={g.key} className="bg-white rounded-xl border border-slate-200 p-3">
           <div className="flex items-start justify-between gap-2 mb-2">
             <div className="min-w-0">
               <div className="font-semibold text-slate-800 text-sm truncate">{g.cust.ten_khach_hang}</div>
@@ -183,8 +188,8 @@ export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "e
               {(["sang", "chieu"] as Buoi[]).map((b) => (
                 <button
                   key={b}
-                  onClick={() => setBuoi(g.cust.id, b)}
-                  className={`px-3 py-1 font-medium ${(buoiByCust[g.cust.id] || buoiBayGio()) === b ? "bg-blue-50 text-blue-700" : "text-slate-400"}`}
+                  onClick={() => setBuoi(g.key, b)}
+                  className={`px-3 py-1 font-medium ${(buoiByAddr[g.key] || buoiBayGio()) === b ? "bg-blue-50 text-blue-700" : "text-slate-400"}`}
                 >
                   {b === "sang" ? "Sáng" : "Chiều"}
                 </button>
@@ -214,7 +219,7 @@ export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "e
       ))}
 
       {/* Dòng đang tra */}
-      {items.filter((i) => i.status === "checking").map((i) => (
+      {checkingItems.map((i) => (
         <div key={i.key} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
           <Loader2 className="w-4 h-4 text-slate-400 animate-spin shrink-0" />
           <span className="text-sm font-mono text-slate-500">{i.raw}</span>

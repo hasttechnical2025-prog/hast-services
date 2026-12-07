@@ -30,6 +30,14 @@ function dauThangVN(): string {
   const vn = new Date(Date.now() + 7 * H)
   return `${vn.getUTCFullYear()}-${String(vn.getUTCMonth() + 1).padStart(2, '0')}-01`
 }
+function thangNayVN(): string {
+  const vn = new Date(Date.now() + 7 * H)
+  return `${vn.getUTCFullYear()}-${String(vn.getUTCMonth() + 1).padStart(2, '0')}`
+}
+// Khóa gom chuyến theo ĐỊA ĐIỂM (vị trí đặt máy || địa chỉ) — khớp đúng chuỗi KTV thấy & chuẩn hóa.
+function addrKey(c: any): string {
+  return String(c?.vi_tri_dat_may || c?.dia_chi || '').replace(/\s+/g, ' ').trim().toLowerCase()
+}
 // Nối "Bảo trì cùng chuyến: ..." vào ghi chú sẵn có mà không nhân đôi.
 function ghepGhiChu(cu: string | null | undefined, extras: string[]): string {
   const base = String(cu || '').trim()
@@ -55,7 +63,7 @@ export async function POST(request: Request) {
     // 1) Tra khách cho các mã (chỉ nhận máy còn HĐ bảo trì HĐBT/MF).
     const { data: custs, error: custErr } = await supabaseAdmin
       .from('soct_khach_hang')
-      .select('id, ma_may, ten_khach_hang, km_mac_dinh, loai_hd')
+      .select('id, ma_may, ten_khach_hang, dia_chi, vi_tri_dat_may, km_mac_dinh, loai_hd')
       .in('ma_may', masInput)
     if (custErr) throw custErr
     const custByMa = new Map<string, any>()
@@ -74,28 +82,36 @@ export async function POST(request: Request) {
       .order('ngay', { ascending: false })
     if (pErr) throw pErr
     const dauThang = dauThangVN()
-    const completedThisMonth = new Set<string>()
+    const doneThisMonth = new Set<string>() // "đã bảo trì tháng này" = phiếu HT tháng này HOẶC có sổ nhập
     const openByMa = new Map<string, any>() // ma -> phiếu mở MỚI NHẤT
     for (const p of phieus || []) {
       const ma = String(p.ma_may || '')
       if (p.ket_qua === 'Hoàn thành') {
-        if (String(p.ngay || '') >= dauThang) completedThisMonth.add(ma)
+        if (String(p.ngay || '') >= dauThang) doneThisMonth.add(ma)
       } else if (!openByMa.has(ma)) {
         openByMa.set(ma, p)
       }
     }
+    // Nguồn thứ 2 cho "đã bảo trì tháng này": bản ghi sổ office nhập tay (soct_bao_tri, key ma_may+thang_nam).
+    const { data: soRec } = await supabaseAdmin
+      .from('soct_bao_tri')
+      .select('ma_may')
+      .in('ma_may', masInput)
+      .eq('thang_nam', thangNayVN())
+    for (const r of soRec || []) doneThisMonth.add(String(r.ma_may || ''))
 
     // 3) Gom item theo (khách + buổi); bỏ mã không khớp khách / đã bảo trì tháng này.
     const notFound: string[] = []
     const blocked: string[] = []
-    const groups = new Map<string, { cust: any; mas: string[] }>()
+    const groups = new Map<string, { mas: string[] }>()
     for (const it of items) {
       const cust = custByMa.get(it.ma_may)
       if (!cust) { notFound.push(it.ma_may); continue }
-      if (completedThisMonth.has(it.ma_may)) { blocked.push(it.ma_may); continue }
-      const key = `${cust.id}|${it.buoi}`
+      if (doneThisMonth.has(it.ma_may)) { blocked.push(it.ma_may); continue }
+      // Gom theo ĐỊA CHỈ + buổi (không theo id — mỗi máy là 1 dòng khách riêng).
+      const key = `${addrKey(cust)}|${it.buoi}`
       let g = groups.get(key)
-      if (!g) { g = { cust, mas: [] }; groups.set(key, g) }
+      if (!g) { g = { mas: [] }; groups.set(key, g) }
       if (!g.mas.includes(it.ma_may)) g.mas.push(it.ma_may)
     }
 
@@ -133,10 +149,11 @@ export async function POST(request: Request) {
       } else {
         // TẠO phiếu mới cho máy đầu; máy sau ghép vào ghi chú (không đẻ row -> không double CTP).
         const primaryMa = mas[0]
+        const c0 = custByMa.get(primaryMa)
         const extras = mas.slice(1)
         const { error } = await supabaseAdmin.from('soct_cong_viec').insert({
-          ngay: today, ma_may: primaryMa, id_khach_hang: g.cust.id,
-          loai_cong_viec: 'Bảo trì', km: g.cust.km_mac_dinh || 0, so_luong: mas.length,
+          ngay: today, ma_may: primaryMa, id_khach_hang: c0.id,
+          loai_cong_viec: 'Bảo trì', km: c0.km_mac_dinh || 0, so_luong: mas.length,
           ktv_id: session.id, ket_qua: 'Hoàn thành', trang_thai_hd: 'Chưa hóa đơn',
           created_by: session.id, telegram_sent: true, hoan_thanh_luc: now, so_lan_cuon: 0,
           ghi_chu: ghepGhiChu('', extras),

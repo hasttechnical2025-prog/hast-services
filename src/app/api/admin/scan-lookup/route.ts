@@ -68,8 +68,15 @@ export async function GET(request: Request) {
         .limit(50)
       const list = phieu || []
       const dau = dauThangVN()
+      // "Đã bảo trì tháng này" = phiếu Bảo trì HT tháng này HOẶC đã có bản ghi sổ (soct_bao_tri) tháng này.
+      const { data: soRec } = await supabaseAdmin
+        .from('soct_bao_tri')
+        .select('id')
+        .eq('ma_may', bt.ma_may)
+        .eq('thang_nam', dau.slice(0, 7))
+        .limit(1)
       baoTri = {
-        daThangNay: list.some((p: any) => p.ket_qua === 'Hoàn thành' && String(p.ngay || '') >= dau),
+        daThangNay: (soRec && soRec.length > 0) || list.some((p: any) => p.ket_qua === 'Hoàn thành' && String(p.ngay || '') >= dau),
         phieuMo: list.some((p: any) => p.ket_qua !== 'Hoàn thành'),
       }
     }
