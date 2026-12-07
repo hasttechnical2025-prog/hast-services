@@ -6,24 +6,46 @@ import { LOAI_HD_BAO_TRI } from '@/lib/bao-tri'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+const H = 3600 * 1000
+
+// Chuẩn hóa mã máy quét: NFKC + bỏ ký tự điều khiển/zero-width/BOM (iOS hay chèn) + trim.
+// KHÔNG bỏ gạch/khoảng trắng để còn khớp đúng chuỗi trong DB — chỉ chống ký tự ẩn gây #NA GIẢ trên iPhone.
+function cleanMa(s: string): string {
+  return String(s || '')
+    .normalize('NFKC')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[​-‍﻿ ]/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1F\x7F-\x9F]/g, '')
+    .trim()
+}
+
+// Mốc đầu tháng này (giờ VN) 'YYYY-MM-DD' để lọc phiếu "đã bảo trì trong tháng".
+function dauThangVN(): string {
+  const vn = new Date(Date.now() + 7 * H)
+  return `${vn.getUTCFullYear()}-${String(vn.getUTCMonth() + 1).padStart(2, '0')}-01`
+}
+
 // GET ?ma_may=... : tra SỐNG 1 mã máy quét từ Sổ bảo trì (dữ liệu tươi, không dùng snapshot client).
 // status: 'ok'      = có & còn HĐ bảo trì (HĐBT/MF) -> tạo phiếu được
 //         'khac_hd' = có trong hệ thống nhưng KHÔNG còn HĐ bảo trì -> không tạo phiếu bảo trì
 //         'khong_co'= không tìm thấy mã máy
+// ?bt=1 (luồng KTV quét-hoàn-thành): kèm cờ { daThangNay, phieuMo } cho máy 'ok'.
 export async function GET(request: Request) {
   try {
-    const session = await requireRole('admin', 'tech_admin')
+    const session = await requireRole('admin', 'tech_admin', 'ktv')
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
 
     const { searchParams } = new URL(request.url)
-    const raw = (searchParams.get('ma_may') || '').trim()
+    const raw = cleanMa(searchParams.get('ma_may') || '')
     if (!raw) return NextResponse.json({ error: 'Thiếu mã máy' }, { status: 400 })
+    const wantBaoTri = searchParams.get('bt') === '1'
 
     // Khớp không phân biệt hoa/thường; escape ký tự wildcard của ilike để tránh sai lệch.
     const pattern = raw.replace(/[%_\\]/g, (m) => '\\' + m)
     const { data, error } = await supabaseAdmin
       .from('soct_khach_hang')
-      .select('id, ma_may, ten_khach_hang, dia_chi, model, loai_hd, km_mac_dinh')
+      .select('id, ma_may, ten_khach_hang, dia_chi, vi_tri_dat_may, model, loai_hd, km_mac_dinh')
       .ilike('ma_may', pattern)
       .limit(10)
     if (error) throw error
@@ -32,8 +54,26 @@ export async function GET(request: Request) {
     if (rows.length === 0) return NextResponse.json({ status: 'khong_co' })
     // Ưu tiên bản ghi còn HĐ bảo trì (một mã hiếm khi trùng, nhưng chọn đúng loại cho chắc).
     const bt = rows.find((r: any) => LOAI_HD_BAO_TRI.includes(String(r.loai_hd || '').trim()))
-    if (bt) return NextResponse.json({ status: 'ok', customer: bt })
-    return NextResponse.json({ status: 'khac_hd', customer: rows[0] })
+    if (!bt) return NextResponse.json({ status: 'khac_hd', customer: rows[0] })
+
+    let baoTri: { daThangNay: boolean; phieuMo: boolean } | undefined
+    if (wantBaoTri) {
+      // 1 câu nhỏ: lấy vài phiếu Bảo trì gần nhất của mã này rồi suy 2 cờ (đã HT trong tháng / có phiếu mở).
+      const { data: phieu } = await supabaseAdmin
+        .from('soct_cong_viec')
+        .select('ket_qua, ngay')
+        .eq('ma_may', bt.ma_may)
+        .eq('loai_cong_viec', 'Bảo trì')
+        .order('ngay', { ascending: false })
+        .limit(50)
+      const list = phieu || []
+      const dau = dauThangVN()
+      baoTri = {
+        daThangNay: list.some((p: any) => p.ket_qua === 'Hoàn thành' && String(p.ngay || '') >= dau),
+        phieuMo: list.some((p: any) => p.ket_qua !== 'Hoàn thành'),
+      }
+    }
+    return NextResponse.json({ status: 'ok', customer: bt, baoTri })
   } catch (error: any) {
     console.error('Error scan-lookup:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })

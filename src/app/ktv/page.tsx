@@ -8,6 +8,7 @@ import AccountSettings from "@/components/AccountSettings"
 import AccountSheet from "@/components/AccountSheet"
 import NghiPhepDangKy from "@/components/NghiPhepDangKy"
 import KtvOtXem from "@/components/KtvOtXem"
+import QuetSoBaoTri from "@/components/QuetSoBaoTri"
 import DateField from "@/components/DateField"
 import { useConfirm } from "@/components/ConfirmDialog"
 import { initClockOffset, startQueueSync, enqueueStatus, nowISO, onPendingChange } from "@/lib/status-queue"
@@ -101,7 +102,7 @@ export default function KtvMobileWeb() {
   // State phục vụ nghiệp vụ Báo cáo & Nhật ký KTV
   const [ktvTab, setKtvTab] = useState<"jobs" | "report" | "cuatoi">("jobs")
   // Hub "Của tôi": menu → nghỉ phép / làm thêm giờ (gom mục cá nhân để thanh tab chính chỉ 3 mục).
-  const [cuaToiView, setCuaToiView] = useState<"menu" | "nghi" | "ot">("menu")
+  const [cuaToiView, setCuaToiView] = useState<"menu" | "nghi" | "ot" | "quet">("menu")
   const [selectedReportDate, setSelectedReportDate] = useState(() => {
     const d = new Date()
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -794,8 +795,21 @@ export default function KtvMobileWeb() {
                       <button onClick={() => setCuaToiView("menu")} className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800"><ChevronLeft className="w-4 h-4" /> Của tôi</button>
                       <KtvOtXem />
                     </div>
+                  ) : cuaToiView === "quet" ? (
+                    <div className="space-y-3">
+                      <button onClick={() => setCuaToiView("menu")} className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800"><ChevronLeft className="w-4 h-4" /> Của tôi</button>
+                      <QuetSoBaoTri notify={showNotification} />
+                    </div>
                   ) : (
                     <div className="space-y-2">
+                      <button onClick={() => setCuaToiView("quet")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                        <span className="text-2xl">📷</span>
+                        <div className="flex-1">
+                          <div className="font-semibold text-slate-800 text-sm">Quét sổ bảo trì</div>
+                          <div className="text-xs text-slate-500">Quét QR trên sổ tại khách để báo đã bảo trì xong</div>
+                        </div>
+                        <ChevronRight className="w-5 h-5 text-slate-300" />
+                      </button>
                       <button onClick={() => setCuaToiView("nghi")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
                         <span className="text-2xl">🌴</span>
                         <div className="flex-1">
