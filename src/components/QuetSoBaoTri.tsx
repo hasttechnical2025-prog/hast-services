@@ -1,11 +1,11 @@
 "use client"
 
 import { useState, useEffect, useRef, useMemo } from "react"
-import { QrCode, Trash2, X, CameraOff, Loader2, CheckCircle2, AlertTriangle, Ban, LockOpen, GitMerge, Send } from "lucide-react"
+import { QrCode, Trash2, X, CameraOff, Loader2, CheckCircle2, AlertTriangle, Ban, LockOpen, GitMerge, Send, ChevronUp, ChevronDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
 type Customer = { id: string; ma_may: string; ten_khach_hang: string; dia_chi: string; vi_tri_dat_may?: string | null; km_mac_dinh?: number }
-type BaoTriFlag = { daThangNay: boolean; phieuMo: boolean }
+type BaoTriFlag = { daThangNay: boolean; phieuMo: boolean; addrHomNay?: boolean }
 type Status = "checking" | "ok" | "khac_hd" | "khong_co" | "loi"
 type Item = { key: string; raw: string; customer: Customer | null; status: Status; baoTri?: BaoTriFlag }
 type Buoi = "sang" | "chieu"
@@ -34,6 +34,7 @@ export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "e
   const [items, setItems] = useState<Item[]>([])
   const [buoiByAddr, setBuoiByAddr] = useState<Record<string, Buoi>>({})
   const [isScanning, setIsScanning] = useState(false)
+  const [camOpen, setCamOpen] = useState(true) // gập/mở camera (vẫn chạy ngầm khi gập)
   const [submitting, setSubmitting] = useState(false)
   const lastCode = useRef<string>("")
   const lastTime = useRef(0)
@@ -130,7 +131,7 @@ export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "e
       })
       const j = await res.json()
       if (res.ok) {
-        notify("success", `Đã tạo ${j.soPhieu} phiếu · ${j.soMay} máy${j.soDong ? ` (đóng ${j.soDong} phiếu office)` : ""}.`)
+        notify("success", `Đã bảo trì ${j.soMay} máy · ${j.soPhieu} phiếu mới${j.soGhep ? `, ghép ${j.soGhep}` : ""}${j.soDong ? `, đóng ${j.soDong} phiếu office` : ""}.`)
         setItems([]); setBuoiByAddr({}); setIsScanning(false)
       } else notify("error", j.error || "Lỗi tạo phiếu.")
     } catch {
@@ -142,26 +143,45 @@ export default function QuetSoBaoTri({ notify }: { notify: (type: "success" | "e
 
   // Nhãn từng máy trong 1 chuyến: máy mang CTP / ghép / đóng phiếu office (chỉ hiển thị, server quyết định cuối).
   function nhanMay(g: { machines: Item[] }, m: Item): { text: string; tone: "ctp" | "ghep" | "office" } {
+    if (m.baoTri?.phieuMo) return { text: "đóng phiếu office", tone: "office" }
+    // Địa chỉ đã có phiếu hôm nay (quét lẻ lần trước) -> CTP đã tính, mọi máy còn lại = ghép.
+    const addrDone = g.machines.some((x) => x.baoTri?.addrHomNay)
+    if (addrDone) return { text: "ghép", tone: "ghep" }
     const hasOpen = g.machines.some((x) => x.baoTri?.phieuMo)
     const ctpKey = hasOpen ? g.machines.find((x) => x.baoTri?.phieuMo)!.key : g.machines.find((x) => !x.baoTri?.phieuMo)?.key
-    if (m.baoTri?.phieuMo) return { text: "đóng phiếu office", tone: "office" }
     if (m.key === ctpKey) return { text: "CTP", tone: "ctp" }
     return { text: "ghép", tone: "ghep" }
   }
 
   return (
     <div className="space-y-3">
-      {/* Khu quét — GHIM lại để không trôi khi giỏ dài */}
+      {/* Khu quét — GHIM trên cùng; GẬP được để xem giỏ mà camera vẫn chạy ngầm */}
       {isScanning ? (
-        <div className="sticky top-0 z-20 bg-slate-50 pb-2 space-y-2">
-          <div id="qr-reader-bt" className="w-full rounded-xl overflow-hidden bg-slate-900" style={{ minHeight: 200 }} />
-          <Button variant="outline" onClick={() => setIsScanning(false)} className="w-full gap-2 h-10 border-slate-300 text-slate-600">
-            <CameraOff className="w-4 h-4" /> Tắt camera
-          </Button>
+        <div className="sticky top-0 z-20 bg-slate-50 pb-2">
+          <div className="flex items-center gap-2 mb-1.5">
+            <button
+              onClick={() => setCamOpen((o) => !o)}
+              className="flex-1 flex items-center gap-2 h-9 px-3 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-lg"
+            >
+              <QrCode className="w-4 h-4 text-blue-600 shrink-0" />
+              <span className="truncate">{camOpen ? "Đang quét — thu gọn để xem giỏ" : "Đang quét · chạm để mở camera"}</span>
+              {camOpen ? <ChevronUp className="w-4 h-4 ml-auto text-slate-400 shrink-0" /> : <ChevronDown className="w-4 h-4 ml-auto text-slate-400 shrink-0" />}
+            </button>
+            <button
+              onClick={() => setIsScanning(false)}
+              className="h-9 px-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 bg-white border border-slate-300 rounded-lg shrink-0"
+            >
+              <CameraOff className="w-4 h-4" /> Tắt
+            </button>
+          </div>
+          {/* Luôn MOUNTED để camera không phải khởi động lại; gập = co về 0 (video vẫn chạy) */}
+          <div className={camOpen ? "rounded-xl overflow-hidden" : "h-0 overflow-hidden"}>
+            <div id="qr-reader-bt" className="w-full bg-slate-900" style={{ minHeight: camOpen ? 200 : 0 }} />
+          </div>
         </div>
       ) : (
         <button
-          onClick={() => setIsScanning(true)}
+          onClick={() => { setCamOpen(true); setIsScanning(true) }}
           className="w-full rounded-xl border border-blue-200 bg-blue-50 p-5 flex flex-col items-center gap-2 text-blue-700 hover:bg-blue-100 transition"
         >
           <QrCode className="w-8 h-8" />

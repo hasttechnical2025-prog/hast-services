@@ -56,7 +56,7 @@ export async function GET(request: Request) {
     const bt = rows.find((r: any) => LOAI_HD_BAO_TRI.includes(String(r.loai_hd || '').trim()))
     if (!bt) return NextResponse.json({ status: 'khac_hd', customer: rows[0] })
 
-    let baoTri: { daThangNay: boolean; phieuMo: boolean } | undefined
+    let baoTri: { daThangNay: boolean; phieuMo: boolean; addrHomNay: boolean } | undefined
     if (wantBaoTri) {
       // 1 câu nhỏ: lấy vài phiếu Bảo trì gần nhất của mã này rồi suy 2 cờ (đã HT trong tháng / có phiếu mở).
       const { data: phieu } = await supabaseAdmin
@@ -75,9 +75,24 @@ export async function GET(request: Request) {
         .eq('ma_may', bt.ma_may)
         .eq('thang_nam', dau.slice(0, 7))
         .limit(1)
+      // addrHomNay: ĐỊA CHỈ này hôm nay đã có phiếu Bảo trì chưa -> máy quét lẻ tiếp theo sẽ GỘP (không CTP mới).
+      let addrHomNay = false
+      const field = String(bt.vi_tri_dat_may || '').trim() ? 'vi_tri_dat_may' : 'dia_chi'
+      const val = field === 'vi_tri_dat_may' ? bt.vi_tri_dat_may : bt.dia_chi
+      if (val) {
+        const { data: sib } = await supabaseAdmin.from('soct_khach_hang').select('id').eq(field, val).limit(200)
+        const ids = (sib || []).map((s: any) => s.id)
+        if (ids.length) {
+          const today = new Date(Date.now() + 7 * H).toISOString().slice(0, 10)
+          const { data: ph } = await supabaseAdmin.from('soct_cong_viec').select('id')
+            .in('id_khach_hang', ids).eq('loai_cong_viec', 'Bảo trì').eq('ket_qua', 'Hoàn thành').eq('ngay', today).limit(1)
+          addrHomNay = !!(ph && ph.length)
+        }
+      }
       baoTri = {
         daThangNay: (soRec && soRec.length > 0) || list.some((p: any) => p.ket_qua === 'Hoàn thành' && String(p.ngay || '') >= dau),
         phieuMo: list.some((p: any) => p.ket_qua !== 'Hoàn thành'),
+        addrHomNay,
       }
     }
     return NextResponse.json({ status: 'ok', customer: bt, baoTri })

@@ -38,6 +38,13 @@ function thangNayVN(): string {
 function addrKey(c: any): string {
   return String(c?.vi_tri_dat_may || c?.dia_chi || '').replace(/\s+/g, ' ').trim().toLowerCase()
 }
+// Buổi (sáng/chiều) suy từ 1 timestamp ISO theo giờ VN — để khớp chuyến cùng buổi qua các lần quét lẻ.
+function buoiCuaISO(iso: string | null | undefined): 'sang' | 'chieu' {
+  if (!iso) return 'sang'
+  const t = new Date(iso).getTime()
+  if (!Number.isFinite(t)) return 'sang'
+  return new Date(t + 7 * H).getUTCHours() < 13 ? 'sang' : 'chieu'
+}
 // Nối "Bảo trì cùng chuyến: ..." vào ghi chú sẵn có mà không nhân đôi.
 function ghepGhiChu(cu: string | null | undefined, extras: string[]): string {
   const base = String(cu || '').trim()
@@ -100,6 +107,23 @@ export async function POST(request: Request) {
       .eq('thang_nam', thangNayVN())
     for (const r of soRec || []) doneThisMonth.add(String(r.ma_may || ''))
 
+    // 2b) Phiếu Bảo trì ĐÃ TẠO HÔM NAY (mọi KTV) + địa chỉ -> map (địa chỉ + buổi) để GỘP chuyến khi
+    //     KTV quét LẺ nhiều lần trong ngày (máy 1 tạo phiếu xong, sang máy 2 cùng chỗ mới quét tiếp).
+    //     Nhờ vậy CTP vẫn chỉ tính 1 lần/địa chỉ/buổi dù không bấm "Tạo phiếu" 1 lượt.
+    const todayStr = todayVN()
+    const { data: phieuHomNay } = await supabaseAdmin
+      .from('soct_cong_viec')
+      .select('id, km, ghi_chu, so_luong, hoan_thanh_luc, soct_khach_hang ( vi_tri_dat_may, dia_chi )')
+      .eq('loai_cong_viec', 'Bảo trì')
+      .eq('ket_qua', 'Hoàn thành')
+      .eq('ngay', todayStr)
+    const todayByKey = new Map<string, any>() // "địa chỉ|buổi" -> phiếu chuyến (ưu tiên phiếu mang CTP km>0)
+    for (const p of phieuHomNay || []) {
+      const key = `${addrKey(p.soct_khach_hang)}|${buoiCuaISO(p.hoan_thanh_luc)}`
+      const cur = todayByKey.get(key)
+      if (!cur || ((p.km || 0) > 0 && (cur.km || 0) <= 0)) todayByKey.set(key, p)
+    }
+
     // 3) Gom item theo (khách + buổi); bỏ mã không khớp khách / đã bảo trì tháng này.
     const notFound: string[] = []
     const blocked: string[] = []
@@ -117,15 +141,38 @@ export async function POST(request: Request) {
 
     const today = todayVN()
     const now = nowISO()
-    let soPhieu = 0   // số phiếu mang CTP (số chuyến)
+    let soPhieu = 0   // số phiếu mang CTP (số chuyến MỚI)
     let soMay = 0     // tổng máy được bảo trì
     let soDong = 0    // số phiếu office được cú quét đóng lại
+    let soGhep = 0    // số máy ghép vào chuyến ĐÃ CÓ hôm nay (không CTP mới)
 
     // 4) Xử từng chuyến.
-    for (const g of groups.values()) {
+    for (const [key, g] of groups.entries()) {
       const mas = g.mas
       soMay += mas.length
       const withOpen = mas.filter((m) => openByMa.has(m))
+
+      // 4a) Chuyến này HÔM NAY đã có phiếu (lần quét trước) -> GỘP, KHÔNG tạo CTP mới.
+      const existing = todayByKey.get(key)
+      if (existing) {
+        // Đóng mọi phiếu office đang mở của nhóm (km=0, không thêm CTP).
+        for (const m of withOpen) {
+          const op = openByMa.get(m)
+          const { error: eo } = await supabaseAdmin.from('soct_cong_viec').update({
+            ket_qua: 'Hoàn thành', ngay: today, so_lan_cuon: 0, hoan_thanh_luc: now, km: 0,
+          }).eq('id', op.id)
+          if (eo) throw eo
+          soDong++
+        }
+        // Thêm tất cả mã của nhóm vào ghi chú phiếu chuyến + tăng số lượng.
+        const { error: eu } = await supabaseAdmin.from('soct_cong_viec').update({
+          ghi_chu: ghepGhiChu(existing.ghi_chu, mas),
+          so_luong: (existing.so_luong || 1) + mas.length,
+        }).eq('id', existing.id)
+        if (eu) throw eu
+        soGhep += mas.length
+        continue
+      }
 
       if (withOpen.length > 0) {
         // DÙNG LẠI phiếu mở đầu tiên làm phiếu chính (giữ km + ktv_id office đã gán).
@@ -163,12 +210,12 @@ export async function POST(request: Request) {
       }
     }
 
-    if (soPhieu > 0) {
+    if (soMay > 0) {
       await broadcastJobsChanged()
-      await logAudit(session, 'KTV quét sổ hoàn thành bảo trì', `${soPhieu} phiếu · ${soMay} máy (đóng ${soDong} phiếu office)`)
+      await logAudit(session, 'KTV quét sổ hoàn thành bảo trì', `${soPhieu} phiếu mới · ${soMay} máy (ghép ${soGhep}, đóng ${soDong} phiếu office)`)
     }
 
-    return NextResponse.json({ success: true, soPhieu, soMay, soDong, blocked, notFound })
+    return NextResponse.json({ success: true, soPhieu, soMay, soDong, soGhep, blocked, notFound })
   } catch (error: any) {
     console.error('Error quet-hoan-thanh:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
