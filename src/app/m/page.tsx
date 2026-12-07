@@ -156,7 +156,7 @@ export default function OfficeMobile() {
         {tab === 'viec' && (
           <div className="space-y-3">
             <LamTiepBanner showNotification={notify} />
-            <ViecHomNay />
+            <ViecHomNay isAdmin={user.role === 'admin'} notify={notify} customers={customers} technicians={technicians} loaiOptions={loaiOptions} />
           </div>
         )}
 
@@ -237,13 +237,33 @@ const statusBadge = (s: string) =>
           : 'bg-slate-100 text-slate-600 border-slate-200'
 const norm = (s: any) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
 
-function ViecHomNay() {
+function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
+  isAdmin: boolean,
+  notify: (t: 'success' | 'error', m: string) => void,
+  customers: any[], technicians: any[], loaiOptions: string[],
+}) {
   const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
   const [jobs, setJobs] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState("")
   const [groupBy, setGroupBy] = useState<'status' | 'ktv'>('status')
   const [detail, setDetail] = useState<any | null>(null)
+  const [editing, setEditing] = useState<any | null>(null)
+  const [busyDel, setBusyDel] = useState(false)
+  const { confirm, confirmNode } = useConfirm()
+
+  // Xóa phiếu (chỉ admin trên mobile). Server tự chặn tech_admin xóa phiếu đã vào việc.
+  const handleDelete = async (job: any) => {
+    const ten = job.soct_khach_hang?.ten_khach_hang || '(không rõ khách)'
+    if (!(await confirm(`Xóa phiếu "${ten}" · ${job.loai_cong_viec}${job.report ? ` · phiếu ${job.report}` : ''}? Không thể hoàn tác.`, { confirmLabel: 'Xóa', danger: true }))) return
+    setBusyDel(true)
+    try {
+      const res = await fetch(`/api/admin/cong-viec?id=${job.id}`, { method: 'DELETE' })
+      const j = await res.json().catch(() => ({}))
+      if (res.ok) { haptic([10, 40, 10]); notify('success', 'Đã xóa phiếu.'); setDetail(null); fetchJobs() }
+      else notify('error', j.error || 'Không xóa được phiếu')
+    } catch { notify('error', 'Lỗi kết nối') } finally { setBusyDel(false) }
+  }
 
   const fetchJobs = async () => {
     try {
@@ -363,13 +383,37 @@ function ViecHomNay() {
         ))
       )}
 
-      {detail && <JobDetailSheet job={detail} onClose={() => setDetail(null)} />}
+      {detail && (
+        <JobDetailSheet
+          job={detail}
+          isAdmin={isAdmin}
+          busyDel={busyDel}
+          onEdit={() => { setEditing(detail); setDetail(null) }}
+          onDelete={() => handleDelete(detail)}
+          onClose={() => setDetail(null)}
+        />
+      )}
+      {editing && (
+        <JobEditSheet
+          job={editing}
+          customers={customers}
+          technicians={technicians}
+          loaiOptions={loaiOptions}
+          notify={notify}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); fetchJobs() }}
+        />
+      )}
+      {confirmNode}
     </div>
   )
 }
 
-// Chi tiết 1 việc (chỉ xem) — trượt lên từ đáy
-function JobDetailSheet({ job, onClose }: { job: any, onClose: () => void }) {
+// Chi tiết 1 việc — trượt lên từ đáy. Admin có thêm nút Sửa / Xóa ở chân tấm.
+function JobDetailSheet({ job, isAdmin, busyDel, onEdit, onDelete, onClose }: {
+  job: any, isAdmin: boolean, busyDel: boolean,
+  onEdit: () => void, onDelete: () => void, onClose: () => void,
+}) {
   const s = statusOf(job)
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={onClose}>
@@ -414,6 +458,17 @@ function JobDetailSheet({ job, onClose }: { job: any, onClose: () => void }) {
             </ul>
           </div>
         )}
+
+        {isAdmin && (
+          <div className="flex gap-2 pt-2 border-t border-slate-100">
+            <button onClick={onEdit} className="flex-1 h-11 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold text-sm flex items-center justify-center gap-1.5 active:bg-slate-50">
+              <Pencil className="w-4 h-4" /> Sửa phiếu
+            </button>
+            <button onClick={onDelete} disabled={busyDel} className="flex-1 h-11 rounded-lg border border-rose-300 bg-white text-rose-600 font-semibold text-sm flex items-center justify-center gap-1.5 active:bg-rose-50 disabled:opacity-50">
+              <Trash2 className="w-4 h-4" /> {busyDel ? 'Đang xóa…' : 'Xóa phiếu'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -424,6 +479,173 @@ function Row({ label, value }: { label: string, value: string }) {
     <div className="flex gap-2">
       <dt className="text-slate-400 w-28 shrink-0">{label}</dt>
       <dd className="text-slate-700 flex-1">{value}</dd>
+    </div>
+  )
+}
+
+// Sửa phiếu (admin) — tấm trượt lên từ đáy. Chỉ sửa các trường "tin nhắn/giao việc":
+// khách·mã máy, loại việc, KTV, ngày, km, ghi chú. Vật tư / miễn phí / số HĐ / số lượng được
+// GIỮ NGUYÊN (round-trip) vì nhánh edit ở server xóa-ghi-lại toàn bộ vật tư theo payload —
+// nếu không gửi lại sẽ MẤT vật tư và reset luồng hóa đơn. Mobile không nhập vật tư.
+function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClose, onSaved }: {
+  job: any, customers: any[], technicians: any[], loaiOptions: string[],
+  notify: (t: 'success' | 'error', m: string) => void,
+  onClose: () => void, onSaved: () => void,
+}) {
+  const [form, setForm] = useState({
+    ma_may: job.ma_may || "",
+    id_khach_hang: job.id_khach_hang || "",
+    loai_cong_viec: job.loai_cong_viec || (loaiOptions[0] || ''),
+    ktv_id: job.ktv_id || "",
+    ktv2_id: job.ktv2_id || "",
+    ngay: job.ngay || "",
+    km: (job.km === null || job.km === undefined) ? "" : String(job.km),
+    ghi_chu: job.ghi_chu || "",
+  })
+  const [q, setQ] = useState("")
+  const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const ktvs = technicians.filter(t => t.role === 'ktv')
+  const selected = customers.find(c => c.id === form.id_khach_hang)
+  const qq = q.trim().toLowerCase()
+  const results = (qq
+    ? customers.filter(c => `${c.ten_khach_hang || ''} ${c.ma_may || ''} ${c.dia_chi || ''} ${c.model || ''}`.toLowerCase().includes(qq))
+    : customers).slice(0, 25)
+  const pick = (c: any) => { setForm(f => ({ ...f, id_khach_hang: c.id, ma_may: c.ma_may || f.ma_may })); setOpen(false); setQ("") }
+
+  // Tên khách hiện tại (phiếu có thể trỏ khách không còn trong danh sách nạp) — ưu tiên embed.
+  const curName = selected
+    ? `${selected.ten_khach_hang}${selected.ma_may ? ` — ${selected.ma_may}` : ''}`
+    : (job.soct_khach_hang?.ten_khach_hang ? `${job.soct_khach_hang.ten_khach_hang}${job.ma_may ? ` — ${job.ma_may}` : ''}` : "")
+
+  const submit = async () => {
+    if (!form.id_khach_hang) return notify('error', 'Chọn khách hàng / mã máy')
+    if (!form.loai_cong_viec) return notify('error', 'Chọn loại việc')
+    if (form.loai_cong_viec.trim() === 'Khác' && !form.ghi_chu.trim()) return notify('error', 'Loại việc "Khác" bắt buộc nhập Ghi chú để nêu rõ công việc.')
+    setSaving(true)
+    try {
+      // Round-trip vật tư NGUYÊN TRẠNG để không mất dòng và không chạm luồng hóa đơn.
+      const vat_tu = (Array.isArray(job.soct_chi_tiet_vat_tu) ? job.soct_chi_tiet_vat_tu : [])
+        .map((v: any) => ({ ma_hang: v.ma_hang, so_luong: v.so_luong, don_gia: v.don_gia, vat: v.vat, hoa_don: v.hoa_don }))
+      const res = await fetch('/api/admin/cong-viec', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          edit: true, id: job.id,
+          ngay: form.ngay || job.ngay,
+          ma_may: form.ma_may || null,
+          id_khach_hang: form.id_khach_hang,
+          loai_cong_viec: form.loai_cong_viec,
+          ktv_id: form.ktv_id || null,
+          ktv2_id: form.ktv2_id || null,
+          ghi_chu: form.ghi_chu || null,
+          km: form.km.trim() === '' ? null : Number(form.km),
+          // Giữ nguyên các trường mobile không sửa (tránh reset ngầm):
+          so_luong: job.so_luong ?? 1,
+          report: job.report || null,
+          mien_phi: !!job.mien_phi,
+          vat_tu,
+        }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) { notify('error', j.error || 'Không lưu được phiếu'); return }
+      haptic([10, 40, 10])
+      notify('success', 'Đã lưu phiếu.')
+      onSaved()
+    } catch { notify('error', 'Lỗi kết nối') } finally { setSaving(false) }
+  }
+
+  const hasVatTu = Array.isArray(job.soct_chi_tiet_vat_tu) && job.soct_chi_tiet_vat_tu.length > 0
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={onClose}>
+      <div className="bg-white w-full max-w-md rounded-t-2xl p-4 space-y-3 max-h-[88vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="font-bold text-slate-800">Sửa phiếu giao việc</h3>
+          <button onClick={onClose} className="text-slate-400 p-1"><X className="w-5 h-5" /></button>
+        </div>
+
+        {hasVatTu && (
+          <p className="text-[11px] text-amber-600 bg-amber-50 border border-amber-100 rounded px-2 py-1">
+            Phiếu có <b>{job.soct_chi_tiet_vat_tu.length} dòng vật tư</b> — bản mobile giữ nguyên, không sửa vật tư. Cần đổi vật tư → lập/sửa trên máy tính.
+          </p>
+        )}
+
+        {/* Khách hàng / Mã máy */}
+        <div className="space-y-1 relative">
+          <label className="text-xs font-semibold text-slate-600">Khách hàng / Mã máy <span className="text-red-500">*</span></label>
+          <Input
+            placeholder="Gõ tên khách / mã máy / địa chỉ..."
+            value={open ? q : curName}
+            onFocus={() => { setOpen(true); setQ("") }}
+            onBlur={() => setTimeout(() => setOpen(false), 200)}
+            onChange={e => { setQ(e.target.value); setOpen(true) }}
+            className="bg-white"
+          />
+          {open && (
+            <div className="absolute z-40 left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-md shadow-lg">
+              {results.length === 0 ? (
+                <div className="px-3 py-2 text-sm text-slate-400">Không tìm thấy.</div>
+              ) : results.map(c => (
+                <button type="button" key={c.id} onMouseDown={e => { e.preventDefault(); pick(c) }} className="w-full text-left px-3 py-2 text-sm hover:bg-blue-50">
+                  <div className="font-medium text-slate-700 truncate">{c.ten_khach_hang}</div>
+                  <div className="text-[11px] text-slate-400 flex gap-2 flex-wrap">{c.ma_may && <span className="font-mono">Mã: {c.ma_may}</span>}{c.dia_chi && <span className="truncate">· {c.dia_chi}</span>}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Loại việc + Ngày */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-slate-600">Loại việc <span className="text-red-500">*</span></label>
+            <select value={form.loai_cong_viec} onChange={e => setForm({ ...form, loai_cong_viec: e.target.value })} className="w-full h-10 px-2 rounded-md border border-slate-200 text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500">
+              {/* Giữ cả giá trị hiện tại nếu không còn trong danh mục */}
+              {(loaiOptions.includes(form.loai_cong_viec) ? loaiOptions : [form.loai_cong_viec, ...loaiOptions]).map(l => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-slate-600">Ngày</label>
+            <DateField value={form.ngay} onChange={v => setForm({ ...form, ngay: v })} heightClass="h-10" className="w-full" />
+          </div>
+        </div>
+
+        {/* KTV chính + kèm */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-slate-600">KTV chính</label>
+            <select value={form.ktv_id} onChange={e => setForm({ ...form, ktv_id: e.target.value, ktv2_id: e.target.value === form.ktv2_id ? "" : form.ktv2_id })} className="w-full h-10 px-2 rounded-md border border-slate-200 text-sm bg-white outline-none">
+              <option value="">— Chưa giao —</option>
+              {ktvs.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-slate-600">KTV kèm</label>
+            <select value={form.ktv2_id} onChange={e => setForm({ ...form, ktv2_id: e.target.value })} disabled={!form.ktv_id} className="w-full h-10 px-2 rounded-md border border-slate-200 text-sm bg-white outline-none disabled:bg-slate-100">
+              <option value="">— Không —</option>
+              {ktvs.filter(t => t.id !== form.ktv_id).map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}
+            </select>
+          </div>
+        </div>
+
+        {/* Số km */}
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-600">Số km (công tác phí)</label>
+          <Input type="number" inputMode="numeric" min={0} value={form.km} onChange={e => setForm({ ...form, km: e.target.value })} placeholder="Để trống nếu không tính" className="bg-white" />
+        </div>
+
+        {/* Ghi chú */}
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-600">Ghi chú {form.loai_cong_viec.trim() === 'Khác' && <span className="text-rose-600">* (bắt buộc với "Khác")</span>}</label>
+          <textarea rows={2} value={form.ghi_chu} onChange={e => setForm({ ...form, ghi_chu: e.target.value })} placeholder="Ghi chú cho KTV..." className={`w-full p-2.5 rounded-md border text-sm outline-none focus:ring-2 focus:ring-blue-500 ${form.loai_cong_viec.trim() === 'Khác' && !form.ghi_chu.trim() ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200'}`} />
+        </div>
+
+        <div className="flex gap-2 pt-1">
+          <button onClick={onClose} className="flex-1 h-11 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold text-sm active:bg-slate-50">Hủy</button>
+          <Button onClick={submit} disabled={saving} className="flex-1 h-11 font-semibold">{saving ? 'Đang lưu…' : 'Lưu phiếu'}</Button>
+        </div>
+      </div>
     </div>
   )
 }
