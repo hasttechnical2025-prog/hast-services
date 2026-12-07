@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { QrCode, ClipboardList, FileText, Boxes, AlertTriangle, Home, CalendarCheck, Users, MapPin, X, RefreshCw, Palmtree, LayoutGrid, ChevronLeft, ChevronRight, Clock, Plus, Pencil, Trash2 } from "lucide-react"
+import { QrCode, ClipboardList, FileText, Boxes, AlertTriangle, Home, CalendarCheck, Users, MapPin, X, RefreshCw, Palmtree, LayoutGrid, ChevronLeft, ChevronRight, Clock, Plus, Pencil, Trash2, Bell, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import DateField from "@/components/DateField"
@@ -250,6 +250,7 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
   const [detail, setDetail] = useState<any | null>(null)
   const [editing, setEditing] = useState<any | null>(null)
   const [busyDel, setBusyDel] = useState(false)
+  const [nhacLuc, setNhacLuc] = useState<Record<string, number>>({})
   const { confirm, confirmNode } = useConfirm()
 
   // Xóa phiếu (chỉ admin trên mobile). Server tự chặn tech_admin xóa phiếu đã vào việc.
@@ -263,6 +264,47 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
       if (res.ok) { haptic([10, 40, 10]); notify('success', 'Đã xóa phiếu.'); setDetail(null); fetchJobs() }
       else notify('error', j.error || 'Không xóa được phiếu')
     } catch { notify('error', 'Lỗi kết nối') } finally { setBusyDel(false) }
+  }
+
+  // ── Thao tác khẩn (admin) — dùng chung API với PC ──
+  // Đưa "Đang làm" → "Đã nhận" (KTV lỡ bấm Đang làm). Xóa mốc bắt đầu.
+  const handleRevert = async (job: any) => {
+    if (!(await confirm(`Đưa phiếu${job.ma_may ? ` (máy ${job.ma_may})` : ''} về "Đã nhận"?\nMốc bắt đầu bị xóa, thời gian xử lý tính lại từ đầu.`, { confirmLabel: 'Về Đã nhận' }))) return
+    try {
+      const res = await fetch('/api/admin/cong-viec', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: job.id, revertDangLam: true }) })
+      const j = await res.json().catch(() => ({}))
+      if (res.ok) { haptic([10, 40, 10]); notify('success', 'Đã đưa về "Đã nhận".'); setDetail(null); fetchJobs() }
+      else notify('error', j.error || 'Lỗi')
+    } catch { notify('error', 'Lỗi kết nối') }
+  }
+
+  // Chuyển "Chưa hoàn thành" → "Hoàn thành" (VD khách từ chối nhận hàng). Kho sẽ trừ vật tư.
+  const handleComplete = async (job: any) => {
+    const coVatTu = Array.isArray(job.soct_chi_tiet_vat_tu) && job.soct_chi_tiet_vat_tu.length > 0
+    const warn = coVatTu ? '\n\n⚠️ Kho sẽ TRỪ vật tư trên phiếu. Khách trả hàng thì xử lý "Trả về kho" trên PC.' : ''
+    if (!(await confirm(`Chuyển phiếu${job.ma_may ? ` (máy ${job.ma_may})` : ''} sang "Hoàn thành"?${warn}`, { confirmLabel: 'Chuyển Hoàn thành' }))) return
+    try {
+      const res = await fetch('/api/admin/cong-viec', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: job.id, chuyenHoanThanh: true }) })
+      const j = await res.json().catch(() => ({}))
+      if (res.ok) { haptic([10, 40, 10]); notify('success', 'Đã chuyển sang "Hoàn thành".'); setDetail(null); fetchJobs() }
+      else notify('error', j.error || 'Lỗi')
+    } catch { notify('error', 'Lỗi kết nối') }
+  }
+
+  // Nhắc KTV cập nhật trạng thái qua Telegram. Server khóa 30' (429); client làm mờ nút lạc quan.
+  const ktvCoTele = (ktvId?: string | null) => !!ktvId && !!technicians.find((u: any) => u.id === ktvId)?.telegram_id
+  const vuaNhac = (id: string) => (nhacLuc[id] || 0) > Date.now() - 30 * 60000
+  const handleRemind = async (job: any) => {
+    const ten = job.soct_users?.full_name || 'KTV'
+    const khach = job.soct_khach_hang?.ten_khach_hang || 'khách hàng'
+    if (!(await confirm(`Nhắc ${ten} cập nhật trạng thái phiếu ở "${khach}" qua Telegram?`, { confirmLabel: 'Gửi nhắc' }))) return
+    try {
+      const res = await fetch('/api/admin/cong-viec/nhac-trang-thai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: job.id }) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) { notify('error', j.error || 'Không gửi được'); if (res.status === 429) setNhacLuc(p => ({ ...p, [job.id]: Date.now() })); return }
+      setNhacLuc(p => ({ ...p, [job.id]: Date.now() })); haptic([10, 40, 10])
+      notify('success', `Đã nhắc ${j.ktv || ten} qua Telegram.`)
+    } catch { notify('error', 'Lỗi kết nối') }
   }
 
   const fetchJobs = async () => {
@@ -388,8 +430,13 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
           job={detail}
           isAdmin={isAdmin}
           busyDel={busyDel}
+          remindDisabled={!ktvCoTele(detail.ktv_id) || vuaNhac(detail.id)}
+          remindHint={!ktvCoTele(detail.ktv_id) ? 'KTV chưa liên kết Telegram' : vuaNhac(detail.id) ? 'Vừa nhắc — thử lại sau 30 phút' : ''}
           onEdit={() => { setEditing(detail); setDetail(null) }}
           onDelete={() => handleDelete(detail)}
+          onRevert={() => handleRevert(detail)}
+          onComplete={() => handleComplete(detail)}
+          onRemind={() => handleRemind(detail)}
           onClose={() => setDetail(null)}
         />
       )}
@@ -409,10 +456,10 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
   )
 }
 
-// Chi tiết 1 việc — trượt lên từ đáy. Admin có thêm nút Sửa / Xóa ở chân tấm.
-function JobDetailSheet({ job, isAdmin, busyDel, onEdit, onDelete, onClose }: {
-  job: any, isAdmin: boolean, busyDel: boolean,
-  onEdit: () => void, onDelete: () => void, onClose: () => void,
+// Chi tiết 1 việc — trượt lên từ đáy. Admin có thêm thao tác khẩn + Sửa / Xóa ở chân tấm.
+function JobDetailSheet({ job, isAdmin, busyDel, remindDisabled, remindHint, onEdit, onDelete, onRevert, onComplete, onRemind, onClose }: {
+  job: any, isAdmin: boolean, busyDel: boolean, remindDisabled: boolean, remindHint: string,
+  onEdit: () => void, onDelete: () => void, onRevert: () => void, onComplete: () => void, onRemind: () => void, onClose: () => void,
 }) {
   const s = statusOf(job)
   return (
@@ -460,13 +507,33 @@ function JobDetailSheet({ job, isAdmin, busyDel, onEdit, onDelete, onClose }: {
         )}
 
         {isAdmin && (
-          <div className="flex gap-2 pt-2 border-t border-slate-100">
-            <button onClick={onEdit} className="flex-1 h-11 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold text-sm flex items-center justify-center gap-1.5 active:bg-slate-50">
-              <Pencil className="w-4 h-4" /> Sửa phiếu
-            </button>
-            <button onClick={onDelete} disabled={busyDel} className="flex-1 h-11 rounded-lg border border-rose-300 bg-white text-rose-600 font-semibold text-sm flex items-center justify-center gap-1.5 active:bg-rose-50 disabled:opacity-50">
-              <Trash2 className="w-4 h-4" /> {busyDel ? 'Đang xóa…' : 'Xóa phiếu'}
-            </button>
+          <div className="space-y-2 pt-2 border-t border-slate-100">
+            {/* Thao tác khẩn theo trạng thái — dùng chung API với PC */}
+            {(s === 'Đã nhận' || s === 'Đang làm') && job.ktv_id && (
+              <button onClick={onRemind} disabled={remindDisabled} title={remindHint}
+                className="w-full h-11 rounded-lg border border-violet-300 bg-white text-violet-700 font-semibold text-sm flex items-center justify-center gap-1.5 active:bg-violet-50 disabled:opacity-40 disabled:cursor-not-allowed">
+                <Bell className="w-4 h-4" /> {remindDisabled && remindHint ? remindHint : 'Nhắc KTV qua Telegram'}
+              </button>
+            )}
+            {s === 'Đang làm' && (
+              <button onClick={onRevert} className="w-full h-11 rounded-lg border border-amber-300 bg-white text-amber-700 font-semibold text-sm flex items-center justify-center gap-1.5 active:bg-amber-50">
+                <ChevronLeft className="w-4 h-4" /> Đưa về "Đã nhận"
+              </button>
+            )}
+            {s === 'Chưa hoàn thành' && (
+              <button onClick={onComplete} className="w-full h-11 rounded-lg border border-emerald-300 bg-white text-emerald-700 font-semibold text-sm flex items-center justify-center gap-1.5 active:bg-emerald-50">
+                <CheckCircle2 className="w-4 h-4" /> Chuyển sang "Hoàn thành"
+              </button>
+            )}
+            {/* Sửa · Xóa */}
+            <div className="flex gap-2">
+              <button onClick={onEdit} className="flex-1 h-11 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold text-sm flex items-center justify-center gap-1.5 active:bg-slate-50">
+                <Pencil className="w-4 h-4" /> Sửa phiếu
+              </button>
+              <button onClick={onDelete} disabled={busyDel} className="flex-1 h-11 rounded-lg border border-rose-300 bg-white text-rose-600 font-semibold text-sm flex items-center justify-center gap-1.5 active:bg-rose-50 disabled:opacity-50">
+                <Trash2 className="w-4 h-4" /> {busyDel ? 'Đang xóa…' : 'Xóa phiếu'}
+              </button>
+            </div>
           </div>
         )}
       </div>
