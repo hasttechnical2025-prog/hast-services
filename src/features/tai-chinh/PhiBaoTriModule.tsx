@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import DateField from "@/components/DateField"
 import CollapsibleTools from "@/components/CollapsibleTools"
 import { usePaged, ListFrame, SearchInput } from "@/ui"
-import { Landmark, Send, X, RefreshCw, Save, ChevronUp, ChevronDown, Info } from "lucide-react"
+import { Landmark, Send, X, RefreshCw, Save, ChevronUp, ChevronDown, Info, RotateCcw, AlertTriangle } from "lucide-react"
 import { demThangHieuLuc } from "@/lib/bao-tri"
 
 type May = {
@@ -117,6 +117,9 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
   const [pushing, setPushing] = useState(false)
   const [dirty, setDirty] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
+  // Hộp thoại "Đặt lại" cấu hình phí BT năm cũ (xóa trắng để office nhập lại).
+  const [resetDlg, setResetDlg] = useState<null | { so_hddv: boolean; ngay_ky: boolean; don_gia: boolean; so_thang: boolean; het_han: boolean; txt: string }>(null)
+  const [resetting, setResetting] = useState(false)
   const [sortFieldGroup, setSortFieldGroup] = useState<string>("so_hddv")
   const [sortAscGroup, setSortAscGroup] = useState<boolean>(true)
   const [sortFieldMay, setSortFieldMay] = useState<string>("ngay_het_han")
@@ -320,6 +323,38 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
     ? bill.rows.reduce((s, r) => { const n = Math.round(r.tt); return s + n + Math.round(n * 0.08) }, 0)
     : Math.round(bill.tong * 1.08))
 
+  // ===== "Đặt lại" cấu hình phí BT năm cũ =====
+  // Chỉ hiện nút khi "Năm lập HĐ" = năm hiện tại (chống bấm nhầm khi xem năm khác).
+  const curYear = String(new Date().getFullYear())
+  const isCurYear = nam === curYear
+  const todayVN = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
+  // Máy bị đụng: HĐBT (bỏ MF), có "Hết hạn HĐBT" < hôm nay, VÀ đã nhập ít nhất 1 ô cấu hình (bỏ dòng trống).
+  const resetTargets = useMemo(() => rows.filter(m => {
+    if (String(m.loai_hd || '').trim() !== 'HĐBT') return false
+    const het = String(m.ngay_het_han_hdbt || '').slice(0, 10)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(het) || het >= todayVN) return false
+    return !!(String(m.so_hddv || '').trim() || m.ngay_ky_hddv || (Number(m.don_gia_bt) || 0) > 0 || m.so_thang_bt != null)
+  }), [rows, todayVN])
+
+  const doReset = async () => {
+    if (!resetDlg) return
+    const cols: string[] = []
+    if (resetDlg.so_hddv) cols.push('so_hddv')
+    if (resetDlg.ngay_ky) cols.push('ngay_ky_hddv')
+    if (resetDlg.don_gia) cols.push('don_gia_bt')
+    if (resetDlg.so_thang) cols.push('so_thang_bt')
+    if (resetDlg.het_han) cols.push('ngay_het_han_hdbt')
+    if (cols.length === 0) { showNotification('error', 'Chọn ít nhất 1 cột để xóa.'); return }
+    const ids = resetTargets.map(m => m.id)
+    setResetting(true)
+    try {
+      const res = await fetch('/api/admin/phi-bao-tri/dat-lai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, cols }) })
+      const j = await res.json()
+      if (res.ok) { showNotification('success', `Đã đặt lại ${j.reset} máy.`); setResetDlg(null); load() }
+      else showNotification('error', j.error || 'Lỗi đặt lại')
+    } catch { showNotification('error', 'Lỗi kết nối!') } finally { setResetting(false) }
+  }
+
   return (
     <div className="space-y-5">
       {!v2Layout && (
@@ -436,7 +471,15 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
       } toolbar={
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput value={q} onChange={setQ} placeholder="Tìm khách / mã máy / số HĐ..." className="w-full sm:w-72" />
-          <Button onClick={doSave} disabled={saving || dirty.size === 0} className="h-9 text-xs font-semibold px-4 gap-1.5 ml-auto">
+          {isCurYear && (
+            <Button variant="outline" onClick={() => setResetDlg({ so_hddv: true, ngay_ky: true, don_gia: true, so_thang: true, het_han: false, txt: '' })}
+              disabled={resetTargets.length === 0 || dirty.size > 0}
+              title={dirty.size > 0 ? 'Lưu thay đổi trước khi đặt lại' : resetTargets.length === 0 ? 'Không có HĐ nào hết hạn trước hôm nay' : 'Đặt lại cấu hình các HĐ đã hết hạn'}
+              className="h-9 text-xs font-semibold px-3 gap-1.5 ml-auto border-rose-300 text-rose-600 hover:bg-rose-50">
+              <RotateCcw className="w-4 h-4" /> Đặt lại{resetTargets.length > 0 ? ` (${resetTargets.length})` : ''}
+            </Button>
+          )}
+          <Button onClick={doSave} disabled={saving || dirty.size === 0} className={`h-9 text-xs font-semibold px-4 gap-1.5 ${isCurYear ? '' : 'ml-auto'}`}>
             <Save className="w-4 h-4" /> {saving ? 'Đang lưu…' : dirty.size > 0 ? `Lưu (${dirty.size})` : 'Đã lưu'}
           </Button>
           {v2Layout && <Button variant="outline" onClick={load} disabled={loading} title="Tải lại" className="h-9 px-3 gap-1.5 text-xs font-medium"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Tải lại</Button>}
@@ -638,6 +681,59 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
           </div>
         </div>
       )}
+
+      {/* ===== Modal "Đặt lại" cấu hình phí BT năm cũ ===== */}
+      {resetDlg && (() => {
+        const n = resetTargets.length
+        const cols = [
+          ['so_hddv', 'Số HĐDV'], ['ngay_ky', 'Ngày ký HĐ'], ['don_gia', 'Đơn giá phí BT'], ['so_thang', 'Số tháng'],
+        ] as [keyof typeof resetDlg, string][]
+        const anyCol = resetDlg.so_hddv || resetDlg.ngay_ky || resetDlg.don_gia || resetDlg.so_thang || resetDlg.het_han
+        const okText = resetDlg.txt.trim() === String(n)
+        return (
+          <div className="fixed inset-0 bg-slate-900/50 z-[80] flex items-center justify-center p-4">
+            <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-rose-700 flex items-center gap-2"><AlertTriangle className="w-5 h-5" /> Đặt lại cấu hình phí BT</h3>
+                <button onClick={() => setResetDlg(null)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+              </div>
+              <div className="text-sm bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 text-rose-800">
+                Sẽ đặt lại <b>{n}</b> máy có <b>Hết hạn HĐBT trước hôm nay</b> ({fmtDate(todayVN)}). Đã bỏ qua máy MF và máy chưa nhập cấu hình. <b>Không hoàn tác được.</b>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-600">Xóa trắng cột nào?</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {cols.map(([k, label]) => (
+                    <label key={k} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={!!resetDlg[k]} onChange={e => setResetDlg({ ...resetDlg, [k]: e.target.checked })} className="w-4 h-4 accent-rose-600" />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                <label className="flex items-start gap-2 text-sm text-slate-700 cursor-pointer mt-1 pt-1.5 border-t border-slate-100">
+                  <input type="checkbox" checked={resetDlg.het_han} onChange={e => setResetDlg({ ...resetDlg, het_han: e.target.checked })} className="w-4 h-4 accent-rose-600 mt-0.5" />
+                  <span>Hết hạn HĐBT <span className="text-[11px] text-amber-600">(admin nhập ở Khách hàng — mặc định KHÔNG xóa)</span></span>
+                </label>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">Gõ số <b className="text-rose-600">{n}</b> để xác nhận</label>
+                <Input value={resetDlg.txt} onChange={e => setResetDlg({ ...resetDlg, txt: e.target.value })} inputMode="numeric"
+                  placeholder={`Gõ ${n}`} className="h-9 bg-white" />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Button variant="outline" onClick={() => setResetDlg(null)} disabled={resetting} className="h-9">Hủy</Button>
+                <Button onClick={doReset} disabled={resetting || !anyCol || !okText || n === 0}
+                  className="h-9 gap-1.5 bg-rose-600 hover:bg-rose-700 text-white">
+                  <RotateCcw className="w-4 h-4" /> {resetting ? 'Đang đặt lại…' : `Đặt lại ${n} máy`}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }
