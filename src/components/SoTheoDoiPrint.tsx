@@ -275,7 +275,7 @@ export default function SoTheoDoiPrintButton({ may, showNotification }: {
         <Printer className="w-4 h-4" /> In sổ máy
       </Button>
       {open && (
-        <div className="fixed inset-0 bg-slate-900/50 z-[80] flex items-center justify-center p-4" onClick={() => !busy && setOpen(false)}>
+        <div className="fixed inset-0 bg-slate-900/50 z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-800">In Sổ theo dõi máy — {may.ma_may}</h3>

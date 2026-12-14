@@ -452,7 +452,7 @@ function ImportModal({ onClose, onDone, showNotification }: any) {
   }, [preview])
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b border-slate-100">
           <div className="font-semibold text-slate-800">Import danh sách lấy hàng</div>
@@ -535,7 +535,7 @@ function AddModal({ onClose, onDone, showNotification }: any) {
     } catch (e: any) { showNotification('error', e.message || 'Lỗi thêm') } finally { setBusy(false) }
   }
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b border-slate-100">
           <div className="font-semibold text-slate-800">Thêm máy vào CSKH</div>

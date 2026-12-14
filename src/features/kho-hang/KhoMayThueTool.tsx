@@ -312,7 +312,7 @@ export default function KhoMayThueTool({ showNotification }: { showNotification:
 
       {/* MODAL SỬA (nội dung chung + chi tiết trống mực) */}
       {editing && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onMouseDown={() => setEditing(null)}>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden" onMouseDown={e => e.stopPropagation()}>
             <div className="p-5 border-b border-slate-100">
               <div className="flex items-center justify-between">

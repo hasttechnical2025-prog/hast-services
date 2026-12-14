@@ -452,7 +452,7 @@ function CumModal({ onPick, onClose, notify }: { onPick: (c: KhachCum) => void; 
     return l.filter(c => { const h = norm([c.ten_khach_hang, c.ma_so_thue, c.dia_chi].filter(Boolean).join(' ')); return t.every(x => h.includes(x)) }).slice(0, 60)
   }, [cum, kw])
   return (
-    <div className="fixed inset-0 bg-slate-900/60 z-[80] flex items-center justify-center p-3" onClick={onClose}>
+    <div className="fixed inset-0 bg-slate-900/60 z-[80] flex items-center justify-center p-3">
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl my-6 flex flex-col max-h-[85vh] overflow-hidden border border-slate-200" onClick={e => e.stopPropagation()}>
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
           <h3 className="text-base font-bold text-slate-800">Lấy từ khách Kỹ thuật (cụm)</h3>
@@ -519,7 +519,7 @@ function KhachPicker({ khList, caps, notify, onReload, onPick, onClose }: {
     if (created) { onPick(created); onClose() }
   }
   return (
-    <div className="fixed inset-0 bg-slate-900/60 z-[75] flex items-center justify-center p-3" onClick={onClose}>
+    <div className="fixed inset-0 bg-slate-900/60 z-[75] flex items-center justify-center p-3">
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl my-6 flex flex-col max-h-[88vh] overflow-hidden border border-slate-200" onClick={e => e.stopPropagation()}>
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
           <h3 className="text-base font-bold text-slate-800 flex items-center gap-2"><Users className="w-5 h-5 text-blue-600" />Chọn khách hàng</h3>

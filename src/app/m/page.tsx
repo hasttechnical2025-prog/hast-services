@@ -625,7 +625,7 @@ function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClos
   const hasVatTu = Array.isArray(job.soct_chi_tiet_vat_tu) && job.soct_chi_tiet_vat_tu.length > 0
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40">
       <div className="bg-white w-full max-w-md rounded-t-2xl p-4 space-y-3 max-h-[88vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-2">
           <h3 className="font-bold text-slate-800">Sửa phiếu giao việc</h3>
@@ -965,7 +965,7 @@ function OtMobile({ notify }: { notify: (t: 'success' | 'error', m: string) => v
       )}
 
       {form && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={() => setForm(null)}>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40">
           <div className="bg-white w-full max-w-md rounded-t-2xl p-4 space-y-3 max-h-[88vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-slate-800">{form.id ? 'Sửa ca OT' : 'Thêm ca OT'}</h3>
