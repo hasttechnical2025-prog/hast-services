@@ -113,7 +113,7 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [nam, setNam] = useState(String(new Date().getFullYear()))
-  const [bill, setBill] = useState<{ so_hddv: string; ten_dong: string; soMay: number; donGia: number; khach: string; diaChi: string; lech: boolean; tong: number; kieu: 'theo_may' | 'gop'; dvt: string; theoMayOk: boolean; thieuThang: number; rows: { ma_may: string; donGia: number; thang: number; tt: number }[] } | null>(null)
+  const [bill, setBill] = useState<{ so_hddv: string; ten_dong: string; tien_to: string; soMay: number; donGia: number; khach: string; diaChi: string; lech: boolean; tong: number; kieu: 'theo_may' | 'gop' | 'moi_may'; dvt: string; theoMayOk: boolean; thieuThang: number; rows: { ma_may: string; model: string; donGia: number; thang: number; tt: number }[] } | null>(null)
   const [pushing, setPushing] = useState(false)
   const [dirty, setDirty] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
@@ -288,25 +288,25 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
     const allFull = g.mays.every(m => thangOf(m) === 12)
     const theoMayOk = !lech && allFull // "Theo máy" chỉ khi đồng giá VÀ mọi máy đủ 12 tháng
     const thieuThang = g.mays.filter(m => thangOf(m) < 12).length
-    const brk = g.mays.map(m => ({ ma_may: m.ma_may || '—', donGia: Number(m.don_gia_bt) || 0, thang: thangOf(m), tt: ttExactOf(m) }))
+    const brk = g.mays.map(m => ({ ma_may: m.ma_may || '—', model: String(m.model || '').trim(), donGia: Number(m.don_gia_bt) || 0, thang: thangOf(m), tt: ttExactOf(m) }))
     // Mặc định: đủ điều kiện "Theo máy" -> Theo máy (ĐVT Máy); ngược lại -> "Gộp cả kỳ" (ĐVT Năm).
     setBill({
-      so_hddv: g.so_hddv, ten_dong: defaultTenDong(g), soMay: g.mays.length,
+      so_hddv: g.so_hddv, ten_dong: defaultTenDong(g), tien_to: 'Phí dịch vụ bảo trì máy photocopy', soMay: g.mays.length,
       donGia: Number([...g.donGias][0] || 0), khach: khName(g.mays[0]), diaChi,
       lech, tong: tongOf(g), kieu: theoMayOk ? 'theo_may' : 'gop', dvt: theoMayOk ? 'Máy' : 'Năm',
       theoMayOk, thieuThang, rows: brk,
     })
   }
   // Đổi kiểu dòng: cập nhật ĐVT mặc định theo kiểu (giữ ĐVT lạ nếu staff đã sửa tay cho dạng gộp).
-  const setKieu = (k: 'theo_may' | 'gop') => setBill(b => !b ? b : ({
+  const setKieu = (k: 'theo_may' | 'gop' | 'moi_may') => setBill(b => !b ? b : ({
     ...b, kieu: k,
-    dvt: k === 'theo_may' ? 'Máy' : (b.dvt && b.dvt !== 'Máy' ? b.dvt : 'Năm'),
+    dvt: (k === 'theo_may' || k === 'moi_may') ? 'Máy' : (b.dvt && b.dvt !== 'Máy' ? b.dvt : 'Năm'),
   }))
   const doPush = async () => {
     if (!bill) return
     setPushing(true)
     try {
-      const res = await fetch('/api/admin/phi-bao-tri/day-kanban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ so_hddv: bill.so_hddv, nam, ten_dong: bill.ten_dong, kieu: bill.kieu, dvt: bill.dvt }) })
+      const res = await fetch('/api/admin/phi-bao-tri/day-kanban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ so_hddv: bill.so_hddv, nam, ten_dong: bill.ten_dong, tien_to: bill.tien_to, kieu: bill.kieu, dvt: bill.dvt }) })
       const j = await res.json()
       if (res.ok) { showNotification('success', `Đã tạo phí BT HĐ ${bill.so_hddv} (${j.so_may} máy, ${fmtVnd(j.thanh_tien)}đ) → Kanban "Chờ xuất HĐ".`); setBill(null); load() }
       else showNotification('error', j.error || 'Lỗi tạo phí bảo trì')
@@ -560,6 +560,12 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
                   Gộp cả kỳ
                   <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT “{bill.kieu === 'gop' ? bill.dvt : 'Năm'}” · SL = 1 · đơn giá = tổng</span>
                 </button>
+                <button type="button" onClick={() => setKieu('moi_may')}
+                  title="Mỗi máy 1 dòng hóa đơn — tên dòng ghép từ tiền tố + model của máy"
+                  className={`flex-1 rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'moi_may' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                  Mỗi máy 1 dòng
+                  <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT “Máy” · {bill.soMay} dòng theo model</span>
+                </button>
               </div>
               {!bill.theoMayOk && <div className="text-[11px] text-amber-600">{bill.lech ? 'Đơn giá các máy khác nhau' : ''}{bill.lech && bill.thieuThang > 0 ? ' · ' : ''}{bill.thieuThang > 0 ? `${bill.thieuThang} máy không đủ 12 tháng` : ''} → chỉ lập được dạng <b>Gộp cả kỳ</b>.</div>}
             </div>
@@ -567,6 +573,8 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
             <div className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3">
               {bill.kieu === 'theo_may' ? (
                 <><span className="font-semibold">{bill.soMay}</span> máy × <span className="font-semibold">{fmtVndDec(bill.donGia)}</span> đ &nbsp;=&nbsp; </>
+              ) : bill.kieu === 'moi_may' ? (
+                <>Mỗi máy 1 dòng · <span className="font-semibold">{bill.soMay}</span> dòng{bill.lech ? ' (nhiều mức giá)' : ''}{bill.thieuThang > 0 ? ` · ${bill.thieuThang} máy < 12 tháng` : ''} &nbsp;=&nbsp; </>
               ) : (
                 <>Gộp <span className="font-semibold">{bill.soMay}</span> máy{bill.lech ? ' (nhiều mức giá)' : ''}{bill.thieuThang > 0 ? ` · ${bill.thieuThang} máy < 12 tháng` : ''} &nbsp;=&nbsp; </>
               )}
@@ -577,19 +585,20 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
             <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-500 sticky top-0">
-                  <tr><th className="px-2 py-1 text-left font-semibold">Mã máy</th><th className="px-2 py-1 text-right font-semibold">Đơn giá/năm</th><th className="px-2 py-1 text-center font-semibold">Tháng</th><th className="px-2 py-1 text-right font-semibold">Thành tiền</th></tr>
+                  <tr><th className="px-2 py-1 text-left font-semibold">Mã máy</th><th className="px-2 py-1 text-left font-semibold">Model</th><th className="px-2 py-1 text-right font-semibold">Đơn giá/năm</th><th className="px-2 py-1 text-center font-semibold">Tháng</th><th className="px-2 py-1 text-right font-semibold">Thành tiền</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {bill.rows.map((r, i) => (
                     <tr key={i} className={r.thang < 12 ? 'bg-amber-50' : ''}>
                       <td className="px-2 py-1 font-mono">{r.ma_may}</td>
+                      <td className={`px-2 py-1 ${r.model ? 'text-slate-600' : 'text-amber-600'}`} title={bill.kieu === 'moi_may' && !r.model ? 'Máy chưa có model — dòng HĐ sẽ dùng mã máy' : ''}>{r.model || (bill.kieu === 'moi_may' ? `(mã ${r.ma_may})` : '—')}</td>
                       <td className="px-2 py-1 text-right">{fmtVndDec(r.donGia)}</td>
                       <td className={`px-2 py-1 text-center font-semibold ${r.thang < 12 ? 'text-amber-700' : 'text-slate-500'}`}>{r.thang}</td>
                       <td className="px-2 py-1 text-right font-medium text-slate-700">{fmtVndDec(r.tt)}</td>
                     </tr>
                   ))}
                 </tbody>
-                <tfoot className="bg-slate-50 font-bold text-slate-800 sticky bottom-0"><tr><td className="px-2 py-1" colSpan={3}>TỔNG (chưa VAT)</td><td className="px-2 py-1 text-right">{fmtVnd(bill.tong)}</td></tr></tfoot>
+                <tfoot className="bg-slate-50 font-bold text-slate-800 sticky bottom-0"><tr><td className="px-2 py-1" colSpan={4}>TỔNG (chưa VAT)</td><td className="px-2 py-1 text-right">{fmtVnd(bill.tong)}</td></tr></tfoot>
               </table>
             </div>
             <p className="text-[11px] text-slate-500 -mt-1">Cột <b>Tháng</b> tự tính theo lịch bảo trì (mốc lắp / tạm dừng), kỳ 12 tháng kể từ ngày ký HĐ. Muốn khác, nhập đè ở cột <b>Số tháng</b> bảng cấu hình.{bill.thieuThang > 0 ? ` Đang có ${bill.thieuThang} máy < 12 tháng (nền vàng) — soát lại trước khi đẩy.` : ''}</p>
@@ -601,14 +610,23 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
               </div>
             )}
 
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-600">Nội dung dòng dịch vụ (sửa tự do)</label>
-              <textarea value={bill.ten_dong} onChange={e => setBill({ ...bill, ten_dong: e.target.value })} rows={3}
-                className="w-full p-2.5 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-400 outline-none" />
-            </div>
+            {bill.kieu === 'moi_may' ? (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">Tiền tố dòng dịch vụ (ghép với model từng máy)</label>
+                <Input value={bill.tien_to} onChange={e => setBill({ ...bill, tien_to: e.target.value })}
+                  className="h-9 bg-white text-sm" placeholder="Phí dịch vụ bảo trì máy photocopy" />
+                <p className="text-[11px] text-slate-500">Mỗi dòng HĐ = “<b>{bill.tien_to.trim() || 'Phí dịch vụ bảo trì máy photocopy'}</b> + model”. VD: <span className="italic">{(bill.tien_to.trim() || 'Phí dịch vụ bảo trì máy photocopy')} {bill.rows.find(r => r.model)?.model || bill.rows[0]?.ma_may || ''}</span></p>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">Nội dung dòng dịch vụ (sửa tự do)</label>
+                <textarea value={bill.ten_dong} onChange={e => setBill({ ...bill, ten_dong: e.target.value })} rows={3}
+                  className="w-full p-2.5 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-400 outline-none" />
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-1">
               <Button variant="outline" onClick={() => setBill(null)} disabled={pushing} className="h-9">Hủy</Button>
-              <Button onClick={doPush} disabled={pushing || !bill.ten_dong.trim()} className="h-9 gap-1.5"><Send className="w-4 h-4" /> {pushing ? 'Đang đẩy…' : 'Đẩy Kanban'}</Button>
+              <Button onClick={doPush} disabled={pushing || (bill.kieu === 'moi_may' ? !bill.tien_to.trim() : !bill.ten_dong.trim())} className="h-9 gap-1.5"><Send className="w-4 h-4" /> {pushing ? 'Đang đẩy…' : 'Đẩy Kanban'}</Button>
             </div>
           </div>
         </div>

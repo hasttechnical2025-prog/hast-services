@@ -9,11 +9,13 @@ export const runtime = 'nodejs'
 
 const sanitize = (s: string) => String(s || '').replace(/[^A-Za-z0-9]+/g, '').slice(0, 40)
 
-// POST { so_hddv, nam, ten_dong, kieu?, dvt? }: gom mọi máy HĐBT/MF cùng Số HĐDV -> 1 phiếu billing
+// POST { so_hddv, nam, ten_dong, kieu?, dvt?, tien_to? }: gom mọi máy HĐBT/MF cùng Số HĐDV -> 1 phiếu billing
 // phí bảo trì (nguon='phi_bao_tri') đẩy vào Kanban cột "Chờ xuất HĐ". Dòng dịch vụ = ten_dong.
-// Hai dạng dòng (mẫu hóa đơn thật):
-//   • "theo_may": mọi máy ĐỒNG GIÁ -> ĐVT "Máy", SL = số máy, đơn giá = đơn giá/máy, thành tiền = SL×đơn giá.
-//   • "gop":      LỆCH GIÁ (hoặc staff chọn gộp) -> ĐVT "Năm", SL = 1, đơn giá = thành tiền = TỔNG (Σ máy).
+// Ba dạng dòng (mẫu hóa đơn thật):
+//   • "theo_may": mọi máy ĐỒNG GIÁ -> ĐVT "Máy", SL = số máy, đơn giá = đơn giá/máy, thành tiền = SL×đơn giá (1 dòng).
+//   • "gop":      LỆCH GIÁ (hoặc staff chọn gộp) -> ĐVT "Năm", SL = 1, đơn giá = thành tiền = TỔNG (Σ máy) (1 dòng).
+//   • "moi_may":  MỖI MÁY 1 DÒNG -> ĐVT "Máy", SL = 1, tên = `tien_to + model` (fallback mã máy), thành tiền = tiền/máy.
+//                 Phần dư làm tròn dồn vào DÒNG CUỐI để Σ dòng = TỔNG khít tới đồng. Dùng cho khách đòi tách dòng.
 // Nếu không gửi `kieu`, server TỰ nhận: đồng giá -> theo_may, lệch -> gop. Chống lập trùng report PBT-<năm>-<hddv>.
 export async function POST(request: Request) {
   try {
@@ -24,14 +26,18 @@ export async function POST(request: Request) {
     const so_hddv = String(body.so_hddv || '').trim()
     const nam = parseInt(String(body.nam || ''), 10)
     const ten_dong = String(body.ten_dong || '').trim()
+    const tien_to = String(body.tien_to || '').trim()
+    const kieuReq = (body.kieu === 'theo_may' || body.kieu === 'gop' || body.kieu === 'moi_may') ? body.kieu : null
     if (!so_hddv) return NextResponse.json({ error: 'Thiếu Số HĐDV' }, { status: 400 })
     if (!/^\d{4}$/.test(String(nam))) return NextResponse.json({ error: 'Năm không hợp lệ' }, { status: 400 })
-    if (!ten_dong) return NextResponse.json({ error: 'Thiếu nội dung dòng dịch vụ' }, { status: 400 })
+    // "moi_may" cần tiền tố (ghép với model); các dạng còn lại cần nội dung dòng.
+    if (kieuReq === 'moi_may') { if (!tien_to) return NextResponse.json({ error: 'Thiếu tiền tố dòng dịch vụ (mỗi máy 1 dòng)' }, { status: 400 }) }
+    else if (!ten_dong) return NextResponse.json({ error: 'Thiếu nội dung dòng dịch vụ' }, { status: 400 })
 
     // Gom máy cùng Số HĐDV (chỉ HĐBT/MF), chỉ máy có đơn giá > 0.
     const { data: mays, error: mErr } = await supabaseAdmin
       .from('soct_khach_hang')
-      .select(`id, don_gia_bt, so_thang_bt, loai_hd, ngay_ky_hddv,
+      .select(`id, model, ma_may, don_gia_bt, so_thang_bt, loai_hd, ngay_ky_hddv,
         thang_bao_tri, bat_dau_tu_thang, tam_dung_tu_thang, tam_dung_den_thang,
         tam_hoan_cum_tu_thang, tam_hoan_cum_den_thang`)
       .eq('so_hddv', so_hddv)
@@ -58,24 +64,11 @@ export async function POST(request: Request) {
     // Dạng dòng: "Theo máy" (SL = số máy, đơn giá nguyên) chỉ hợp lệ khi ĐỒNG GIÁ và MỌI máy đủ 12 tháng.
     // Lệch giá hoặc có máy thiếu tháng -> thành tiền mỗi máy khác nhau -> phải Gộp cả kỳ.
     const theoMayOk = giaSet.size === 1 && allFull
-    const kieu = (body.kieu === 'theo_may' || body.kieu === 'gop') ? body.kieu : (theoMayOk ? 'theo_may' : 'gop')
+    const kieu = kieuReq ?? (theoMayOk ? 'theo_may' : 'gop')
     if (kieu === 'theo_may' && !theoMayOk) {
       return NextResponse.json({ error: 'Đơn giá lệch hoặc có máy không đủ 12 tháng — chọn dạng "Gộp cả kỳ".' }, { status: 400 })
     }
-
-    // SL / ĐVT / đơn giá / thành tiền theo dạng dòng.
-    let soLuong: number, donGia: number, thanhTien: number, dvt: string
-    if (kieu === 'theo_may') {
-      soLuong = soMay
-      donGia = Number(list[0].don_gia_bt)        // giữ nguyên thập phân cho đồng-giá (vd 1666666.667)
-      thanhTien = Math.round(soMay * donGia)      // thành tiền làm tròn tới đồng
-      dvt = String(body.dvt || '').trim() || 'Máy'
-    } else {
-      soLuong = 1
-      donGia = donGong
-      thanhTien = donGong
-      dvt = String(body.dvt || '').trim() || 'Năm'
-    }
+    // "moi_may" không ràng buộc đồng giá/đủ tháng — thành tiền tính riêng từng máy.
 
     const report = `PBT-${nam}-${sanitize(so_hddv)}`
     const { data: existed } = await supabaseAdmin.from('soct_cong_viec').select('id').eq('report', report).maybeSingle()
@@ -100,23 +93,55 @@ export async function POST(request: Request) {
       .single()
     if (pErr) throw pErr
 
-    const { error: vtErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').insert({
-      id_cong_viec: phieu.id,
-      ma_hang: 'PHIBT',
-      so_luong: soLuong,
-      don_gia: donGia,
-      vat: 8,
-      thanh_tien: thanhTien,
-      hoa_don: false,
-      ten_hang_hd: ten_dong,
-      don_vi_tinh: dvt,
-      thu_tu: 0,
-    })
-    if (vtErr) throw vtErr
+    // Dòng vật tư theo dạng.
+    let thanhTienTong: number
+    if (kieu === 'moi_may') {
+      // Mỗi máy 1 dòng: ĐVT "Máy", SL 1, tên = tiền tố + model (fallback mã máy). Thành tiền = tiền/máy (làm tròn).
+      const vtRows = list.map((m: any, i: number) => {
+        const tt = Math.round(ttOf(m))
+        const ten = `${tien_to} ${String(m.model || m.ma_may || '').trim()}`.trim()
+        return { id_cong_viec: phieu.id, ma_hang: 'PHIBT', so_luong: 1, don_gia: tt, vat: 8, thanh_tien: tt, hoa_don: false, ten_hang_hd: ten, don_vi_tinh: 'Máy', thu_tu: i }
+      })
+      // Dồn phần dư làm tròn vào DÒNG CUỐI để Σ dòng = TỔNG (donGong) khít tới đồng.
+      const sumTt = vtRows.reduce((s, r) => s + r.thanh_tien, 0)
+      const residual = donGong - sumTt
+      if (residual !== 0 && vtRows.length) { const last = vtRows[vtRows.length - 1]; last.thanh_tien += residual; last.don_gia += residual }
+      const { error: vtErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').insert(vtRows)
+      if (vtErr) throw vtErr
+      thanhTienTong = donGong
+    } else {
+      // 1 dòng (theo_may | gop).
+      let soLuong: number, donGia: number, thanhTien: number, dvt: string
+      if (kieu === 'theo_may') {
+        soLuong = soMay
+        donGia = Number(list[0].don_gia_bt)        // giữ nguyên thập phân cho đồng-giá (vd 1666666.667)
+        thanhTien = Math.round(soMay * donGia)      // thành tiền làm tròn tới đồng
+        dvt = String(body.dvt || '').trim() || 'Máy'
+      } else {
+        soLuong = 1
+        donGia = donGong
+        thanhTien = donGong
+        dvt = String(body.dvt || '').trim() || 'Năm'
+      }
+      const { error: vtErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').insert({
+        id_cong_viec: phieu.id,
+        ma_hang: 'PHIBT',
+        so_luong: soLuong,
+        don_gia: donGia,
+        vat: 8,
+        thanh_tien: thanhTien,
+        hoa_don: false,
+        ten_hang_hd: ten_dong,
+        don_vi_tinh: dvt,
+        thu_tu: 0,
+      })
+      if (vtErr) throw vtErr
+      thanhTienTong = thanhTien
+    }
 
-    await logAudit(session, 'Đẩy phí bảo trì sang Kanban', `HĐ ${so_hddv} năm ${nam} [${kieu}]: ${soMay} máy, tổng ${thanhTien.toLocaleString('vi-VN')} -> phiếu ${phieu.id}`)
+    await logAudit(session, 'Đẩy phí bảo trì sang Kanban', `HĐ ${so_hddv} năm ${nam} [${kieu}]: ${soMay} máy, tổng ${thanhTienTong.toLocaleString('vi-VN')} -> phiếu ${phieu.id}`)
     await broadcastJobsChanged()
-    return NextResponse.json({ success: true, id_cong_viec: phieu.id, so_may: soMay, kieu, thanh_tien: thanhTien })
+    return NextResponse.json({ success: true, id_cong_viec: phieu.id, so_may: soMay, kieu, thanh_tien: thanhTienTong })
   } catch (error: any) {
     console.error('Error day-kanban phi-bao-tri:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
