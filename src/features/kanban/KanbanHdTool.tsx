@@ -2294,10 +2294,11 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   const modalEmail = modalCum ? modalCum.email_ke_toan : modalKh?.email_ke_toan
   const modalDiaChi = modalCum ? modalCum.dia_chi : modalKh?.dia_chi
 
-  // Gộp các dòng vật tư trùng mã hàng để hóa đơn in gọn gàng
+  // Gộp các dòng vật tư trùng mã hàng để hóa đơn in gọn gàng.
+  // Mã dịch vụ ảo PHIBT (phí bảo trì "mỗi máy 1 dòng") tách RIÊNG theo id -> KHÔNG gộp dù cùng model+đơn giá.
   const aggregatedVatTu: Record<string, { ma_hang: string; ten_hang: string; so_luong: number; don_gia: number; vat: number; dvt: string; ghepMa: boolean; _ord: number }> = {}
   modalAllVt.filter(v => !v.da_tra).forEach(v => {
-    const k = `${v.ma_hang}_${Number(v.don_gia) || 0}`
+    const k = v.ma_hang === 'PHIBT' ? `PHIBT__${v.id}` : `${v.ma_hang}_${Number(v.don_gia) || 0}`
     if (!aggregatedVatTu[k]) {
       aggregatedVatTu[k] = {
         ma_hang: v.ma_hang,
