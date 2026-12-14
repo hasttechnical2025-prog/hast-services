@@ -407,6 +407,8 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
         cmp = String(a.c.ma_may || '').localeCompare(String(b.c.ma_may || ''), 'vi', { numeric: true, sensitivity: 'base' })
       } else if (dcSortField === 'khach') {
         cmp = String(a.c.ten_khach_hang || '').localeCompare(String(b.c.ten_khach_hang || ''), 'vi', { numeric: true, sensitivity: 'base' })
+      } else if (dcSortField === 'model') {
+        cmp = String(a.c.model || '').localeCompare(String(b.c.model || ''), 'vi', { numeric: true, sensitivity: 'base' })
       } else if (dcSortField === 'loai_hd') {
         cmp = String(a.c.loai_hd || '').localeCompare(String(b.c.loai_hd || ''), 'vi')
       } else if (dcSortField === 'het_han') {
@@ -834,6 +836,9 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
                       <th onClick={() => handleDcSort('khach')} className={`px-3 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${dcSortField === 'khach' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
                         <div className="flex items-center gap-1"><span>Khách hàng</span>{dcSortField === 'khach' && (dcSortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div>
                       </th>
+                      <th onClick={() => handleDcSort('model')} className={`px-3 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${dcSortField === 'model' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
+                        <div className="flex items-center gap-1"><span>Model</span>{dcSortField === 'model' && (dcSortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div>
+                      </th>
                       <th onClick={() => handleDcSort('loai_hd')} className={`px-3 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${dcSortField === 'loai_hd' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
                         <div className="flex items-center gap-1"><span>Loại HĐ</span>{dcSortField === 'loai_hd' && (dcSortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div>
                       </th>
@@ -860,9 +865,9 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {dcLoading ? (
-                      <TableLoading colSpan={21} label={`Đang tải dữ liệu năm ${dcNam}...`} />
+                      <TableLoading colSpan={22} label={`Đang tải dữ liệu năm ${dcNam}...`} />
                     ) : dcFiltered.length === 0 ? (
-                      <tr><td colSpan={21} className="px-4 py-8 text-center text-slate-400">Không có máy HĐBT/MF nào khớp.</td></tr>
+                      <tr><td colSpan={22} className="px-4 py-8 text-center text-slate-400">Không có máy HĐBT/MF nào khớp.</td></tr>
                     ) : dcPaged.pageItems.map((r) => (
                       <tr key={r.c.id} className="hover:bg-slate-50 transition-colors">
                         <td className="px-3 py-2 font-mono font-medium text-slate-700 whitespace-nowrap">{r.c.ma_may}</td>
@@ -870,6 +875,7 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
                           {r.c.ten_khach_hang}
                           {r.c.tam_dung_tu_thang && <span className="ml-1 text-xs text-slate-400">(tạm dừng {fmtThang(r.c.tam_dung_tu_thang)})</span>}
                         </td>
+                        <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{r.c.model || <span className="text-slate-300">—</span>}</td>
                         <td className="px-3 py-2 whitespace-nowrap">
                           {r.c.loai_hd
                             ? <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-blue-50 text-blue-700 border-blue-100">{r.c.loai_hd}</span>
