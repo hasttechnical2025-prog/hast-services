@@ -9,6 +9,7 @@ import { useConfirm } from '@/components/ConfirmDialog'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
 import { BAOTRI_TOPIC, DATA_EVENT } from '@/lib/realtime'
 import { exportRowsToExcel } from '@/lib/excel'
+import { hdbtStatus } from '@/lib/hd-status'
 import { LOAI_HD_BAO_TRI, canBaoTriThang, dangTamDung, nghiBaoTri, moTaLichBaoTri, doiChieuNam, thangDaToi, fmtThang, CELL_DA_LAM, CELL_THIEU, CELL_CHUA_TOI } from '@/lib/bao-tri'
 import { usePaged, ListFrame, useColView, TableLoading, SearchInput, type ColDef } from '@/ui'
 
@@ -406,6 +407,12 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
         cmp = String(a.c.ma_may || '').localeCompare(String(b.c.ma_may || ''), 'vi', { numeric: true, sensitivity: 'base' })
       } else if (dcSortField === 'khach') {
         cmp = String(a.c.ten_khach_hang || '').localeCompare(String(b.c.ten_khach_hang || ''), 'vi', { numeric: true, sensitivity: 'base' })
+      } else if (dcSortField === 'loai_hd') {
+        cmp = String(a.c.loai_hd || '').localeCompare(String(b.c.loai_hd || ''), 'vi')
+      } else if (dcSortField === 'het_han') {
+        // Ngày ISO so sánh chuỗi là đúng thứ tự; trống dồn xuống cuối (asc).
+        const eA = String(a.c.ngay_het_han_hdbt || ''), eB = String(b.c.ngay_het_han_hdbt || '')
+        cmp = (eA ? eA : '9999').localeCompare(eB ? eB : '9999')
       } else if (dcSortField === 'lich') {
         const lA = moTaLichBaoTri(a.c.thang_bao_tri)
         const lB = moTaLichBaoTri(b.c.thang_bao_tri)
@@ -430,11 +437,12 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
   const dcTong = dcFiltered.reduce((s, r) => ({ theo_hd: s.theo_hd + r.theo_hd, da_lam: s.da_lam + r.da_lam, thieu: s.thieu + r.thieu, con_lai: s.con_lai + r.con_lai }), { theo_hd: 0, da_lam: 0, thieu: 0, con_lai: 0 })
 
   const exportDoiChieu = async () => {
-    const headers = ['Mã máy', 'Khách hàng', 'Model', 'Loại HĐ', 'Lịch bảo trì',
+    const headers = ['Mã máy', 'Khách hàng', 'Model', 'Loại HĐ', 'Hết hạn', 'Lịch bảo trì',
       ...Array.from({ length: 12 }, (_, i) => `T${i + 1}`),
       'Số lần theo HĐ', 'Đã làm', 'Thiếu (quá hạn)', 'Còn lại (chưa tới)', 'Tạm dừng từ', 'Ghi chú']
     const rows = dcFiltered.map(r => [
-      r.c.ma_may, r.c.ten_khach_hang, r.c.model || '', r.c.loai_hd || '', moTaLichBaoTri(r.c.thang_bao_tri),
+      r.c.ma_may, r.c.ten_khach_hang, r.c.model || '', r.c.loai_hd || '',
+      r.c.ngay_het_han_hdbt ? formatDate(r.c.ngay_het_han_hdbt) : '', moTaLichBaoTri(r.c.thang_bao_tri),
       ...r.cells, r.theo_hd, r.da_lam, r.thieu, r.con_lai, fmtThang(r.c.tam_dung_tu_thang), r.c.ghi_chu_bao_tri || '',
     ])
     await exportRowsToExcel(`doi-chieu-bao-tri-${dcNam}`, headers, rows)
@@ -826,6 +834,12 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
                       <th onClick={() => handleDcSort('khach')} className={`px-3 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${dcSortField === 'khach' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
                         <div className="flex items-center gap-1"><span>Khách hàng</span>{dcSortField === 'khach' && (dcSortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div>
                       </th>
+                      <th onClick={() => handleDcSort('loai_hd')} className={`px-3 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${dcSortField === 'loai_hd' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
+                        <div className="flex items-center gap-1"><span>Loại HĐ</span>{dcSortField === 'loai_hd' && (dcSortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div>
+                      </th>
+                      <th onClick={() => handleDcSort('het_han')} className={`px-3 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${dcSortField === 'het_han' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
+                        <div className="flex items-center gap-1"><span>Hết hạn</span>{dcSortField === 'het_han' && (dcSortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div>
+                      </th>
                       <th onClick={() => handleDcSort('lich')} className={`px-3 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${dcSortField === 'lich' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
                         <div className="flex items-center gap-1"><span>Lịch</span>{dcSortField === 'lich' && (dcSortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div>
                       </th>
@@ -846,15 +860,28 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {dcLoading ? (
-                      <TableLoading colSpan={19} label={`Đang tải dữ liệu năm ${dcNam}...`} />
+                      <TableLoading colSpan={21} label={`Đang tải dữ liệu năm ${dcNam}...`} />
                     ) : dcFiltered.length === 0 ? (
-                      <tr><td colSpan={19} className="px-4 py-8 text-center text-slate-400">Không có máy HĐBT/MF nào khớp.</td></tr>
+                      <tr><td colSpan={21} className="px-4 py-8 text-center text-slate-400">Không có máy HĐBT/MF nào khớp.</td></tr>
                     ) : dcPaged.pageItems.map((r) => (
                       <tr key={r.c.id} className="hover:bg-slate-50 transition-colors">
                         <td className="px-3 py-2 font-mono font-medium text-slate-700 whitespace-nowrap">{r.c.ma_may}</td>
                         <td className="px-3 py-2 font-medium text-slate-800">
                           {r.c.ten_khach_hang}
                           {r.c.tam_dung_tu_thang && <span className="ml-1 text-xs text-slate-400">(tạm dừng {fmtThang(r.c.tam_dung_tu_thang)})</span>}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {r.c.loai_hd
+                            ? <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-blue-50 text-blue-700 border-blue-100">{r.c.loai_hd}</span>
+                            : <span className="text-slate-300">—</span>}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {(() => {
+                            const st = hdbtStatus(r.c.ngay_het_han_hdbt)
+                            return st
+                              ? <span title={st.note} className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${st.cls}`}>{st.label}</span>
+                              : <span className="text-slate-300">—</span>
+                          })()}
                         </td>
                         <td className="px-3 py-2 text-xs text-slate-500 whitespace-nowrap">{moTaLichBaoTri(r.c.thang_bao_tri)}</td>
                         {r.cells.map((cell: string, i: number) => (
