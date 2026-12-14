@@ -102,13 +102,11 @@ export async function POST(request: Request) {
         const ten = `${tien_to} ${String(m.model || m.ma_may || '').trim()}`.trim()
         return { id_cong_viec: phieu.id, ma_hang: 'PHIBT', so_luong: 1, don_gia: tt, vat: 8, thanh_tien: tt, hoa_don: false, ten_hang_hd: ten, don_vi_tinh: 'Máy', thu_tu: i }
       })
-      // Dồn phần dư làm tròn vào DÒNG CUỐI để Σ dòng = TỔNG (donGong) khít tới đồng.
-      const sumTt = vtRows.reduce((s, r) => s + r.thanh_tien, 0)
-      const residual = donGong - sumTt
-      if (residual !== 0 && vtRows.length) { const last = vtRows[vtRows.length - 1]; last.thanh_tien += residual; last.don_gia += residual }
+      // KHÔNG dồn phần dư: để máy cùng model = cùng đơn giá (khớp HĐ mẫu khách). TỔNG = Σ dòng làm tròn
+      // (sum-of-rounds) — đúng cách M-invoice cộng, có thể lệch 1đ so với round-của-tổng, chấp nhận.
       const { error: vtErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').insert(vtRows)
       if (vtErr) throw vtErr
-      thanhTienTong = donGong
+      thanhTienTong = vtRows.reduce((s, r) => s + r.thanh_tien, 0)
     } else {
       // 1 dòng (theo_may | gop).
       let soLuong: number, donGia: number, thanhTien: number, dvt: string

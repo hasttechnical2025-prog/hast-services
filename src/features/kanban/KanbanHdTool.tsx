@@ -149,7 +149,9 @@ const cardMinvoicePending = (tickets: Ticket[]) => cardMinvoiceExported(tickets)
 function aggVatTu(vtList: VatTu[]) {
   const map: Record<string, { ma_hang: string; ten_hang: string; so_luong: number; don_gia: number; vat: number; dvt: string; ghepMa: boolean; _ord: number }> = {}
   vtList.filter(v => !v.da_tra).forEach(v => {
-    const k = `${v.ma_hang}_${Number(v.don_gia) || 0}`
+    // Mã dịch vụ ảo PHIBT (phí bảo trì) dạng "mỗi máy 1 dòng": mỗi dòng giữ RIÊNG theo id -> KHÔNG gộp
+    // dù cùng model+đơn giá (khách đòi tách từng máy). Vật tư kho thật vẫn gộp theo mã+đơn giá như cũ.
+    const k = v.ma_hang === 'PHIBT' ? `PHIBT__${v.id}` : `${v.ma_hang}_${Number(v.don_gia) || 0}`
     if (!map[k]) map[k] = { ma_hang: v.ma_hang, ten_hang: v.ten_hd || v.soct_kho_hang?.ten_hang || v.ma_hang, so_luong: 0, don_gia: v.don_gia, vat: v.vat, dvt: v.don_vi_tinh || '', ghepMa: !!v.soct_kho_hang && !(v.ten_hang_hd && String(v.ten_hang_hd).trim()), _ord: Number.POSITIVE_INFINITY }
     map[k].so_luong += v.so_luong
     map[k]._ord = Math.min(map[k]._ord, Number(v.thu_tu ?? 1e9))

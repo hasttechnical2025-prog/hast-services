@@ -313,6 +313,13 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
     } catch { showNotification('error', 'Lỗi kết nối!') } finally { setPushing(false) }
   }
 
+  // Tổng hiển thị preview: dạng "moi_may" dùng SUM-OF-ROUNDS (khớp cách Trợ thủ/M-invoice cộng từng dòng);
+  // các dạng khác giữ round-của-tổng như cũ.
+  const billPreVat = !bill ? 0 : (bill.kieu === 'moi_may' ? bill.rows.reduce((s, r) => s + Math.round(r.tt), 0) : bill.tong)
+  const billSauVat = !bill ? 0 : (bill.kieu === 'moi_may'
+    ? bill.rows.reduce((s, r) => { const n = Math.round(r.tt); return s + n + Math.round(n * 0.08) }, 0)
+    : Math.round(bill.tong * 1.08))
+
   return (
     <div className="space-y-5">
       {!v2Layout && (
@@ -578,7 +585,7 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
               ) : (
                 <>Gộp <span className="font-semibold">{bill.soMay}</span> máy{bill.lech ? ' (nhiều mức giá)' : ''}{bill.thieuThang > 0 ? ` · ${bill.thieuThang} máy < 12 tháng` : ''} &nbsp;=&nbsp; </>
               )}
-              <b className="text-slate-800">{fmtVnd(bill.tong)}</b> đ (chưa VAT) · VAT 8% → <b className="text-slate-800">{fmtVnd(Math.round(bill.tong * 1.08))}</b> đ · Năm lập: <b>{nam}</b>
+              <b className="text-slate-800">{fmtVnd(billPreVat)}</b> đ (chưa VAT) · VAT 8% → <b className="text-slate-800">{fmtVnd(billSauVat)}</b> đ · Năm lập: <b>{nam}</b>
             </div>
 
             {/* Bảng xem trước từng máy — soát khớp số office trước khi đẩy. */}
@@ -598,7 +605,7 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
                     </tr>
                   ))}
                 </tbody>
-                <tfoot className="bg-slate-50 font-bold text-slate-800 sticky bottom-0"><tr><td className="px-2 py-1" colSpan={4}>TỔNG (chưa VAT)</td><td className="px-2 py-1 text-right">{fmtVnd(bill.tong)}</td></tr></tfoot>
+                <tfoot className="bg-slate-50 font-bold text-slate-800 sticky bottom-0"><tr><td className="px-2 py-1" colSpan={4}>TỔNG (chưa VAT)</td><td className="px-2 py-1 text-right">{fmtVnd(billPreVat)}</td></tr></tfoot>
               </table>
             </div>
             <p className="text-[11px] text-slate-500 -mt-1">Cột <b>Tháng</b> tự tính theo lịch bảo trì (mốc lắp / tạm dừng), kỳ 12 tháng kể từ ngày ký HĐ. Muốn khác, nhập đè ở cột <b>Số tháng</b> bảng cấu hình.{bill.thieuThang > 0 ? ` Đang có ${bill.thieuThang} máy < 12 tháng (nền vàng) — soát lại trước khi đẩy.` : ''}</p>
