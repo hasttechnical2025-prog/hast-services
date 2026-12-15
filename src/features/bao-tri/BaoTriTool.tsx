@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import MonthField from '@/components/MonthField'
 import SoTheoDoiPrintButton, { printSoTheoDoiBatch } from '@/components/SoTheoDoiPrint'
+import DateField from '@/components/DateField'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
 import { BAOTRI_TOPIC, DATA_EVENT } from '@/lib/realtime'
@@ -451,14 +452,22 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
   }
 
   const [batchBusy, setBatchBusy] = useState(false)
+  const [batchDlg, setBatchDlg] = useState(false)
+  const [batchHdTu, setBatchHdTu] = useState('')
+  const [batchHdDen, setBatchHdDen] = useState('')
+  const openBatchDlg = () => { setBatchHdTu(''); setBatchHdDen(''); setBatchDlg(true) }
   const inHangLoatSo = async () => {
     const mays = dcFiltered.map(r => r.c)
     if (!mays.length) return
     setBatchBusy(true)
     try {
-      const res = await printSoTheoDoiBatch(mays, window.location.origin)
+      const override = (batchHdTu || batchHdDen) ? { hdTu: batchHdTu, hdDen: batchHdDen } : undefined
+      const res = await printSoTheoDoiBatch(mays, window.location.origin, override)
       if (!res.ok) showNotification('error', res.err || 'Không in được')
-      else showNotification('success', `Đã dựng ${res.n} sổ để in (mỗi máy 2 trang).`)
+      else {
+        setBatchDlg(false)
+        showNotification('success', `Đã dựng ${res.n} sổ để in (mỗi máy 2 trang).`)
+      }
     } finally { setBatchBusy(false) }
   }
 
@@ -822,7 +831,7 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
               <Button variant="outline" onClick={exportDoiChieu} disabled={dcLoading || dcFiltered.length === 0} title={`Xuất đối chiếu năm (${dcFiltered.length} máy)`} className="h-9 px-3 gap-1.5 text-xs">
                 <Download className="w-4 h-4" /> Xuất đối chiếu năm
               </Button>
-              <Button variant="outline" onClick={inHangLoatSo} disabled={dcLoading || batchBusy || dcFiltered.length === 0} title={`In hàng loạt sổ theo dõi máy — tất cả ${dcFiltered.length} máy đang lọc (mỗi máy 2 trang A4 ngang)`} className="h-9 px-3 gap-1.5 text-xs">
+              <Button variant="outline" onClick={openBatchDlg} disabled={dcLoading || batchBusy || dcFiltered.length === 0} title={`In hàng loạt sổ theo dõi máy — tất cả ${dcFiltered.length} máy đang lọc (mỗi máy 2 trang A4 ngang)`} className="h-9 px-3 gap-1.5 text-xs">
                 🖨 {batchBusy ? 'Đang dựng…' : `In sổ (${dcFiltered.length})`}
               </Button>
             </div>
@@ -1103,6 +1112,30 @@ export function BaoTriTool({ customers, showNotification, canSub, role }: { cust
                   {hoanBusy ? 'Đang lưu…' : 'Áp dụng'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {batchDlg && (
+        <div className="fixed inset-0 bg-slate-900/50 z-[80] flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-800">In hàng loạt sổ theo dõi máy</h3>
+              <button onClick={() => !batchBusy && setBatchDlg(false)} className="text-slate-400 hover:text-slate-600"><span className="text-lg leading-none">✕</span></button>
+            </div>
+            <p className="text-xs text-slate-500">Sẽ dựng <b>{dcFiltered.length}</b> sổ (mỗi máy 2 trang A4 ngang). Các trường Người liên hệ · SĐT · Serial để KTV viết tay.</p>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-600">Thời hạn hợp đồng — áp cho CẢ loạt (tùy chọn)</label>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+                <DateField value={batchHdTu} onChange={setBatchHdTu} heightClass="h-9" className="w-full min-w-0" placeholder="Từ ngày" />
+                <span className="text-xs text-slate-400 font-medium shrink-0">đến</span>
+                <DateField value={batchHdDen} onChange={setBatchHdDen} heightClass="h-9" className="w-full min-w-0" placeholder="Đến ngày" />
+              </div>
+              <p className="text-[11px] text-slate-400">Để trống = mỗi máy tự tính theo ngày hết hạn đã lưu. Điền vào = ép tất cả sổ về đúng kỳ này.</p>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="outline" onClick={() => setBatchDlg(false)} disabled={batchBusy} className="h-9">Hủy</Button>
+              <Button onClick={inHangLoatSo} disabled={batchBusy} className="h-9 gap-1.5">🖨 {batchBusy ? 'Đang dựng…' : `In sổ (${dcFiltered.length})`}</Button>
             </div>
           </div>
         </div>

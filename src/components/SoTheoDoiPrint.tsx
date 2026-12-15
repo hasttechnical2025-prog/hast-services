@@ -216,14 +216,23 @@ function autoMan(may: MayInfo): ManFields {
 }
 
 // IN HÀNG LOẠT: dựng 1 tài liệu chứa sổ của NHIỀU máy (tự điền từ DB) rồi in một lần.
-export async function printSoTheoDoiBatch(mays: MayInfo[], origin: string): Promise<{ ok: boolean; n: number; err?: string }> {
+// override.hdTu/hdDen (YYYY-MM-DD): nếu có → ÉP thời hạn HĐ cho MỌI máy (dùng khi cả loạt cùng kỳ).
+// Để trống → mỗi máy tự tính theo ngay_het_han_hdbt (autoMan).
+export async function printSoTheoDoiBatch(
+  mays: MayInfo[],
+  origin: string,
+  override?: { hdTu?: string; hdDen?: string },
+): Promise<{ ok: boolean; n: number; err?: string }> {
   const list = mays.filter(m => m.ma_may)
   if (!list.length) return { ok: false, n: 0, err: 'Không có máy hợp lệ (thiếu mã máy) để in.' }
+  const epHan = !!(override && (override.hdTu || override.hdDen))
   try {
     const parts: string[] = []
     for (const m of list) {
       const qr = await QRCodeLib.toDataURL(String(m.ma_may), { width: 320, margin: 1 })
-      parts.push(pagesFor(m, autoMan(m), qr))
+      const man = autoMan(m)
+      if (epHan) { man.hdTu = override!.hdTu || ''; man.hdDen = override!.hdDen || '' }
+      parts.push(pagesFor(m, man, qr))
     }
     const w = window.open('', '_blank')
     if (!w) return { ok: false, n: 0, err: 'Trình duyệt chặn cửa sổ in — cho phép popup rồi thử lại.' }
