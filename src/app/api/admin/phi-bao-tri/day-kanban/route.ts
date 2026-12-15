@@ -9,13 +9,15 @@ export const runtime = 'nodejs'
 
 const sanitize = (s: string) => String(s || '').replace(/[^A-Za-z0-9]+/g, '').slice(0, 40)
 
-// POST { so_hddv, nam, ten_dong, kieu?, dvt?, tien_to? }: gom mọi máy HĐBT/MF cùng Số HĐDV -> 1 phiếu billing
-// phí bảo trì (nguon='phi_bao_tri') đẩy vào Kanban cột "Chờ xuất HĐ". Dòng dịch vụ = ten_dong.
-// Ba dạng dòng (mẫu hóa đơn thật):
+// POST { so_hddv, nam, ten_dong, kieu?, dvt?, tien_to?, so_luong?, don_gia? }: gom mọi máy HĐBT/MF cùng
+// Số HĐDV -> 1 phiếu billing phí bảo trì (nguon='phi_bao_tri') đẩy vào Kanban cột "Chờ xuất HĐ".
+// Bốn dạng dòng (mẫu hóa đơn thật):
 //   • "theo_may": mọi máy ĐỒNG GIÁ -> ĐVT "Máy", SL = số máy, đơn giá = đơn giá/máy, thành tiền = SL×đơn giá (1 dòng).
 //   • "gop":      LỆCH GIÁ (hoặc staff chọn gộp) -> ĐVT "Năm", SL = 1, đơn giá = thành tiền = TỔNG (Σ máy) (1 dòng).
 //   • "moi_may":  MỖI MÁY 1 DÒNG -> ĐVT "Máy", SL = 1, tên = `tien_to + model` (fallback mã máy), thành tiền = tiền/máy.
 //                 Phần dư làm tròn dồn vào DÒNG CUỐI để Σ dòng = TỔNG khít tới đồng. Dùng cho khách đòi tách dòng.
+//   • "tuy_chinh": 1 DÒNG NHẬP TAY -> ĐVT/SL/đơn giá tự do (vd "Lần" × 4 × 90.000), thành tiền = SL×đơn giá.
+//                 KHÔNG dựa don_gia_bt per-máy; chỉ cần HĐ có ≥1 máy để neo khách. Phủ các ca lạ (Lần/Quý/Tháng…).
 // Nếu không gửi `kieu`, server TỰ nhận: đồng giá -> theo_may, lệch -> gop. Chống lập trùng report PBT-<năm>-<hddv>.
 export async function POST(request: Request) {
   try {
@@ -27,12 +29,23 @@ export async function POST(request: Request) {
     const nam = parseInt(String(body.nam || ''), 10)
     const ten_dong = String(body.ten_dong || '').trim()
     const tien_to = String(body.tien_to || '').trim()
-    const kieuReq = (body.kieu === 'theo_may' || body.kieu === 'gop' || body.kieu === 'moi_may') ? body.kieu : null
+    const kieuReq = (body.kieu === 'theo_may' || body.kieu === 'gop' || body.kieu === 'moi_may' || body.kieu === 'tuy_chinh') ? body.kieu : null
     if (!so_hddv) return NextResponse.json({ error: 'Thiếu Số HĐDV' }, { status: 400 })
     if (!/^\d{4}$/.test(String(nam))) return NextResponse.json({ error: 'Năm không hợp lệ' }, { status: 400 })
     // "moi_may" cần tiền tố (ghép với model); các dạng còn lại cần nội dung dòng.
     if (kieuReq === 'moi_may') { if (!tien_to) return NextResponse.json({ error: 'Thiếu tiền tố dòng dịch vụ (mỗi máy 1 dòng)' }, { status: 400 }) }
     else if (!ten_dong) return NextResponse.json({ error: 'Thiếu nội dung dòng dịch vụ' }, { status: 400 })
+
+    // Dạng "Tùy chỉnh": ĐVT + SL + đơn giá nhập tay (độc lập với đơn giá per-máy).
+    const isTuyChinh = kieuReq === 'tuy_chinh'
+    const tcDvt = String(body.dvt || '').trim()
+    const tcSl = Number(body.so_luong)
+    const tcDg = Number(body.don_gia)
+    if (isTuyChinh) {
+      if (!tcDvt) return NextResponse.json({ error: 'Thiếu ĐVT (dạng Tùy chỉnh)' }, { status: 400 })
+      if (!Number.isFinite(tcSl) || tcSl <= 0) return NextResponse.json({ error: 'Số lượng phải > 0 (dạng Tùy chỉnh)' }, { status: 400 })
+      if (!Number.isFinite(tcDg) || tcDg <= 0) return NextResponse.json({ error: 'Đơn giá phải > 0 (dạng Tùy chỉnh)' }, { status: 400 })
+    }
 
     // Gom máy cùng Số HĐDV (chỉ HĐBT/MF), chỉ máy có đơn giá > 0.
     const { data: mays, error: mErr } = await supabaseAdmin
@@ -44,10 +57,16 @@ export async function POST(request: Request) {
       .in('loai_hd', LOAI_HD_BAO_TRI)
     if (mErr) throw mErr
     const list = (mays || []).filter((m: any) => Number(m.don_gia_bt) > 0)
-    if (list.length === 0) return NextResponse.json({ error: 'HĐ này chưa có máy nào có đơn giá phí BT (>0).' }, { status: 400 })
+    // Tùy chỉnh: KHÔNG bắt máy phải có đơn giá >0 (tiền đến từ ô nhập), chỉ cần HĐ có ≥1 máy để neo khách.
+    if (isTuyChinh) {
+      if (!mays || mays.length === 0) return NextResponse.json({ error: 'HĐ này chưa có máy nào để neo khách.' }, { status: 400 })
+    } else if (list.length === 0) {
+      return NextResponse.json({ error: 'HĐ này chưa có máy nào có đơn giá phí BT (>0).' }, { status: 400 })
+    }
 
-    const soMay = list.length
-    const idKhachHang = list[0].id
+    const anchorList = isTuyChinh ? (mays || []) : list
+    const soMay = anchorList.length
+    const idKhachHang = anchorList[0].id
     // Số tháng/máy: so_thang_bt là SỐ -> ÉP TAY; NULL -> TỰ SUY theo lịch (12 tháng kể từ tháng ký HĐ).
     // Thành tiền máy (chính xác) = đơn giá × số tháng / 12. Đơn giá có thể LẺ.
     const startKy = (m: any) => { const s = String(m.ngay_ky_hddv || '').slice(0, 7); return /^\d{4}-\d{2}$/.test(s) ? s : '' }
@@ -107,6 +126,15 @@ export async function POST(request: Request) {
       const { error: vtErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').insert(vtRows)
       if (vtErr) throw vtErr
       thanhTienTong = vtRows.reduce((s, r) => s + r.thanh_tien, 0)
+    } else if (kieu === 'tuy_chinh') {
+      // 1 dòng nhập tay: ĐVT/SL/đơn giá tự do. Thành tiền = SL × đơn giá (làm tròn).
+      const tt = Math.round(tcSl * tcDg)
+      const { error: vtErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').insert({
+        id_cong_viec: phieu.id, ma_hang: 'PHIBT', so_luong: tcSl, don_gia: tcDg, vat: 8,
+        thanh_tien: tt, hoa_don: false, ten_hang_hd: ten_dong, don_vi_tinh: tcDvt, thu_tu: 0,
+      })
+      if (vtErr) throw vtErr
+      thanhTienTong = tt
     } else {
       // 1 dòng (theo_may | gop).
       let soLuong: number, donGia: number, thanhTien: number, dvt: string

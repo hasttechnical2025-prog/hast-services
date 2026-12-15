@@ -113,7 +113,7 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [nam, setNam] = useState(String(new Date().getFullYear()))
-  const [bill, setBill] = useState<{ so_hddv: string; ten_dong: string; tien_to: string; soMay: number; donGia: number; khach: string; diaChi: string; lech: boolean; tong: number; kieu: 'theo_may' | 'gop' | 'moi_may'; dvt: string; theoMayOk: boolean; thieuThang: number; rows: { ma_may: string; model: string; donGia: number; thang: number; tt: number }[] } | null>(null)
+  const [bill, setBill] = useState<{ so_hddv: string; ten_dong: string; tien_to: string; soMay: number; donGia: number; khach: string; diaChi: string; lech: boolean; tong: number; kieu: 'theo_may' | 'gop' | 'moi_may' | 'tuy_chinh'; dvt: string; tcSl: string; tcDonGia: string; theoMayOk: boolean; thieuThang: number; rows: { ma_may: string; model: string; donGia: number; thang: number; tt: number }[] } | null>(null)
   const [pushing, setPushing] = useState(false)
   const [dirty, setDirty] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
@@ -297,19 +297,24 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
       so_hddv: g.so_hddv, ten_dong: defaultTenDong(g), tien_to: 'Phí dịch vụ bảo trì máy photocopy', soMay: g.mays.length,
       donGia: Number([...g.donGias][0] || 0), khach: khName(g.mays[0]), diaChi,
       lech, tong: tongOf(g), kieu: theoMayOk ? 'theo_may' : 'gop', dvt: theoMayOk ? 'Máy' : 'Năm',
+      tcSl: '', tcDonGia: '',
       theoMayOk, thieuThang, rows: brk,
     })
   }
-  // Đổi kiểu dòng: cập nhật ĐVT mặc định theo kiểu (giữ ĐVT lạ nếu staff đã sửa tay cho dạng gộp).
-  const setKieu = (k: 'theo_may' | 'gop' | 'moi_may') => setBill(b => !b ? b : ({
+  // Đổi kiểu dòng: cập nhật ĐVT mặc định theo kiểu (giữ ĐVT lạ nếu staff đã sửa tay cho dạng gộp/tùy chỉnh).
+  const setKieu = (k: 'theo_may' | 'gop' | 'moi_may' | 'tuy_chinh') => setBill(b => !b ? b : ({
     ...b, kieu: k,
-    dvt: (k === 'theo_may' || k === 'moi_may') ? 'Máy' : (b.dvt && b.dvt !== 'Máy' ? b.dvt : 'Năm'),
+    dvt: (k === 'theo_may' || k === 'moi_may') ? 'Máy'
+      : k === 'tuy_chinh' ? (b.dvt && !['Máy', 'Năm'].includes(b.dvt) ? b.dvt : 'Lần')
+      : (b.dvt && b.dvt !== 'Máy' ? b.dvt : 'Năm'),
   }))
   const doPush = async () => {
     if (!bill) return
     setPushing(true)
     try {
-      const res = await fetch('/api/admin/phi-bao-tri/day-kanban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ so_hddv: bill.so_hddv, nam, ten_dong: bill.ten_dong, tien_to: bill.tien_to, kieu: bill.kieu, dvt: bill.dvt }) })
+      const payload: any = { so_hddv: bill.so_hddv, nam, ten_dong: bill.ten_dong, tien_to: bill.tien_to, kieu: bill.kieu, dvt: bill.dvt }
+      if (bill.kieu === 'tuy_chinh') { payload.so_luong = parseDec(bill.tcSl); payload.don_gia = parseDec(bill.tcDonGia) }
+      const res = await fetch('/api/admin/phi-bao-tri/day-kanban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       const j = await res.json()
       if (res.ok) { showNotification('success', `Đã tạo phí BT HĐ ${bill.so_hddv} (${j.so_may} máy, ${fmtVnd(j.thanh_tien)}đ) → Kanban "Chờ xuất HĐ".`); setBill(null); load() }
       else showNotification('error', j.error || 'Lỗi tạo phí bảo trì')
@@ -318,10 +323,17 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
 
   // Tổng hiển thị preview: dạng "moi_may" dùng SUM-OF-ROUNDS (khớp cách Trợ thủ/M-invoice cộng từng dòng);
   // các dạng khác giữ round-của-tổng như cũ.
-  const billPreVat = !bill ? 0 : (bill.kieu === 'moi_may' ? bill.rows.reduce((s, r) => s + Math.round(r.tt), 0) : bill.tong)
-  const billSauVat = !bill ? 0 : (bill.kieu === 'moi_may'
-    ? bill.rows.reduce((s, r) => { const n = Math.round(r.tt); return s + n + Math.round(n * 0.08) }, 0)
-    : Math.round(bill.tong * 1.08))
+  // Tùy chỉnh: preVat = SL × đơn giá (từ ô nhập). Các dạng khác giữ như cũ.
+  const tcPreVat = !bill ? 0 : Math.round((parseDec(bill.tcSl) || 0) * (parseDec(bill.tcDonGia) || 0))
+  const billPreVat = !bill ? 0
+    : bill.kieu === 'tuy_chinh' ? tcPreVat
+    : bill.kieu === 'moi_may' ? bill.rows.reduce((s, r) => s + Math.round(r.tt), 0)
+    : bill.tong
+  const billSauVat = !bill ? 0
+    : bill.kieu === 'tuy_chinh' ? tcPreVat + Math.round(tcPreVat * 0.08)
+    : bill.kieu === 'moi_may'
+      ? bill.rows.reduce((s, r) => { const n = Math.round(r.tt); return s + n + Math.round(n * 0.08) }, 0)
+      : Math.round(bill.tong * 1.08)
 
   // ===== "Đặt lại" cấu hình phí BT năm cũ =====
   // Chỉ hiện nút khi "Năm lập HĐ" = năm hiện tại (chống bấm nhầm khi xem năm khác).
@@ -598,23 +610,29 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
             {/* Chọn dạng dòng hóa đơn — "Theo máy" chỉ bật khi đồng giá. */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-600">Dạng dòng hóa đơn</label>
-              <div className="flex gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button type="button" onClick={() => setKieu('theo_may')} disabled={!bill.theoMayOk}
                   title={!bill.theoMayOk ? 'Đơn giá lệch hoặc có máy không đủ 12 tháng — không lập được dạng Theo máy' : ''}
-                  className={`flex-1 rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'theo_may' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'} ${!bill.theoMayOk ? 'opacity-40 cursor-not-allowed' : ''}`}>
+                  className={`rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'theo_may' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'} ${!bill.theoMayOk ? 'opacity-40 cursor-not-allowed' : ''}`}>
                   Theo máy
                   <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT “Máy” · SL = số máy</span>
                 </button>
                 <button type="button" onClick={() => setKieu('gop')}
-                  className={`flex-1 rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'gop' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                  className={`rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'gop' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
                   Gộp cả kỳ
                   <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT “{bill.kieu === 'gop' ? bill.dvt : 'Năm'}” · SL = 1 · đơn giá = tổng</span>
                 </button>
                 <button type="button" onClick={() => setKieu('moi_may')}
                   title="Mỗi máy 1 dòng hóa đơn — tên dòng ghép từ tiền tố + model của máy"
-                  className={`flex-1 rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'moi_may' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                  className={`rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'moi_may' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
                   Mỗi máy 1 dòng
                   <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT “Máy” · {bill.soMay} dòng theo model</span>
+                </button>
+                <button type="button" onClick={() => setKieu('tuy_chinh')}
+                  title="1 dòng nhập tay: ĐVT / SL / đơn giá tự do (vd Lần × 4 × 90.000). Dùng cho ca lạ không theo đơn giá máy."
+                  className={`rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'tuy_chinh' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                  Tùy chỉnh
+                  <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT / SL / đơn giá nhập tay</span>
                 </button>
               </div>
               {!bill.theoMayOk && <div className="text-[11px] text-amber-600">{bill.lech ? 'Đơn giá các máy khác nhau' : ''}{bill.lech && bill.thieuThang > 0 ? ' · ' : ''}{bill.thieuThang > 0 ? `${bill.thieuThang} máy không đủ 12 tháng` : ''} → chỉ lập được dạng <b>Gộp cả kỳ</b>.</div>}
@@ -625,13 +643,16 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
                 <><span className="font-semibold">{bill.soMay}</span> máy × <span className="font-semibold">{fmtVndDec(bill.donGia)}</span> đ &nbsp;=&nbsp; </>
               ) : bill.kieu === 'moi_may' ? (
                 <>Mỗi máy 1 dòng · <span className="font-semibold">{bill.soMay}</span> dòng{bill.lech ? ' (nhiều mức giá)' : ''}{bill.thieuThang > 0 ? ` · ${bill.thieuThang} máy < 12 tháng` : ''} &nbsp;=&nbsp; </>
+              ) : bill.kieu === 'tuy_chinh' ? (
+                <>Tùy chỉnh · <span className="font-semibold">{bill.tcSl || '0'}</span> {bill.dvt || '—'} × <span className="font-semibold">{bill.tcDonGia ? fmtVndDec(parseDec(bill.tcDonGia)) : '0'}</span> đ &nbsp;=&nbsp; </>
               ) : (
                 <>Gộp <span className="font-semibold">{bill.soMay}</span> máy{bill.lech ? ' (nhiều mức giá)' : ''}{bill.thieuThang > 0 ? ` · ${bill.thieuThang} máy < 12 tháng` : ''} &nbsp;=&nbsp; </>
               )}
               <b className="text-slate-800">{fmtVnd(billPreVat)}</b> đ (chưa VAT) · VAT 8% → <b className="text-slate-800">{fmtVnd(billSauVat)}</b> đ · Năm lập: <b>{nam}</b>
             </div>
 
-            {/* Bảng xem trước từng máy — soát khớp số office trước khi đẩy. */}
+            {/* Bảng xem trước từng máy — soát khớp số office trước khi đẩy. ẨN với dạng "Tùy chỉnh" (độc lập với máy). */}
+            {bill.kieu !== 'tuy_chinh' && (<>
             <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-500 sticky top-0">
@@ -652,11 +673,29 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
               </table>
             </div>
             <p className="text-[11px] text-slate-500 -mt-1">Cột <b>Tháng</b> tự tính theo lịch bảo trì (mốc lắp / tạm dừng), kỳ 12 tháng kể từ ngày ký HĐ. Muốn khác, nhập đè ở cột <b>Số tháng</b> bảng cấu hình.{bill.thieuThang > 0 ? ` Đang có ${bill.thieuThang} máy < 12 tháng (nền vàng) — soát lại trước khi đẩy.` : ''}</p>
+            </>)}
 
             {bill.kieu === 'gop' && (
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-600">ĐVT dòng gộp</label>
                 <Input value={bill.dvt} onChange={e => setBill({ ...bill, dvt: e.target.value })} className="h-8 bg-white w-32" placeholder="Năm" />
+              </div>
+            )}
+
+            {bill.kieu === 'tuy_chinh' && (
+              <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-600">ĐVT</label>
+                  <Input value={bill.dvt} onChange={e => setBill({ ...bill, dvt: e.target.value })} className="h-9 bg-white" placeholder="Lần" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-600">Số lượng</label>
+                  <Input value={bill.tcSl} onChange={e => setBill({ ...bill, tcSl: e.target.value.replace(/[^\d.,]/g, '') })} inputMode="decimal" className="h-9 bg-white text-right" placeholder="4" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-600">Đơn giá (chưa VAT)</label>
+                  <Input value={bill.tcDonGia} onChange={e => setBill({ ...bill, tcDonGia: e.target.value.replace(/[^\d.,]/g, '') })} inputMode="decimal" className="h-9 bg-white text-right" placeholder="90.000" />
+                </div>
               </div>
             )}
 
@@ -676,7 +715,11 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
             )}
             <div className="flex justify-end gap-2 pt-1">
               <Button variant="outline" onClick={() => setBill(null)} disabled={pushing} className="h-9">Hủy</Button>
-              <Button onClick={doPush} disabled={pushing || (bill.kieu === 'moi_may' ? !bill.tien_to.trim() : !bill.ten_dong.trim())} className="h-9 gap-1.5"><Send className="w-4 h-4" /> {pushing ? 'Đang đẩy…' : 'Đẩy Kanban'}</Button>
+              <Button onClick={doPush} disabled={pushing || (
+                bill.kieu === 'moi_may' ? !bill.tien_to.trim()
+                : bill.kieu === 'tuy_chinh' ? (!bill.ten_dong.trim() || !bill.dvt.trim() || !((parseDec(bill.tcSl) || 0) > 0) || !((parseDec(bill.tcDonGia) || 0) > 0))
+                : !bill.ten_dong.trim()
+              )} className="h-9 gap-1.5"><Send className="w-4 h-4" /> {pushing ? 'Đang đẩy…' : 'Đẩy Kanban'}</Button>
             </div>
           </div>
         </div>
