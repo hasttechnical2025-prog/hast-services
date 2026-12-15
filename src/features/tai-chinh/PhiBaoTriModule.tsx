@@ -694,7 +694,7 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-600">Đơn giá (chưa VAT)</label>
-                  <Input value={bill.tcDonGia} onChange={e => setBill({ ...bill, tcDonGia: e.target.value.replace(/[^\d.,]/g, '') })} inputMode="decimal" className="h-9 bg-white text-right" placeholder="90.000" />
+                  <DonGiaInput value={parseDec(bill.tcDonGia)} onChange={n => setBill({ ...bill, tcDonGia: n != null ? String(n) : '' })} />
                 </div>
               </div>
             )}
