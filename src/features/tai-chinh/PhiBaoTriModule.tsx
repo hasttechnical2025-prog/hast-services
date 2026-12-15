@@ -610,30 +610,21 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
             {/* Chọn dạng dòng hóa đơn — "Theo máy" chỉ bật khi đồng giá. */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-600">Dạng dòng hóa đơn</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => setKieu('theo_may')} disabled={!bill.theoMayOk}
-                  title={!bill.theoMayOk ? 'Đơn giá lệch hoặc có máy không đủ 12 tháng — không lập được dạng Theo máy' : ''}
-                  className={`rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'theo_may' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'} ${!bill.theoMayOk ? 'opacity-40 cursor-not-allowed' : ''}`}>
-                  Theo máy
-                  <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT “Máy” · SL = số máy</span>
-                </button>
-                <button type="button" onClick={() => setKieu('gop')}
-                  className={`rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'gop' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
-                  Gộp cả kỳ
-                  <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT “{bill.kieu === 'gop' ? bill.dvt : 'Năm'}” · SL = 1 · đơn giá = tổng</span>
-                </button>
-                <button type="button" onClick={() => setKieu('moi_may')}
-                  title="Mỗi máy 1 dòng hóa đơn — tên dòng ghép từ tiền tố + model của máy"
-                  className={`rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'moi_may' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
-                  Mỗi máy 1 dòng
-                  <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT “Máy” · {bill.soMay} dòng theo model</span>
-                </button>
-                <button type="button" onClick={() => setKieu('tuy_chinh')}
-                  title="1 dòng nhập tay: ĐVT / SL / đơn giá tự do (vd Lần × 4 × 90.000). Dùng cho ca lạ không theo đơn giá máy."
-                  className={`rounded-md border px-3 py-2 text-xs font-semibold text-left transition-colors ${bill.kieu === 'tuy_chinh' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
-                  Tùy chỉnh
-                  <span className="block font-normal text-[11px] text-slate-500 mt-0.5">ĐVT / SL / đơn giá nhập tay</span>
-                </button>
+              <select value={bill.kieu} onChange={e => setKieu(e.target.value as 'theo_may' | 'gop' | 'moi_may' | 'tuy_chinh')}
+                className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm">
+                <option value="theo_may" disabled={!bill.theoMayOk}>Theo máy{!bill.theoMayOk ? ' (đơn giá lệch / thiếu tháng)' : ''}</option>
+                <option value="gop">Gộp cả kỳ</option>
+                <option value="moi_may">Mỗi máy 1 dòng</option>
+                <option value="tuy_chinh">Tùy chỉnh</option>
+              </select>
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                <span aria-hidden>ⓘ</span>
+                <span>{
+                  bill.kieu === 'theo_may' ? 'ĐVT “Máy” · SL = số máy'
+                  : bill.kieu === 'moi_may' ? `ĐVT “Máy” · ${bill.soMay} dòng theo model`
+                  : bill.kieu === 'tuy_chinh' ? 'ĐVT / SL / đơn giá nhập tay — 1 dòng hóa đơn'
+                  : `ĐVT “${bill.dvt || 'Năm'}” · SL = 1 · đơn giá = tổng`
+                }</span>
               </div>
               {!bill.theoMayOk && <div className="text-[11px] text-amber-600">{bill.lech ? 'Đơn giá các máy khác nhau' : ''}{bill.lech && bill.thieuThang > 0 ? ' · ' : ''}{bill.thieuThang > 0 ? `${bill.thieuThang} máy không đủ 12 tháng` : ''} → chỉ lập được dạng <b>Gộp cả kỳ</b>.</div>}
             </div>
