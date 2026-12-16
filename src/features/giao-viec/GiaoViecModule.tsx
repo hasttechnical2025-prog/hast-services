@@ -216,9 +216,9 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
 
   const traJob = traJobId ? jobs.find(j => j.id === traJobId) || null : null
 
-  // Xuất Excel — CHỈ danh sách đang lọc (visibleRows), 14 cột khớp bản admin.
+  // Xuất Excel — CHỈ danh sách đang lọc (visibleRows). Thêm cột "KTV kèm" ngay sau "KTV".
   const exportExcel = async () => {
-    const headers = ['Ngày', 'Số phiếu', 'Khách hàng', 'Địa chỉ', 'Mã máy', 'Model', 'SL', 'Loại việc', 'Mã hàng', 'Tên hàng', 'SL hàng', 'KTV', 'Phương tiện', 'KM', 'Trạng thái', 'Ghi chú']
+    const headers = ['Ngày', 'Số phiếu', 'Khách hàng', 'Địa chỉ', 'Mã máy', 'Model', 'SL', 'Loại việc', 'Mã hàng', 'Tên hàng', 'SL hàng', 'KTV', 'KTV kèm', 'Phương tiện', 'KM', 'Trạng thái', 'Ghi chú']
     const rows = visibleRows.map(j => {
       const vt = j.soct_chi_tiet_vat_tu || []
       return [
@@ -229,6 +229,7 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
         vt.map(v => v.soct_kho_hang?.ten_hang || v.ma_hang).filter(Boolean).join(', '),
         vt.filter(v => v.ma_hang).map(v => v.so_luong ?? '').join(', '),
         j.soct_users?.full_name || 'Chưa giao',
+        j.ktv2?.full_name || '',
         phuongTienLabel(j.ghi_chu, ptList), j.km, j.ket_qua, splitGhiChu(j.ghi_chu, ptList).note,
       ]
     })
