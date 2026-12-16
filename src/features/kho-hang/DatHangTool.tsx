@@ -582,14 +582,18 @@ export function DatHangTool({
             <option value="da_dat">Đã đặt (đang về)</option>
             <option value="hoan_thanh">Đã nhận đủ</option>
           </select>
-          <DateRangeField label="Hàng về" from={orderFilters.hvTu} to={orderFilters.hvDen}
-            onFrom={(v) => setOrderFilters({ ...orderFilters, hvTu: v })}
-            onTo={(v) => setOrderFilters({ ...orderFilters, hvDen: v })} />
+          {!readOnly && (
+            <DateRangeField label="Hàng về" from={orderFilters.hvTu} to={orderFilters.hvDen}
+              onFrom={(v) => setOrderFilters({ ...orderFilters, hvTu: v })}
+              onTo={(v) => setOrderFilters({ ...orderFilters, hvDen: v })} />
+          )}
           <ClearFilters show={!!orderFilters.maHang || !!orderFilters.ncc || orderFilters.trangThai !== defTrangThai || !!orderFilters.hvTu || !!orderFilters.hvDen} onClear={() => setOrderFilters({ maHang: "", ncc: "", trangThai: defTrangThai, hvTu: "", hvDen: "" })} />
-          <div className="ml-auto flex items-center gap-2">
-            <Button variant="outline" onClick={exportPendingItemsExcel} className="gap-2 h-9 text-xs"><AlertTriangle className="w-4 h-4" /> Xuất hàng chưa về</Button>
-            <Button variant="outline" onClick={exportOrdersExcel} className="gap-2 h-9 text-xs"><Download className="w-4 h-4" /> Xuất DS đơn hàng</Button>
-          </div>
+          {!readOnly && (
+            <div className="ml-auto flex items-center gap-2">
+              <Button variant="outline" onClick={exportPendingItemsExcel} className="gap-2 h-9 text-xs"><AlertTriangle className="w-4 h-4" /> Xuất hàng chưa về</Button>
+              <Button variant="outline" onClick={exportOrdersExcel} className="gap-2 h-9 text-xs"><Download className="w-4 h-4" /> Xuất DS đơn hàng</Button>
+            </div>
+          )}
         </div>
       }>
         {loading && orders.length === 0 ? <BoxLoading label="Đang tải đơn đặt hàng..." />
@@ -607,7 +611,7 @@ export function DatHangTool({
                     ? <span className={`whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-semibold border ${o.da_dat ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>{o.da_dat ? 'Đã đặt' : 'Nháp'}</span>
                     : <button onClick={() => toggleDaDat(o)} className={`whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-semibold border ${o.da_dat ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>{o.da_dat ? 'Đã đặt' : 'Nháp'}</button>}
                   {o.hoan_thanh && <span className="whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">Đã đủ hàng</span>}
-                  <button onClick={() => exportSingleOrderExcel(o)} className="text-blue-600 hover:text-blue-800 p-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition" title="Xuất đơn (gửi NCC)"><Download className="w-4 h-4" /></button>
+                  {!readOnly && <button onClick={() => exportSingleOrderExcel(o)} className="text-blue-600 hover:text-blue-800 p-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition" title="Xuất đơn (gửi NCC)"><Download className="w-4 h-4" /></button>}
                   {!o.da_dat && !readOnly && (
                     <button onClick={() => { setEditingDraftId(o.id); setForm({ ngay_dat: o.ngay_dat, nha_cung_cap: o.nha_cung_cap || "", so_don_hang: o.so_don_hang || "", da_dat: false }); setLines((o.soct_dat_hang_ct || []).map((l: any) => ({ ma_hang: l.ma_hang, sl_dat: String(l.sl_dat) }))); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="text-slate-600 hover:text-slate-800 p-1.5 bg-slate-100 hover:bg-slate-200 rounded-md transition" title="Sửa đơn nháp"><PenSquare className="w-4 h-4" /></button>
                   )}
