@@ -36,6 +36,10 @@ export type V2Parent = {
   permSub?: string
   // Tô màu nhãn nổi bật (vd Kanban = đỏ cho kế toán dễ thấy). Bỏ trống = màu mặc định.
   tone?: 'rose'
+  // CHỈ các role này thấy mục (kể cả admin cũng ẩn nếu không nằm trong danh sách). Dùng cho
+  // mục "mượn lại" trang của cụm khác cho 1 role riêng (vd kthc xem Đặt hàng) mà không muốn
+  // đẻ menu trùng cho admin. Khi set: bỏ qua gate tab_visibility, chỉ xét role nằm trong list.
+  onlyRoles?: string[]
 }
 
 export const V2_NAV: V2Parent[] = [
@@ -78,6 +82,14 @@ export const V2_NAV: V2Parent[] = [
     // Kanban Hóa đơn: menu cha "lá" (tách khỏi Tài chính, 2026-10-12). Gate theo quyền
     // 'tai_chinh.kanban' sẵn có (mọi role vào /v2 đều bật) → admin vẫn chỉnh per-role được.
     slug: 'kanban', label: 'Kanban Hóa đơn', icon: 'kanban-square', permKey: 'tai_chinh', permSub: 'kanban', leaf: true, tone: 'rose',
+    children: [],
+  },
+  {
+    // Tra cứu Đơn hàng: CHỈ kthc — mượn lại trang Đặt hàng (read-only) để kế toán tự tra
+    // "mã này nhập ở đâu về / sao tồn âm" đối chiếu hóa đơn NCC. Đặt ngay dưới Kanban (chỗ
+    // kthc vào mặc định). onlyRoles=['kthc'] → admin KHÔNG thấy (admin dùng Kho hàng › Đặt hàng).
+    // Route /qlkt/tra-cuu-don-hang render DatHangTool readOnly; server chỉ mở GET cho kthc.
+    slug: 'tra-cuu-don-hang', label: 'Tra cứu Đơn hàng', icon: 'package-search', permKey: 'kho_hang', permSub: 'dat_hang', leaf: true, onlyRoles: ['kthc'],
     children: [],
   },
   {

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
-import { requireTab } from '@/lib/session'
+import { requireTab, requireRole } from '@/lib/session'
 import { broadcastDatHangChanged, broadcastKhoChanged } from '@/lib/realtime'
 
 // Câu select đơn hàng đầy đủ (kèm chi tiết + tên hàng/model + các đợt hàng về) — dùng chung
@@ -25,7 +25,10 @@ async function orderReceiptCount(id: string): Promise<number> {
 // Danh sách đơn đặt hàng kèm dòng chi tiết + các đợt hàng về
 export async function GET() {
   try {
-    const session = await requireTab('kho_hang', 'kho_hang.dat_hang')
+    // ĐỌC: admin/tech_admin/staff cần tab kho_hang.dat_hang; RIÊNG kthc được xem read-only
+    // (menu "Tra cứu Đơn hàng") để đối chiếu hóa đơn NCC — ghi (POST/PUT/DELETE) vẫn chặn.
+    let session = await requireTab('kho_hang', 'kho_hang.dat_hang')
+    if (!session) session = await requireRole('kthc')
     if (!session) {
       return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
     }

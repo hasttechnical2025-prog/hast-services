@@ -24,6 +24,7 @@ export function DatHangTool({
   lines,
   setLines,
   canhBao,
+  readOnly = false,
 }: {
   inventory: any[]
   committed: Record<string, number>
@@ -35,6 +36,8 @@ export function DatHangTool({
   lines: DatHangLine[]
   setLines: React.Dispatch<React.SetStateAction<DatHangLine[]>>
   canhBao?: any[]
+  // readOnly: bản TRA CỨU (vd kthc) — ẩn Tạo đơn/summary + mọi thao tác ghi, chỉ xem + Xuất.
+  readOnly?: boolean
 }) {
   const { confirm, confirmNode } = useConfirm()
   const [form, setForm] = useState({ ngay_dat: new Date().toISOString().split('T')[0], nha_cung_cap: "", so_don_hang: "", da_dat: false })
@@ -43,7 +46,9 @@ export function DatHangTool({
   const [saving, setSaving] = useState(false)
   const [receiving, setReceiving] = useState<{ ctId: string, ngay_nhan: string, so_luong_nhan: string, ma_dat: string, ma_hang: string } | null>(null)
   const [delId, setDelId] = useState<string | null>(null)
-  const [orderFilters, setOrderFilters] = useState({ maHang: "", ncc: "", trangThai: "con_thieu", hvTu: "", hvDen: "" })
+  // Bản tra cứu (kthc) mặc định "Tất cả trạng thái"; bản làm việc mặc định "Còn thiếu".
+  const defTrangThai = readOnly ? 'all' : 'con_thieu'
+  const [orderFilters, setOrderFilters] = useState({ maHang: "", ncc: "", trangThai: defTrangThai, hvTu: "", hvDen: "" })
 
   const [leftSearch, setLeftSearch] = useState("")
   const [leftModel, setLeftModel] = useState("")
@@ -93,7 +98,7 @@ export function DatHangTool({
 
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null)
   const [excelSuccessModal, setExcelSuccessModal] = useState<{ isOpen: boolean, order: any } | null>(null)
-  const [tab, setTab] = useState<'tao_don' | 'danh_sach'>('tao_don')
+  const [tab, setTab] = useState<'tao_don' | 'danh_sach'>(readOnly ? 'danh_sach' : 'tao_don')
 
   const getPendingInfo = (ma_hang: string) => {
     let pendingQty = 0
@@ -348,7 +353,8 @@ export function DatHangTool({
     <div className="space-y-6">
       {confirmNode}
 
-      {/* Thanh tab: Tạo đơn · Danh sách (underline chuẩn v2) */}
+      {/* Thanh tab: Tạo đơn · Danh sách (underline chuẩn v2). Bản tra cứu (readOnly) ẩn — vào thẳng Đơn hàng. */}
+      {!readOnly && (
       <div className="sticky top-0 z-20 bg-slate-200 -mx-2 px-2 flex gap-1 border-b border-slate-200">
         {([['tao_don', 'Tạo đơn'], ['danh_sach', 'Đơn hàng']] as const).map(([k, label]) => {
           const on = tab === k
@@ -362,8 +368,9 @@ export function DatHangTool({
           )
         })}
       </div>
+      )}
 
-      {tab === 'tao_don' && (
+      {tab === 'tao_don' && !readOnly && (
       <>
       {/* FORM TẠO ĐƠN - SHOPPING CART UX */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-2">
@@ -548,12 +555,14 @@ export function DatHangTool({
 
       {tab === 'danh_sach' && (
       <>
+      {!readOnly && (
       <StatRow>
         <StatCard label="Đơn hàng" value={orderStats.total.toLocaleString('vi-VN')} sub={`trên ${orders.length.toLocaleString('vi-VN')} tất cả`} icon={ShoppingCart} tone="blue" />
         <StatCard label="Đã đặt NCC" value={orderStats.daDat.toLocaleString('vi-VN')} sub={`${(orderStats.total - orderStats.daDat).toLocaleString('vi-VN')} còn nháp`} icon={CheckCircle2} tone="indigo" />
         <StatCard label="Đủ hàng" value={orderStats.done.toLocaleString('vi-VN')} sub="đã nhận đủ" icon={Package} tone="emerald" />
         <StatCard label="Còn thiếu" value={orderStats.thieu.toLocaleString('vi-VN')} sub="đơn vị chưa về" icon={AlertTriangle} tone="amber" />
       </StatRow>
+      )}
       {/* Gợi ý MÃ THỰC NHẬN khi ghi hàng về giao thay thế */}
       <datalist id="dathang-ma-thuc">
         {inventory.map((it: any) => <option key={it.ma_hang} value={it.ma_hang}>{it.ten_hang || ''}</option>)}
@@ -576,7 +585,7 @@ export function DatHangTool({
           <DateRangeField label="Hàng về" from={orderFilters.hvTu} to={orderFilters.hvDen}
             onFrom={(v) => setOrderFilters({ ...orderFilters, hvTu: v })}
             onTo={(v) => setOrderFilters({ ...orderFilters, hvDen: v })} />
-          <ClearFilters show={!!orderFilters.maHang || !!orderFilters.ncc || orderFilters.trangThai !== 'con_thieu' || !!orderFilters.hvTu || !!orderFilters.hvDen} onClear={() => setOrderFilters({ maHang: "", ncc: "", trangThai: "con_thieu", hvTu: "", hvDen: "" })} />
+          <ClearFilters show={!!orderFilters.maHang || !!orderFilters.ncc || orderFilters.trangThai !== defTrangThai || !!orderFilters.hvTu || !!orderFilters.hvDen} onClear={() => setOrderFilters({ maHang: "", ncc: "", trangThai: defTrangThai, hvTu: "", hvDen: "" })} />
           <div className="ml-auto flex items-center gap-2">
             <Button variant="outline" onClick={exportPendingItemsExcel} className="gap-2 h-9 text-xs"><AlertTriangle className="w-4 h-4" /> Xuất hàng chưa về</Button>
             <Button variant="outline" onClick={exportOrdersExcel} className="gap-2 h-9 text-xs"><Download className="w-4 h-4" /> Xuất DS đơn hàng</Button>
@@ -594,13 +603,15 @@ export function DatHangTool({
                   <div className={`t2 ${!o.da_dat ? 'text-amber-700' : 'text-slate-500'}`}>Ngày đặt {fmtDate(o.ngay_dat)}</div>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <button onClick={() => toggleDaDat(o)} className={`whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-semibold border ${o.da_dat ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>{o.da_dat ? 'Đã đặt' : 'Nháp'}</button>
+                  {readOnly
+                    ? <span className={`whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-semibold border ${o.da_dat ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>{o.da_dat ? 'Đã đặt' : 'Nháp'}</span>
+                    : <button onClick={() => toggleDaDat(o)} className={`whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-semibold border ${o.da_dat ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>{o.da_dat ? 'Đã đặt' : 'Nháp'}</button>}
                   {o.hoan_thanh && <span className="whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">Đã đủ hàng</span>}
                   <button onClick={() => exportSingleOrderExcel(o)} className="text-blue-600 hover:text-blue-800 p-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition" title="Xuất đơn (gửi NCC)"><Download className="w-4 h-4" /></button>
-                  {!o.da_dat && (
+                  {!o.da_dat && !readOnly && (
                     <button onClick={() => { setEditingDraftId(o.id); setForm({ ngay_dat: o.ngay_dat, nha_cung_cap: o.nha_cung_cap || "", so_don_hang: o.so_don_hang || "", da_dat: false }); setLines((o.soct_dat_hang_ct || []).map((l: any) => ({ ma_hang: l.ma_hang, sl_dat: String(l.sl_dat) }))); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="text-slate-600 hover:text-slate-800 p-1.5 bg-slate-100 hover:bg-slate-200 rounded-md transition" title="Sửa đơn nháp"><PenSquare className="w-4 h-4" /></button>
                   )}
-                  {delId === o.id ? (
+                  {readOnly ? null : delId === o.id ? (
                     <span className="flex items-center gap-1 text-xs">
                       <button onClick={() => deleteOrder(o.id)} className="text-red-600 font-semibold px-2 py-1 bg-red-50 rounded">Xác nhận xóa</button>
                       <button onClick={() => setDelId(null)} className="text-slate-500 px-2 py-1">Hủy</button>
@@ -649,7 +660,7 @@ export function DatHangTool({
                               {currentUserRole === 'admin' && !line.hoan_thanh && (!receiving || receiving.ctId !== line.id) && (
                                 <button onClick={() => setReceiving({ ctId: line.id, ngay_nhan: new Date().toISOString().split('T')[0], so_luong_nhan: "", ma_dat: line.ma_hang, ma_hang: line.ma_hang })} className="text-blue-600 hover:text-blue-800 text-xs font-medium whitespace-nowrap">+ Ghi hàng về</button>
                               )}
-                              {!(nhan > 0 && currentUserRole !== 'admin') && (
+                              {!readOnly && !(nhan > 0 && currentUserRole !== 'admin') && (
                                 <button onClick={async () => { if (nhan > 0 && !(await confirm(`Mục "${line.ma_hang}" đã nhận ${nhan}. Xóa sẽ TRỪ ${nhan} khỏi tồn kho. Chỉ làm khi hàng chưa thực về / ghi nhầm. Tiếp tục?`, { confirmLabel: 'Tiếp tục' }))) return; if (!(await confirm("Bạn có chắc chắn muốn xóa mục vật tư này khỏi đơn đặt hàng? Thao tác này sẽ tự động hoàn tồn kho các đợt đã nhận.", { confirmLabel: 'Xóa', danger: true }))) return; deleteLineItem(line.id) }} className="text-red-500 hover:text-red-700 p-1 bg-red-50 hover:bg-red-100 rounded-md transition" title={nhan > 0 ? 'Xóa mục (đã nhận hàng — trừ tồn)' : 'Xóa mục hàng này'}>
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>

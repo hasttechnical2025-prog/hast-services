@@ -6,7 +6,7 @@ import * as Icons from 'lucide-react'
 import { LogOut, ChevronRight, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ShieldAlert } from 'lucide-react'
-import { V2_NAV, findParent, V2_BASE, defaultModuleFor, type V2Child } from '@/lib/v2-nav'
+import { V2_NAV, findParent, V2_BASE, defaultModuleFor, type V2Child, type V2Parent } from '@/lib/v2-nav'
 import { useSession } from './SessionProvider'
 import { useBadges } from './BadgeProvider'
 import { NotificationCenter } from './NotificationCenter'
@@ -23,7 +23,15 @@ function childBadgeKey(c: V2Child): string | null {
   return c.permSub ? `${c.permParent}.${c.permSub}` : null
 }
 
-type Gate = { isAdmin: boolean; tabVisible: (p: string) => boolean; subVisible: (p: string, s: string) => boolean }
+type Gate = { isAdmin: boolean; role: string; tabVisible: (p: string) => boolean; subVisible: (p: string, s: string) => boolean }
+
+// Role có được xem 1 MỤC CHA (cha lá / cụm)? Dùng CHUNG sidebar + route guard.
+// onlyRoles (nếu set) là tối thượng: chỉ role trong list thấy (kể cả admin cũng ẩn nếu vắng mặt).
+function parentVisible(p: V2Parent, g: Gate): boolean {
+  if (p.onlyRoles) return p.onlyRoles.includes(g.role)
+  if (p.leaf) return p.permSub ? g.subVisible(p.permKey, p.permSub) : g.tabVisible(p.permKey)
+  return g.tabVisible(p.permKey)
+}
 
 // Role có được xem 1 MỤC CON (nav child)? Dùng CHUNG cho sidebar (ẩn) và route guard (chặn link).
 function childAllowed(c: V2Child, g: Gate): boolean {
@@ -38,6 +46,7 @@ function canAccessRoute(parentSlug: string | undefined, childSlug: string | unde
   if (!parentSlug) return true // trang gốc /v2 (server tự redirect theo role)
   const p = V2_NAV.find(x => x.slug === parentSlug)
   if (!p) return true // route lạ → để Next trả 404, không chặn ở đây
+  if (p.onlyRoles) return p.onlyRoles.includes(g.role) // mục riêng role (vd kthc) → không xét tab
   if (p.leaf) return p.permSub ? g.subVisible(p.permKey, p.permSub) : g.tabVisible(p.permKey)
   if (!g.tabVisible(p.permKey)) return false
   if (!childSlug) return true // vào thẳng trang cha (hiếm) → cho qua, sidebar sẽ dẫn tới con hợp lệ
@@ -68,16 +77,16 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
   const appName = config?.app_ten?.trim() || 'Sổ công tác'
   // Tính con hiển thị + ẩn cha không còn con nào. Cha "lá" (leaf) gate theo permSub.
   // Con adminOnly (vd tab quản trị Hệ thống) chỉ hiện với admin.
-  const gate: Gate = { isAdmin, tabVisible, subVisible }
+  const gate: Gate = { isAdmin, role: user?.role || '', tabVisible, subVisible }
   const parents = useMemo(() => V2_NAV
     .map(p => ({
       p,
       kids: p.children.filter(c => childAllowed(c, gate)),
     }))
     .filter(({ p, kids }) => {
-      if (p.leaf) return p.permSub ? subVisible(p.permKey, p.permSub) : tabVisible(p.permKey)
+      if (p.onlyRoles || p.leaf) return parentVisible(p, gate)
       return tabVisible(p.permKey) && kids.length > 0
-    }), [tabVisible, subVisible, isAdmin]) // eslint-disable-line react-hooks/exhaustive-deps
+    }), [tabVisible, subVisible, isAdmin, user?.role]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Trạng thái gập/mở ĐỘC LẬP từng nhóm (đa-mở). MẶC ĐỊNH (đăng nhập / refresh / Thu gọn):
   // chỉ mở nhóm chứa trang hiện tại, các nhóm khác thu gọn. Trong phiên tự mở thêm được; refresh về mặc định.
@@ -278,7 +287,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   // Chặn truy cập route theo quyền (kể cả khi gõ thẳng link): không render nội dung nếu không có quyền.
-  const allowed = canAccessRoute(parent, child, { isAdmin: user.role === 'admin', tabVisible, subVisible })
+  const allowed = canAccessRoute(parent, child, { isAdmin: user.role === 'admin', role: user.role, tabVisible, subVisible })
 
   // Khung cao ĐÚNG màn hình + overflow-hidden: sidebar trái cố định (footer role luôn đáy),
   // CHỈ vùng phải cuộn khi danh sách dài. min-h-0 cho phép con overflow đúng.
