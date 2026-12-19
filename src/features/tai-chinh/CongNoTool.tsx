@@ -7,8 +7,11 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   FileText,
+  RefreshCw,
+  Save,
   Scissors,
   Send,
+  Sparkles,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import BaoGiaEditor, { type BaoGiaRow } from '@/components/BaoGiaEditor'
@@ -91,11 +94,14 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
   const [splitOpen, setSplitOpen] = useState(false)
   const [splitQty, setSplitQty] = useState<Record<string, number>>({})
 
-  // Popup lập Báo giá (.docx) tách biệt hoàn toàn với luồng đẩy Kanban (không sửa DB gốc)
+  // Popup lập Báo giá (.docx) tách biệt hoàn toàn với luồng đẩy Kanban
   const [quoteOpen, setQuoteOpen] = useState(false)
   const [quoteKhTen, setQuoteKhTen] = useState('')
   const [quoteKhDiaChi, setQuoteKhDiaChi] = useState('')
   const [quoteRows, setQuoteRows] = useState<BaoGiaRow[]>([])
+  const [quoteTpl, setQuoteTpl] = useState<Record<string, { ten?: string; gia?: number; dvt?: string }>>({})
+  const [suggestingQuote, setSuggestingQuote] = useState(false)
+  const [savingQuotePrices, setSavingQuotePrices] = useState(false)
 
   const fetchList = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true)
@@ -342,7 +348,7 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
     }
   }
 
-  // Mở popup lập Báo giá (.docx) — gộp theo (mã hàng + đơn giá) để không mất giá khác nhau, làm tròn giá báo giá về đồng
+  // Mở popup lập Báo giá (.docx) — gộp theo (mã hàng + đơn giá), giữ lineIds để tùy chọn "Lưu giá vào phiếu"
   const openQuoteModal = () => {
     if (!selCust || chosenTickets.length === 0) {
       return showNotification('error', 'Chọn ít nhất 1 phiếu để lập báo giá.')
@@ -362,12 +368,14 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
           gc: '',
           soPhieu: l.soPhieu,
           srcIds: [l.ticketId],
+          lineIds: [l.id],
           maHang: l.maHang,
           _reports: new Set(l.soPhieu ? [l.soPhieu] : []),
         })
       } else {
         existing.sl += l.sl
         if (existing.srcIds && !existing.srcIds.includes(l.ticketId)) existing.srcIds.push(l.ticketId)
+        if (existing.lineIds) existing.lineIds.push(l.id)
         if (l.soPhieu) existing._reports.add(l.soPhieu)
         if (existing.soPhieu !== l.soPhieu) existing.soPhieu = 'nhiều'
       }
@@ -379,7 +387,116 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
     setQuoteKhTen(selCust.ten)
     setQuoteKhDiaChi(selCust.dia_chi)
     setQuoteRows(built)
+    setQuoteTpl({})
     setQuoteOpen(true)
+    // Tải sẵn mẫu đã lưu của khách này (nếu có) để bật nút "Áp mẫu khách" trong popup
+    fetch(`/api/admin/ten-hang-rieng?scope_key=${encodeURIComponent(selCust.id)}`)
+      .then(r => r.json())
+      .then(j => {
+        const m: Record<string, { ten?: string; gia?: number; dvt?: string }> = {}
+        for (const r of (j.data || []) as { ma_hang: string; ten_hang?: string | null; don_gia?: number | null; don_vi_tinh?: string | null }[]) {
+          m[r.ma_hang] = {
+            ten: r.ten_hang ?? undefined,
+            gia: r.don_gia == null ? undefined : Math.round(Number(r.don_gia)),
+            dvt: r.don_vi_tinh ?? undefined,
+          }
+        }
+        setQuoteTpl(m)
+      })
+      .catch(() => setQuoteTpl({}))
+  }
+
+  const hasQuoteTpl = Object.keys(quoteTpl).length > 0
+
+  const applyQuoteTemplate = () => {
+    if (!hasQuoteTpl) return
+    let matched = 0
+    setQuoteRows(prev =>
+      prev.map(r => {
+        const t = r.maHang ? quoteTpl[r.maHang] : undefined
+        if (!t) return r
+        matched++
+        return {
+          ...r,
+          ten: t.ten ?? r.ten,
+          gia: t.gia != null ? t.gia : r.gia,
+          dvt: t.dvt ?? r.dvt,
+        }
+      })
+    )
+    showNotification('success', matched > 0 ? `Đã áp mẫu khách cho ${matched} dòng.` : 'Không có mã hàng nào khớp mẫu đã lưu.')
+  }
+
+  const suggestQuotePrices = async () => {
+    const targetCodes = [...new Set(quoteRows.filter(r => r.maHang && (Number(r.gia) || 0) <= 0).map(r => r.maHang as string))]
+    if (targetCodes.length === 0) {
+      return showNotification('success', 'Các dòng có mã hàng đều đã có đơn giá.')
+    }
+    setSuggestingQuote(true)
+    try {
+      const res = await fetch(`/api/admin/bao-gia?ma_hang=${encodeURIComponent(targetCodes.join(','))}`)
+      const j = await res.json()
+      if (!res.ok) {
+        showNotification('error', j.error || 'Lỗi tra giá gần nhất')
+        return
+      }
+      const priceMap = (j.data || {}) as Record<string, { don_gia: number; vat: number }>
+      let filled = 0
+      setQuoteRows(prev =>
+        prev.map(r => {
+          if (!r.maHang || (Number(r.gia) || 0) > 0) return r
+          const s = priceMap[r.maHang]
+          if (!s || !(Number(s.don_gia) > 0)) return r
+          filled++
+          return { ...r, gia: Math.round(Number(s.don_gia)), vat: Number(s.vat) || r.vat }
+        })
+      )
+      showNotification(
+        filled > 0 ? 'success' : 'error',
+        filled > 0 ? `Đã gợi ý giá bán gần nhất cho ${filled} dòng.` : 'Chưa tìm thấy lịch sử giá bán cho các mã đang 0đ.'
+      )
+    } catch {
+      showNotification('error', 'Lỗi kết nối!')
+    } finally {
+      setSuggestingQuote(false)
+    }
+  }
+
+  // Lưu tùy chọn đơn giá / VAT / ĐVT đã nhập trong popup Báo giá xuống các phiếu Công nợ (không đổi trạng thái)
+  const saveQuotePricesToTickets = async () => {
+    const ids = chosenTickets.map(t => t.id)
+    const line_edits = quoteRows
+      .filter(r => Array.isArray(r.lineIds) && r.lineIds.length > 0 && (Number(r.gia) || 0) > 0)
+      .flatMap(r =>
+        (r.lineIds || []).map(lid => ({
+          line_id: lid,
+          don_gia: Number(r.gia) || 0,
+          vat: Number(r.vat) || 0,
+          don_vi_tinh: (r.dvt || '').trim() || 'Cái',
+        }))
+      )
+    if (ids.length === 0 || line_edits.length === 0) {
+      return showNotification('error', 'Chưa có dòng nào có đơn giá (> 0) để lưu vào phiếu.')
+    }
+    setSavingQuotePrices(true)
+    try {
+      const res = await fetch('/api/admin/cong-no', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'luu_gia', ids, line_edits }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (res.ok) {
+        showNotification('success', `Đã lưu đơn giá cho ${j.saved ?? line_edits.length} dòng vào phiếu Công nợ.`)
+        await fetchList(false)
+      } else {
+        showNotification('error', j.error || 'Lỗi lưu giá vào phiếu')
+      }
+    } catch {
+      showNotification('error', 'Lỗi kết nối!')
+    } finally {
+      setSavingQuotePrices(false)
+    }
   }
 
   // Tách dòng lên HĐ (chỉ các phiếu đang chọn có >=2 dòng hoặc có dòng SL >= 2)
@@ -530,17 +647,19 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
                 {selCust.dia_chi && <div className="text-xs text-slate-500 mt-0.5">{selCust.dia_chi}</div>}
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {splitTickets.length > 0 && (
-                  <Button
-                    variant="outline"
-                    onClick={openSplit}
-                    disabled={working}
-                    className="h-9 text-xs gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50"
-                    title="Tách 1 phần SL / dòng sang phiếu con (-N) ở lại Công nợ"
-                  >
-                    <Scissors className="w-3.5 h-3.5" /> Tách dòng
-                  </Button>
-                )}
+                <Button
+                  variant="outline"
+                  onClick={openSplit}
+                  disabled={working || splitTickets.length === 0}
+                  className="h-9 text-xs gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50 disabled:opacity-45"
+                  title={
+                    splitTickets.length > 0
+                      ? 'Tách 1 phần SL / dòng sang phiếu con (-N) ở lại Công nợ'
+                      : 'Chỉ tách được khi có phiếu từ 2 dòng hàng hoặc SL ≥ 2 (muốn bỏ cả phiếu, bỏ tick ở thanh Chọn phiếu)'
+                  }
+                >
+                  <Scissors className="w-3.5 h-3.5" /> Tách dòng
+                </Button>
                 <Button
                   variant="outline"
                   onClick={exportBangKe}
@@ -555,8 +674,8 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
                   variant="outline"
                   onClick={openQuoteModal}
                   disabled={chosenTickets.length === 0}
-                  className="h-9 text-xs gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50"
-                  title="Mở form lập Báo giá (.docx) và đánh dấu Đã báo giá (không làm thay đổi giá gốc)"
+                  className="h-9 text-xs gap-1.5 border-blue-300 bg-blue-50/50 text-blue-700 hover:bg-blue-50 font-semibold"
+                  title="Mở bảng nhập đơn giá, gợi ý giá, % cạnh tranh và xuất báo giá (.docx)"
                 >
                   <FileText className="w-3.5 h-3.5" /> Lập báo giá (.docx)
                 </Button>
@@ -711,7 +830,7 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
                   <FileText className="w-4 h-4 text-blue-600" /> Lập báo giá (.docx)
                 </h3>
                 <p className="t3 text-slate-500 mt-0.5">
-                  Chỉnh sửa tên, giá, ghi chú hoặc xóa dòng ở đây <b>chỉ phục vụ xuất file báo giá</b> — không làm thay đổi dữ liệu gốc của phiếu.
+                  Nhập đơn giá, áp mẫu khách hoặc gợi ý giá gần nhất rồi xuất báo giá (.docx) — chỉ ghi giá vào phiếu khi bạn bấm <b>Lưu giá vào phiếu</b>.
                 </p>
               </div>
               <button
@@ -736,6 +855,29 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
                 canExport={quoteRows.length > 0}
                 allowAddRow
                 emptyText="Chưa có dòng báo giá nào."
+                rightToolbarExtra={
+                  <>
+                    <Button
+                      variant="outline"
+                      onClick={applyQuoteTemplate}
+                      disabled={!hasQuoteTpl}
+                      title={hasQuoteTpl ? 'Điền tên / ĐVT / đơn giá đã lưu của khách này' : 'Khách này chưa có mẫu đã lưu'}
+                      className="h-9 text-xs gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50 disabled:opacity-45"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> Áp mẫu khách
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={suggestQuotePrices}
+                      disabled={suggestingQuote}
+                      title="Tự điền đơn giá bán gần nhất (từ lịch sử phiếu) cho các dòng đang 0đ"
+                      className="h-9 text-xs gap-1.5"
+                    >
+                      <Sparkles className={`w-3.5 h-3.5 ${suggestingQuote ? 'animate-pulse' : ''}`} />
+                      {suggestingQuote ? 'Đang tra…' : 'Gợi ý giá gần nhất'}
+                    </Button>
+                  </>
+                }
                 footerExtra={
                   <>
                     <Button variant="outline" onClick={() => setQuoteOpen(false)} className="h-9 text-xs">
@@ -743,8 +885,18 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
                     </Button>
                     <Button
                       variant="outline"
+                      onClick={saveQuotePricesToTickets}
+                      disabled={savingQuotePrices || working}
+                      className="h-9 text-xs gap-1.5 border-blue-300 text-blue-700 hover:bg-blue-50"
+                      title="Lưu đơn giá / VAT / ĐVT đã nhập vào phiếu Công nợ (để dùng cho Bảng kê & đẩy Kanban sau)"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      {savingQuotePrices ? 'Đang lưu…' : 'Lưu giá vào phiếu'}
+                    </Button>
+                    <Button
+                      variant="outline"
                       onClick={markQuoted}
-                      disabled={working}
+                      disabled={working || savingQuotePrices}
                       className="h-9 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
                       title="Đánh dấu các phiếu đang chọn là Đã báo giá"
                     >

@@ -55,8 +55,51 @@ export async function PUT(request: Request) {
     const session = await requireTab('tai_chinh', 'tai_chinh.cong_no')
     if (!session) return NextResponse.json({ error: 'Không có quyền thực hiện thao tác này' }, { status: 401 })
 
-    const { ids, trang_thai_hd, line_edits } = await request.json()
+    const { ids, trang_thai_hd, line_edits, action } = await request.json()
     if (!Array.isArray(ids) || ids.length === 0) return NextResponse.json({ error: 'Chưa chọn phiếu' }, { status: 400 })
+
+    // Chế độ CHỈ LƯU GIÁ từ popup Báo giá: cập nhật don_gia / thanh_tien / vat / don_vi_tinh
+    // cho đúng các dòng thuộc phiếu đang ở Công nợ (chưa đẩy Kanban), KHÔNG đổi trang_thai_hd.
+    if (action === 'luu_gia') {
+      if (!Array.isArray(line_edits) || line_edits.length === 0) {
+        return NextResponse.json({ error: 'Không có dòng giá nào để lưu' }, { status: 400 })
+      }
+      const { data: ticketsCheck, error: tErr } = await supabaseAdmin
+        .from('soct_cong_viec')
+        .select('id, trang_thai_hd')
+        .in('id', ids)
+      if (tErr) throw tErr
+      const blockedStates = new Set(['Chờ xuất HĐ', 'Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán', 'Miễn phí'])
+      const blocked = ((ticketsCheck || []) as { id: string; trang_thai_hd: string }[]).filter(t => blockedStates.has(t.trang_thai_hd))
+      if (blocked.length > 0) {
+        return NextResponse.json({ error: 'Có phiếu đã chuyển sang Kanban — không lưu giá từ Công nợ được.' }, { status: 409 })
+      }
+      const idSet = new Set<string>(ids)
+      const lineIds = line_edits.map((e: { line_id?: string }) => e.line_id).filter(Boolean) as string[]
+      const { data: curLines, error: lErr } = await supabaseAdmin
+        .from('soct_chi_tiet_vat_tu')
+        .select('id, id_cong_viec, so_luong')
+        .in('id', lineIds)
+      if (lErr) throw lErr
+      const slById = new Map<string, number>((curLines || []).map((l: { id: string; so_luong: number }) => [l.id, Number(l.so_luong) || 0]))
+      const okIds = new Set<string>((curLines || []).filter((l: { id_cong_viec: string }) => idSet.has(l.id_cong_viec)).map((l: { id: string }) => l.id))
+      let savedLines = 0
+      for (const e of line_edits) {
+        if (!e.line_id || !okIds.has(e.line_id)) continue
+        const sl = slById.get(e.line_id) || 0
+        const gia = Number(e.don_gia) || 0
+        const upd: Record<string, unknown> = { don_gia: gia, thanh_tien: gia * sl }
+        if (e.vat !== undefined) upd.vat = Number(e.vat) || 0
+        if (e.don_vi_tinh !== undefined) upd.don_vi_tinh = String(e.don_vi_tinh || '').trim() || 'Cái'
+        const { error: uErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').update(upd).eq('id', e.line_id)
+        if (uErr) throw uErr
+        savedLines++
+      }
+      await logAudit(session, 'Lưu giá báo giá vào phiếu Công nợ', `${ids.length} phiếu · ${savedLines} dòng`)
+      await broadcastCongNoChanged()
+      return NextResponse.json({ success: true, saved: savedLines })
+    }
+
     if (!['Chưa hóa đơn', 'Đã báo giá', 'Đã lên hóa đơn', 'Chờ xuất HĐ'].includes(trang_thai_hd)) {
       return NextResponse.json({ error: 'Trạng thái không hợp lệ' }, { status: 400 })
     }
