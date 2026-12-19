@@ -3,7 +3,8 @@ import { randomUUID } from 'crypto'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireTab } from '@/lib/session'
 import { logAudit } from '@/lib/audit'
-import { broadcastCongNoChanged } from '@/lib/realtime'
+import { broadcastCongNoChanged, broadcastJobsChanged } from '@/lib/realtime'
+import { ensureVatTuSnapshot } from '@/lib/vat-tu-snapshot'
 
 export const runtime = 'nodejs'
 
@@ -17,7 +18,7 @@ export async function GET() {
       .from('soct_cong_viec')
       .select(`id, ngay, report, loai_cong_viec, trang_thai_hd, id_khach_hang,
         soct_khach_hang ( ten_khach_hang, dia_chi, model, ma_khach_cum, soct_khach_cum ( ma_khach_hang, ten_khach_hang, dia_chi ) ),
-        soct_chi_tiet_vat_tu ( id, da_tra, ma_hang, so_luong, don_gia, vat, ten_hang_hd, soct_kho_hang ( ten_hang ) )`)
+        soct_chi_tiet_vat_tu ( id, da_tra, ma_hang, so_luong, don_gia, vat, don_vi_tinh, ten_hang_hd, soct_kho_hang ( ten_hang ) )`)
       .eq('ket_qua', 'Hoàn thành')
       .not('report', 'is', null)
       .neq('report', '')
@@ -60,21 +61,24 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Trạng thái không hợp lệ' }, { status: 400 })
     }
 
-    // TIỀN XỬ LÝ trước khi đẩy Kanban: ghi đơn giá/ĐVT/VAT (và tên in HĐ nếu user sửa) xuống từng
-    // dòng vật tư. thanh_tien tính lại theo SL hiện có (SL khóa ở UI, không nhận ở đây). Chỉ ghi
-    // dòng thuộc các phiếu đang đẩy (id_cong_viec ∈ ids) để an toàn.
+    // Chụp bản gốc vật tư (vat_tu_goc) 1 lần duy nhất TRƯỚC khi vào Kanban để có thể hoàn tác / khôi phục khi Thu hồi.
+    if (trang_thai_hd === 'Chờ xuất HĐ') {
+      await ensureVatTuSnapshot(ids)
+    }
+
+    // TIỀN XỬ LÝ (tùy chọn nếu caller cũ gửi kèm line_edits). Công nợ mới không gửi line_edits nữa — đẩy nguyên bản sạch sẽ.
     if (Array.isArray(line_edits) && line_edits.length > 0) {
       const idSet = new Set<string>(ids)
-      const lineIds = line_edits.map((e: any) => e.line_id).filter(Boolean)
+      const lineIds = line_edits.map((e: { line_id?: string }) => e.line_id).filter(Boolean) as string[]
       const { data: curLines } = await supabaseAdmin
         .from('soct_chi_tiet_vat_tu').select('id, id_cong_viec, so_luong').in('id', lineIds)
-      const slById = new Map<string, number>((curLines || []).map((l: any) => [l.id, Number(l.so_luong) || 0]))
-      const okIds = new Set<string>((curLines || []).filter((l: any) => idSet.has(l.id_cong_viec)).map((l: any) => l.id))
+      const slById = new Map<string, number>((curLines || []).map((l: { id: string; so_luong: number }) => [l.id, Number(l.so_luong) || 0]))
+      const okIds = new Set<string>((curLines || []).filter((l: { id_cong_viec: string }) => idSet.has(l.id_cong_viec)).map((l: { id: string }) => l.id))
       for (const e of line_edits) {
         if (!e.line_id || !okIds.has(e.line_id)) continue
         const sl = slById.get(e.line_id) || 0
         const gia = Number(e.don_gia) || 0
-        const upd: Record<string, any> = { don_gia: gia, thanh_tien: Math.round(gia * sl) }
+        const upd: Record<string, unknown> = { don_gia: gia, thanh_tien: gia * sl }
         if (e.vat !== undefined) upd.vat = Number(e.vat) || 0
         if (e.don_vi_tinh !== undefined) upd.don_vi_tinh = String(e.don_vi_tinh || '').trim() || 'Cái'
         if (e.ten_hang_hd !== undefined) upd.ten_hang_hd = e.ten_hang_hd ? String(e.ten_hang_hd).trim() : null
@@ -102,6 +106,7 @@ export async function PUT(request: Request) {
 
     await logAudit(session, 'Cập nhật trạng thái hóa đơn', `${ids.length} phiếu → ${trang_thai_hd}`)
     await broadcastCongNoChanged()
+    if (trang_thai_hd === 'Chờ xuất HĐ') await broadcastJobsChanged()
     return NextResponse.json({ success: true, count: ids.length })
   } catch (error: any) {
     console.error('Error updating cong no status:', error)

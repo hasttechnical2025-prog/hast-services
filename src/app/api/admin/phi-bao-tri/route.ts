@@ -28,12 +28,30 @@ export async function GET() {
 
     const { data: phieu } = await supabaseAdmin
       .from('soct_cong_viec')
-      .select('report')
+      .select('report, so_hoa_don, trang_thai_hd, soct_chi_tiet_vat_tu ( so_luong, don_gia, da_tra )')
       .eq('nguon', 'phi_bao_tri')
       .not('report', 'is', null)
-    const billed = [...new Set((phieu || []).map((p: any) => p.report))]
+    const billed: string[] = []
+    const billed_info: Record<string, { thanh_tien: number; so_hoa_don: string | null; trang_thai_hd: string | null }> = {}
+    for (const p of (phieu || []) as {
+      report: string | null
+      so_hoa_don: string | null
+      trang_thai_hd: string | null
+      soct_chi_tiet_vat_tu?: { so_luong: number; don_gia: number; da_tra?: boolean }[]
+    }[]) {
+      if (!p.report) continue
+      if (!billed.includes(p.report)) billed.push(p.report)
+      const tt = (p.soct_chi_tiet_vat_tu || [])
+        .filter(v => !v.da_tra)
+        .reduce((s, v) => s + Math.round((Number(v.so_luong) || 0) * (Number(v.don_gia) || 0)), 0)
+      billed_info[p.report] = {
+        thanh_tien: tt,
+        so_hoa_don: p.so_hoa_don || null,
+        trang_thai_hd: p.trang_thai_hd || null,
+      }
+    }
 
-    return NextResponse.json({ data: data || [], billed })
+    return NextResponse.json({ data: data || [], billed, billed_info })
   } catch (error: any) {
     console.error('Error fetching phi-bao-tri:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })

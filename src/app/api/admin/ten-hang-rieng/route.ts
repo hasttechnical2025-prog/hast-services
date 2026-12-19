@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
 import { broadcastJobsChanged, broadcastCongNoChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
+import { ensureVatTuSnapshot, restoreVatTuSnapshot } from '@/lib/vat-tu-snapshot'
 
 export const runtime = 'nodejs'
 
@@ -21,6 +22,8 @@ async function applyToLines(
   byLineId?: Map<string, { ten?: string; gia?: number; thu_tu?: number; dvt?: string }>
 ) {
   if (byMa.size === 0 && (!byLineId || byLineId.size === 0)) return
+  // Chụp bản gốc (nếu phiếu chưa có vat_tu_goc — bảo vệ cả thẻ nằm sẵn ở Cột 1 trước mig 117)
+  await ensureVatTuSnapshot(ticketIds)
   const { data: lines, error } = await supabaseAdmin
     .from('soct_chi_tiet_vat_tu').select('id, ma_hang, so_luong').in('id_cong_viec', ticketIds)
   if (error) throw error
@@ -261,6 +264,21 @@ export async function PUT(request: Request) {
       await broadcastJobsChanged()
       await broadcastCongNoChanged()
       return NextResponse.json({ success: true, reverted })
+
+    } else if (pham_vi === 'khoi_phuc_goc') {
+      // KHÔI PHỤC GIÁ GỐC CÔNG NỢ tại Cột 1 (giữ lại vat_tu_goc để nếu sửa tiếp vẫn còn hoàn tác được).
+      const ids: string[] = Array.isArray(body.ticket_ids) ? body.ticket_ids : []
+      if (ids.length === 0) return NextResponse.json({ error: 'Thiếu phiếu' }, { status: 400 })
+      const lockMsg = await lockedTickets(ids, session.id, session.role)
+      if (lockMsg) return NextResponse.json({ error: lockMsg }, { status: 409 })
+      const { restoredTickets, restoredLines } = await restoreVatTuSnapshot(ids, false)
+      if (restoredTickets === 0) {
+        return NextResponse.json({ error: 'Thẻ này chưa có bản chụp giá gốc để khôi phục.' }, { status: 400 })
+      }
+      await logAudit(session, 'Khôi phục giá gốc Công nợ', `${restoredTickets} phiếu · ${restoredLines} dòng`)
+      await broadcastJobsChanged()
+      await broadcastCongNoChanged()
+      return NextResponse.json({ success: true, restoredTickets, restoredLines })
 
     } else {
       return NextResponse.json({ error: 'Phạm vi không hợp lệ' }, { status: 400 })

@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
-import { broadcastJobsChanged } from '@/lib/realtime'
+import { broadcastJobsChanged, broadcastCongNoChanged } from '@/lib/realtime'
 import { sendPushToKthc } from '@/lib/push'
 import { logAudit } from '@/lib/audit'
+import { restoreVatTuSnapshot } from '@/lib/vat-tu-snapshot'
 
 // GET: Lấy danh sách phiếu phục vụ Kanban Hóa đơn
 export async function GET(request: Request) {
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
 
     // Chuỗi select dùng chung cho 2 truy vấn (cột 1-3 lũy kế + cột 4 lọc tháng).
     const kanbanSelect = `
-          id, ngay, ma_may, id_khach_hang, loai_cong_viec, km, ket_qua, report, ghi_chu, mien_phi, ktv_id, ktv2_id, so_luong, created_by, da_nop_phieu, trang_thai_hd, so_hoa_don, ngay_xuat_hd, thanh_toan_luc, ban_giao_kt_luc, nguoi_xuat_hd, dntt_luc, so_dntt, dntt_lan, lam_tron, ten_khach_hd, nguon, ly_do_tra, minvoice_luc, minvoice_lan, tach_rieng, hd_lo, khoa_boi, khoa_luc,
+          id, ngay, ma_may, id_khach_hang, loai_cong_viec, km, ket_qua, report, ghi_chu, mien_phi, ktv_id, ktv2_id, so_luong, created_by, da_nop_phieu, trang_thai_hd, so_hoa_don, ngay_xuat_hd, thanh_toan_luc, ban_giao_kt_luc, nguoi_xuat_hd, dntt_luc, so_dntt, dntt_lan, lam_tron, ten_khach_hd, nguon, ly_do_tra, minvoice_luc, minvoice_lan, tach_rieng, hd_lo, khoa_boi, khoa_luc, vat_tu_goc,
           nguoi_xuat:soct_users!nguoi_xuat_hd ( full_name ),
           soct_khach_hang (
             id,
@@ -166,6 +167,9 @@ export async function GET(request: Request) {
       const kh = t.soct_khach_hang
       const scopeKey = kh?.ma_khach_cum ? `cum:${kh.ma_khach_cum}` : `may:${t.id_khach_hang}`
       t._co_mau = scopeSet.has(scopeKey)
+      // Chỉ gửi cờ boolean _co_gia_goc (bỏ JSONB vat_tu_goc khỏi response để tiết kiệm egress).
+      t._co_gia_goc = Array.isArray(t.vat_tu_goc) && t.vat_tu_goc.length > 0
+      delete t.vat_tu_goc
       t.so_tien_da_thu = t.so_hoa_don ? (thuMap.get(t.so_hoa_don) || 0) : 0
       for (const v of (t.soct_chi_tiet_vat_tu || [])) {
         v.ten_hd = v.ten_hang_hd || v.soct_kho_hang?.ten_hang || v.ma_hang
@@ -202,7 +206,7 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json()
-    const { id, ids, trang_thai_hd, so_hoa_don, ngay_xuat_hd, ly_do_tra, tach_rieng } = body
+    const { id, ids, trang_thai_hd, so_hoa_don, ngay_xuat_hd, ly_do_tra, tach_rieng, khoi_phuc_goc } = body
 
     if (!id && (!Array.isArray(ids) || ids.length === 0)) {
       return NextResponse.json({ error: 'Thiếu ID công việc' }, { status: 400 })
@@ -313,6 +317,11 @@ export async function PUT(request: Request) {
         updates.minvoice_luc = null   // gỡ cờ "đã xuất M-invoice" -> phiếu quay lại chờ, cần xuất lại
         updates.minvoice_lan = 0
         updates.ban_giao_kt_luc = null   // trả HẲN về cột 1 -> xóa mốc bàn giao (lần sau đóng dấu mới)
+        if (trang_thai_hd === 'Chưa hóa đơn') {
+          updates.hd_lo = null
+          // Nếu không khôi phục gốc -> xóa snapshot cũ để giá mới trở thành mốc gốc mới cho Công nợ.
+          if (!khoi_phuc_goc) updates.vat_tu_goc = null
+        }
       }
     }
 
@@ -386,14 +395,22 @@ export async function PUT(request: Request) {
       if (thuErr) console.error('Lỗi xóa thu tiền khi thu hồi:', thuErr)
     }
 
+    // Nếu Thu hồi về Công nợ kèm cờ khoi_phuc_goc -> trả lại toàn bộ đơn giá/tên/ĐVT/thứ tự gốc trước khi đẩy Kanban.
+    let restoredMsg = ''
+    if (trang_thai_hd === 'Chưa hóa đơn' && khoi_phuc_goc) {
+      const { restoredTickets, restoredLines } = await restoreVatTuSnapshot(targetIds, true)
+      if (restoredTickets > 0) restoredMsg = ` (khôi phục giá gốc ${restoredLines} dòng)`
+    }
+
     // Gửi realtime thông báo cho các máy khác
     await broadcastJobsChanged()
+    if (trang_thai_hd === 'Chưa hóa đơn') await broadcastCongNoChanged()
 
     // Lớp ③ — AUDIT "Thu hồi HĐ": mọi lần gỡ phiếu khỏi luồng hóa đơn đều có dấu vết người bấm.
     if (isReset && resetRows.length > 0) {
       const phieuList = resetRows.map((r: any) => r.report || '?').join(', ')
       const ttCu = [...new Set(resetRows.map((r: any) => r.trang_thai_hd).filter(Boolean))].join('/')
-      await logAudit(session, 'Thu hồi HĐ', `phiếu ${phieuList}${ttCu ? ` — từ ${ttCu}` : ''} → ${trang_thai_hd}${oldSoHds.length ? ` (xóa số HĐ ${oldSoHds.join(', ')})` : ''}`)
+      await logAudit(session, 'Thu hồi HĐ', `phiếu ${phieuList}${ttCu ? ` — từ ${ttCu}` : ''} → ${trang_thai_hd}${oldSoHds.length ? ` (xóa số HĐ ${oldSoHds.join(', ')})` : ''}${restoredMsg}`)
     }
 
     return NextResponse.json({ success: true, count: targetIds.length })

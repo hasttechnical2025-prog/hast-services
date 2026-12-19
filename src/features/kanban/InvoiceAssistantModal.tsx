@@ -49,6 +49,14 @@ export type SaveBatchItem = {
   thu_tu: number
 }
 
+export type PendingHandoverDraft = {
+  isDirty: boolean
+  saveAsTemplate: boolean
+  saveItems: SaveBatchItem[]
+  previewItems: { ten: string; dvt: string; so_luong: number; don_gia: number; vat: number }[]
+  preflightItems: { ten_hang: string; so_luong: number; don_gia: number; vat: number }[]
+}
+
 export type InvoiceAssistantModalProps = {
   trangThaiHd: 'Chờ xuất HĐ' | 'Đang xử lý HĐ' | 'Đã lên hóa đơn' | 'Đã thanh toán'
   reports: string[]
@@ -58,6 +66,7 @@ export type InvoiceAssistantModalProps = {
   allMienPhi: boolean
   lyDoTra?: string | null
   hasTemplate: boolean
+  hasOriginalSnapshot: boolean
   lockedByOther: boolean
   lockedByName?: string | null
   canEditItems: boolean
@@ -74,11 +83,12 @@ export type InvoiceAssistantModalProps = {
   onClose: () => void
   onSaveBatch: (items: SaveBatchItem[], saveAsTemplate: boolean) => Promise<boolean>
   onResetRow: (row: AggVatTuRow) => Promise<void>
+  onRestoreOriginal: () => Promise<void>
   onApplyTemplate: () => Promise<void>
   onExportExcel: (rows: AggVatTuRow[]) => Promise<void>
   onImportExcel: (file: File) => Promise<void>
   onExportMinvoice: () => void
-  onHandover: () => void
+  onHandover: (draft: PendingHandoverDraft) => void
   onReturnToCol1: () => void
   onCompleteInvoice: () => void
   onMoveBackToCol2: () => void
@@ -160,6 +170,7 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
     allMienPhi,
     lyDoTra,
     hasTemplate,
+    hasOriginalSnapshot,
     lockedByOther,
     lockedByName,
     canEditItems,
@@ -176,6 +187,7 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
     onClose,
     onSaveBatch,
     onResetRow,
+    onRestoreOriginal,
     onApplyTemplate,
     onExportExcel,
     onImportExcel,
@@ -195,6 +207,7 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
   const [saveAsTemplate, setSaveAsTemplate] = useState(false)
   const [savingBatch, setSavingBatch] = useState(false)
   const [applyingTpl, setApplyingTpl] = useState(false)
+  const [restoringOrig, setRestoringOrig] = useState(false)
   const [resettingKey, setResettingKey] = useState<string | null>(null)
   const [dragIdx, setDragIdx] = useState<number | null>(null)
 
@@ -340,39 +353,59 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
     )
   }
 
+  const buildSavePayload = (): SaveBatchItem[] =>
+    draftRows.map((r, idx) => {
+      const tenChanged = r.ten_hang.trim() !== r.ten0.trim()
+      const giaChanged = Math.abs(r.don_gia - r.gia0) > 1e-6
+      const dvtChanged = r.dvt.trim() !== r.dvt0.trim()
+      // Chỉ gửi ten_hang khi tên thực sự đổi HOẶC đang lưu mẫu cho dòng đã có tên riêng (!ghepMa).
+      // Giữ ten_hang_hd=null cho hàng kho chưa đổi tên -> không làm mất tự ghép "Tên - Mã".
+      const includeTen = tenChanged || (saveAsTemplate && !r.ghepMa)
+      return {
+        line_ids: r.line_ids,
+        ma_hang: r.ma_hang,
+        ...(includeTen ? { ten_hang: r.ten_hang } : {}),
+        ...(giaChanged || saveAsTemplate ? { don_gia: r.don_gia } : {}),
+        ...(dvtChanged || saveAsTemplate ? { don_vi_tinh: r.dvt } : {}),
+        thu_tu: idx,
+      }
+    })
+
   const handleSaveAll = async (): Promise<boolean> => {
     if (!canEditItems || draftRows.length === 0) return true
     setSavingBatch(true)
     try {
-      const payload: SaveBatchItem[] = draftRows.map((r, idx) => {
-        const tenChanged = r.ten_hang.trim() !== r.ten0.trim()
-        const giaChanged = Math.abs(r.don_gia - r.gia0) > 1e-6
-        const dvtChanged = r.dvt.trim() !== r.dvt0.trim()
-        // Chỉ gửi ten_hang khi tên thực sự đổi HOẶC đang lưu mẫu cho dòng đã có tên riêng (!ghepMa).
-        // Giữ ten_hang_hd=null cho hàng kho chưa đổi tên -> không làm mất tự ghép "Tên - Mã".
-        const includeTen = tenChanged || (saveAsTemplate && !r.ghepMa)
-        return {
-          line_ids: r.line_ids,
-          ma_hang: r.ma_hang,
-          ...(includeTen ? { ten_hang: r.ten_hang } : {}),
-          ...(giaChanged || saveAsTemplate ? { don_gia: r.don_gia } : {}),
-          ...(dvtChanged || saveAsTemplate ? { don_vi_tinh: r.dvt } : {}),
-          thu_tu: idx,
-        }
-      })
-      return await onSaveBatch(payload, saveAsTemplate)
+      return await onSaveBatch(buildSavePayload(), saveAsTemplate)
     } finally {
       setSavingBatch(false)
     }
   }
 
-  const handleHandoverClick = async () => {
+  // Bấm "Xem & Bàn giao Kế toán →": CHƯA ghi xuống DB! Đưa thẳng bản nháp lên form mô phỏng hóa đơn;
+  // chỉ chốt lưu xuống DB khi office bấm xác nhận "Bàn giao kế toán →" ở form mô phỏng.
+  const handleHandoverClick = () => {
     if (preflight.blocked) return
-    if (isDirty) {
-      const ok = await handleSaveAll()
-      if (!ok) return
+    onHandover({
+      isDirty,
+      saveAsTemplate,
+      saveItems: buildSavePayload(),
+      previewItems: sheetItems,
+      preflightItems: effectiveRows.map(r => ({
+        ten_hang: r.ten_hang,
+        so_luong: r.so_luong,
+        don_gia: r.don_gia,
+        vat: r.vat,
+      })),
+    })
+  }
+
+  const handleRestoreOriginalClick = async () => {
+    setRestoringOrig(true)
+    try {
+      await onRestoreOriginal()
+    } finally {
+      setRestoringOrig(false)
     }
-    onHandover()
   }
 
   const handleApplyTplClick = async () => {
@@ -612,6 +645,19 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
+                  {canEditItems && hasOriginalSnapshot && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleRestoreOriginalClick}
+                      disabled={restoringOrig || savingBatch}
+                      className="h-8 text-xs gap-1 border-slate-300 text-slate-600 hover:bg-slate-50"
+                      title="Khôi phục lại giá / tên / ĐVT gốc như trước khi đẩy từ Công nợ"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {restoringOrig ? 'Đang khôi phục…' : 'Về giá gốc'}
+                    </Button>
+                  )}
                   {canEditItems && hasTemplate && (
                     <Button
                       size="sm"

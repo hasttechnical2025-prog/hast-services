@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     if (id) {
       const { data: bk, error } = await supabaseAdmin
         .from('soct_thue_cpc_bk')
-        .select('*, soct_khach_hang(ten_khach_hang, ma_may), soct_thue_cpc_hop_dong_khung(ten_hop_dong)')
+        .select('*, soct_khach_hang(ten_khach_hang, ma_may), soct_thue_cpc_hop_dong_khung(ten_hop_dong), soct_cong_viec:id_cong_viec(trang_thai_hd, so_hoa_don)')
         .eq('id', id)
         .single()
       if (error) throw error

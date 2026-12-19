@@ -14,7 +14,7 @@ import {
   INVOICE_MAX_DECIMALS,
   type AggVatTuRow,
 } from "@/lib/invoice-math"
-import InvoiceAssistantModal, { type SaveBatchItem } from "./InvoiceAssistantModal"
+import InvoiceAssistantModal, { type SaveBatchItem, type PendingHandoverDraft } from "./InvoiceAssistantModal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import MonthField from "@/components/MonthField"
@@ -107,6 +107,7 @@ type Ticket = {
   nguoi_tao?: { full_name: string } | null // người đẩy (created_by) — cho hộp xác nhận "phiếu đồng nghiệp"
   nguoi_khoa?: { full_name: string } | null // tên người đang khóa — cho tooltip/toast
   _co_mau?: boolean // khách có mẫu tên/giá đã lưu (để hiện nút "Áp mẫu khách")
+  _co_gia_goc?: boolean // phiếu có bản chụp vật tư gốc trước khi sửa trên Kanban (mig 117)
   soct_khach_hang: Customer | null
   soct_users: { full_name: string } | null
   soct_chi_tiet_vat_tu: VatTu[]
@@ -365,8 +366,20 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     message: string
     onConfirm: () => Promise<void>
   } | null>(null)
-  // Chốt chặn REVIEW trước khi bàn giao kế toán (cột 1 -> 2): office soi Tên hàng/SL/ĐVT read-only.
-  const [giaoReview, setGiaoReview] = useState<{ tickets: Ticket[]; onConfirm: () => void } | null>(null)
+  // Hộp thoại Thu hồi phiếu Công nợ (kèm checkbox khôi phục giá gốc từ vat_tu_goc — mig 117).
+  const [thuHoiDialog, setThuHoiDialog] = useState<{
+    ids: string[]
+    hasSnapshot: boolean
+    restoreOriginal: boolean
+    busy: boolean
+  } | null>(null)
+  // Chốt chặn REVIEW trước khi bàn giao kế toán (cột 1 -> 2): hiển thị bản nháp chưa lưu nếu mở từ modal.
+  const [giaoReview, setGiaoReview] = useState<{
+    tickets: Ticket[]
+    onConfirm: () => Promise<void> | void
+    pendingDraft?: PendingHandoverDraft
+  } | null>(null)
+  const [handingOver, setHandingOver] = useState(false)
   const [kdReview, setKdReview] = useState<{ ticket: KdTicket; onConfirm: () => void } | null>(null) // chốt chặn xem trước HĐ cho lệnh KD
   const [cfg, setCfg] = useState<Record<string, string>>({}) // cấu hình hệ thống (khối người bán hóa đơn...)
   const [thang, setThang] = useState(() => {
@@ -832,13 +845,12 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   }
 
   // Chuyển trạng thái trực tiếp từ NÚT trong modal (thay cho kéo thả — dùng được trên mobile).
-  const moveStatus = async (targetState: string, keepInvoice = false) => {
+  const moveStatus = async (targetState: string, keepInvoice = false, pendingDraft?: PendingHandoverDraft) => {
     if (!activeCard) return
-    // Bàn giao kế toán (Cột 1 -> 2): LUÔN mở chốt review (soi Tên hàng/SL/ĐVT) trước khi đẩy.
-    // Ưu tiên dữ liệu vừa lưu tươi nhất (latestActiveRef) nếu modal vừa auto-save.
+    // Bàn giao kế toán (Cột 1 -> 2): LUÔN mở chốt review (soi tờ hóa đơn mô phỏng) trước khi lưu & đẩy.
     if (targetState === 'Đang xử lý HĐ' && activeCard.tickets[0]?.trang_thai_hd === 'Chờ xuất HĐ') {
       const freshTickets = latestActiveRef.current || activeCard.tickets
-      setGiaoReview({ tickets: freshTickets, onConfirm: () => doMoveStatus(targetState, keepInvoice) })
+      setGiaoReview({ tickets: freshTickets, pendingDraft, onConfirm: () => doMoveStatus(targetState, keepInvoice) })
       return
     }
     await doMoveStatus(targetState, keepInvoice)
@@ -937,7 +949,8 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   })()
 
   // Lưu hàng loạt Tên / ĐVT / Đơn giá / Thứ tự trong 1 request duy nhất (dùng line_ids chống ghi đè trùng mã).
-  const saveBatchLines = async (items: SaveBatchItem[], saveAsTemplate: boolean): Promise<boolean> => {
+  // `silent = true` khi lưu ngay trước lúc bàn giao Kế toán (sẽ reload sau bước chuyển trạng thái).
+  const saveBatchLines = async (items: SaveBatchItem[], saveAsTemplate: boolean, silent = false): Promise<boolean> => {
     if (!activeCard) return false
     try {
       const ticketIds = activeCard.tickets.map(t => t.id)
@@ -952,17 +965,19 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         }),
       })
       if (res.ok) {
-        const fresh = await load()
-        if (fresh) {
-          const byId = new Map(fresh.map(t => [t.id, t]))
-          latestActiveRef.current = ticketIds.map(id => byId.get(id)).filter(Boolean) as Ticket[]
+        if (!silent) {
+          const fresh = await load()
+          if (fresh) {
+            const byId = new Map(fresh.map(t => [t.id, t]))
+            latestActiveRef.current = ticketIds.map(id => byId.get(id)).filter(Boolean) as Ticket[]
+          }
+          showNotification(
+            'success',
+            saveAsTemplate
+              ? 'Đã lưu thay đổi cho hóa đơn và lưu mẫu cho khách (dùng cho các kỳ sau).'
+              : 'Đã lưu toàn bộ thay đổi hóa đơn.'
+          )
         }
-        showNotification(
-          'success',
-          saveAsTemplate
-            ? 'Đã lưu thay đổi cho hóa đơn và lưu mẫu cho khách (dùng cho các kỳ sau).'
-            : 'Đã lưu toàn bộ thay đổi hóa đơn.'
-        )
         return true
       }
       const e = await res.json().catch(() => ({}))
@@ -972,6 +987,34 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       showNotification('error', 'Lỗi kết nối')
       return false
     }
+  }
+
+  // Khôi phục toàn bộ giá / tên / ĐVT / thứ tự về bản gốc trước khi đẩy từ Công nợ (mig 117).
+  const restoreOriginalCard = async () => {
+    if (!activeCard) return
+    const ticketIds = activeCard.tickets.map(t => t.id)
+    setConfirmDialog({
+      title: 'Khôi phục về giá gốc Công nợ',
+      message: 'Đưa toàn bộ đơn giá, tên hàng, ĐVT và thứ tự dòng của thẻ này quay về đúng như lúc mới đẩy từ Công nợ?',
+      onConfirm: async () => {
+        try {
+          const res = await fetch('/api/admin/ten-hang-rieng', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pham_vi: 'khoi_phuc_goc', ticket_ids: ticketIds }),
+          })
+          if (res.ok) {
+            showNotification('success', 'Đã khôi phục toàn bộ dòng hàng về giá gốc Công nợ.')
+            await load()
+          } else {
+            const e = await res.json().catch(() => ({}))
+            showNotification('error', e.error || 'Lỗi khôi phục giá gốc')
+          }
+        } catch {
+          showNotification('error', 'Lỗi kết nối')
+        }
+      },
+    })
   }
 
   // RESET 1 dòng: xóa MẪU khách của mã hàng + đưa dòng vật tư kho về tên kho gốc.
@@ -2046,13 +2089,21 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                               const laThueCpc = card.tickets.every((t: any) => t.nguon === 'thue_cpc')
                               const laPhiBT = card.tickets.every((t: any) => t.nguon === 'phi_bao_tri')
                               const laBilling = laThueCpc || laPhiBT
+                              if (!laBilling) {
+                                const hasSnap = card.tickets.some((t: any) => !!t._co_gia_goc)
+                                setThuHoiDialog({
+                                  ids: card.tickets.map((t: any) => t.id),
+                                  hasSnapshot: hasSnap,
+                                  restoreOriginal: hasSnap,
+                                  busy: false,
+                                })
+                                return
+                              }
                               setConfirmDialog({
-                                title: laThueCpc ? "Gỡ phiếu Thuê/CPC" : laPhiBT ? "Gỡ phiếu Phí bảo trì" : "Thu hồi phiếu",
+                                title: laThueCpc ? "Gỡ phiếu Thuê/CPC" : "Gỡ phiếu Phí bảo trì",
                                 message: laThueCpc
                                   ? "Phiếu Thuê/CPC không có Công nợ. Thu hồi = GỠ phiếu này khỏi Kanban (bảng kê sẽ đẩy lại được). Tiếp tục?"
-                                  : laPhiBT
-                                    ? "Phiếu Phí bảo trì không có Công nợ. Thu hồi = GỠ phiếu này khỏi Kanban, xử lý lại ở tab Phí bảo trì (dòng dịch vụ đã sửa tay sẽ nhập lại). Tiếp tục?"
-                                    : "Bạn có chắc chắn muốn thu hồi (các) phiếu này quay lại Công nợ không?",
+                                  : "Phiếu Phí bảo trì không có Công nợ. Thu hồi = GỠ phiếu này khỏi Kanban, xử lý lại ở tab Phí bảo trì (dòng dịch vụ đã sửa tay sẽ nhập lại). Tiếp tục?",
                                 onConfirm: async () => {
                                   try {
                                     const targetIds = card.tickets.map((t: any) => t.id)
@@ -2062,7 +2113,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                                       body: JSON.stringify({ ids: targetIds, trang_thai_hd: 'Chưa hóa đơn' })
                                     })
                                     if (res.ok) {
-                                      showNotification('success', laBilling ? 'Đã gỡ phiếu khỏi Kanban (xử lý lại ở tab nguồn).' : 'Đã thu hồi phiếu quay lại Công nợ.')
+                                      showNotification('success', 'Đã gỡ phiếu khỏi Kanban (xử lý lại ở tab nguồn).')
                                       load()
                                     } else {
                                       const err = await res.json()
@@ -2757,6 +2808,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           allMienPhi={activeCard.tickets.every(t => !!t.mien_phi)}
           lyDoTra={activeCard.tickets.find(t => t.ly_do_tra)?.ly_do_tra}
           hasTemplate={!!activeCard.tickets[0]?._co_mau}
+          hasOriginalSnapshot={activeCard.tickets.some(t => !!t._co_gia_goc)}
           lockedByOther={activeLockedByOther}
           lockedByName={activeCard.tickets[0]?.nguoi_khoa?.full_name}
           canEditItems={canEditItems}
@@ -2773,6 +2825,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           onClose={() => { latestActiveRef.current = null; setActiveCard(null) }}
           onSaveBatch={saveBatchLines}
           onResetRow={resetRowTemplate}
+          onRestoreOriginal={restoreOriginalCard}
           onApplyTemplate={applyTemplate}
           onExportExcel={exportExcel}
           onImportExcel={importExcel}
@@ -2792,7 +2845,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
               doExp()
             }
           }}
-          onHandover={() => moveStatus('Đang xử lý HĐ')}
+          onHandover={(draft) => moveStatus('Đang xử lý HĐ', false, draft)}
           onReturnToCol1={() => setReturnTarget({ ids: activeCard.tickets.map(t => t.id), reason: '' })}
           onCompleteInvoice={handleCompleteInvoice}
           onMoveBackToCol2={() => moveStatus('Đang xử lý HĐ')}
@@ -2882,11 +2935,24 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         </div>
       )}
 
-      {/* CHỐT CHẶN: kiểm tra trước khi BÀN GIAO KẾ TOÁN (cột 1 -> 2). Read-only, chặn nếu thiếu thông tin bắt buộc. */}
+      {/* CHỐT CHẶN: kiểm tra trước khi BÀN GIAO KẾ TOÁN (cột 1 -> 2). Chốt lưu bản nháp khi bấm Bàn giao. */}
       {giaoReview && (() => {
+        const draft = giaoReview.pendingDraft
         const allVt = giaoReview.tickets.flatMap(t => t.soct_chi_tiet_vat_tu || [])
-        const items = aggVatTu(allVt)
-        const tong = calcInvoiceTotals(items, 0).tong
+        const aggItems = aggVatTu(allVt)
+        const previewItems = draft
+          ? draft.previewItems
+          : aggItems.map(it => ({
+              ten: tenHangKeToan(it.ten_hang, it.ma_hang, it.ghepMa),
+              dvt: it.dvt || 'Cái',
+              so_luong: it.so_luong,
+              don_gia: it.don_gia,
+              vat: it.vat,
+            }))
+        const preflightItems = draft
+          ? draft.preflightItems
+          : aggItems.map(it => ({ ten_hang: it.ten_hang, so_luong: it.so_luong, don_gia: it.don_gia, vat: it.vat }))
+        const tong = calcInvoiceTotals(previewItems, 0).tong
         const soPhieu = [...new Set(giaoReview.tickets.map(t => t.report).filter(Boolean))].join(', ')
         const t0 = giaoReview.tickets[0]
         const kh = t0?.soct_khach_hang
@@ -2897,10 +2963,25 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         const muaQhns = String(cum?.ma_qhns || '').trim()
         const preflight = checkInvoicePreflight({
           buyer: { ten: muaTen, mst: muaMST, dia_chi: muaDC },
-          items: items.map(it => ({ ten_hang: it.ten_hang, so_luong: it.so_luong, don_gia: it.don_gia, vat: it.vat })),
+          items: preflightItems,
           allMienPhi: giaoReview.tickets.every(t => !!t.mien_phi),
         })
         const S = sellerFromCfg(cfg)
+        const handleConfirmHandover = async () => {
+          if (preflight.blocked || handingOver) return
+          setHandingOver(true)
+          try {
+            if (draft && (draft.isDirty || draft.saveAsTemplate)) {
+              const savedOk = await saveBatchLines(draft.saveItems, draft.saveAsTemplate, true)
+              if (!savedOk) return // Lỗi lưu -> DỪNG NGAY, tuyệt đối không đẩy số liệu cũ sang Cột 2!
+            }
+            const fn = giaoReview.onConfirm
+            setGiaoReview(null)
+            await fn()
+          } finally {
+            setHandingOver(false)
+          }
+        }
         return (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
@@ -2910,7 +2991,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                   {preflight.blocked ? 'Chưa thể bàn giao — thiếu thông tin bắt buộc' : 'Kiểm tra trước khi bàn giao kế toán'}
                 </h3>
                 <p className={`text-xs mt-1 ${preflight.blocked ? 'text-rose-700' : 'text-amber-700'}`}>
-                  Soi kỹ <b>Tên hàng · SL · ĐVT · MST/địa chỉ khách</b> như trên hóa đơn dưới đây. Sau khi bàn giao sẽ <b>KHÓA sửa</b> — kế toán lên hóa đơn ngay.{soPhieu ? ` · Phiếu: ${soPhieu}` : ''}
+                  Soi kỹ <b>Tên hàng · SL · ĐVT · MST/địa chỉ khách</b> như trên hóa đơn dưới đây. Khi bấm <b>Bàn giao kế toán</b> hệ thống sẽ chốt lưu toàn bộ thay đổi và <b>KHÓA sửa</b>.{soPhieu ? ` · Phiếu: ${soPhieu}` : ''}
                 </p>
                 {preflight.errors.length > 0 && (
                   <ul className="list-disc pl-5 mt-1.5 space-y-0.5 text-xs font-semibold text-rose-700">
@@ -2926,29 +3007,36 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
 
               <div className="overflow-auto flex-1 bg-slate-100 p-4">
                   <div className="mb-3 rounded-md bg-blue-50 border border-blue-200 text-blue-700 t2 px-3 py-2 text-center">
-                    🧾 <b>BẢN XEM TRƯỚC</b> để office đối chiếu — <b>khớp 100% dữ liệu xuất M-Invoice</b>. Số HĐ · Ngày · Mã CQ thuế do kế toán phát hành trên M-Invoice.
+                    🧾 <b>BẢN XEM TRƯỚC</b> để office đối chiếu — Số HĐ · Ngày · Mã CQ thuế do kế toán phát hành trên M-Invoice.
+                    {draft?.isDirty && <span className="ml-1 font-semibold">(Đang hiện bản nháp mới sửa — chưa ghi DB cho tới khi bấm Bàn giao)</span>}
                   </div>
                   <InvoiceSheet
                     seller={S}
                     buyer={{ ten: muaTen, dia_chi: muaDC, mst: muaMST, ma_qhns: muaQhns }}
-                    items={items.map(it => ({ ten: tenHangKeToan(it.ten_hang, it.ma_hang, it.ghepMa), dvt: it.dvt || 'Cái', so_luong: it.so_luong, don_gia: it.don_gia, vat: it.vat }))}
+                    items={previewItems}
                     kyHieu={kyHieuMinvoice}
                     lamTron={0}
                   />
               </div>
 
               <div className="p-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs text-slate-500">Tổng sau VAT (chuẩn M-Invoice): <b className="text-slate-800 text-sm">{fmtVnd(tong)} đ</b></span>
+                <span className="text-xs text-slate-500">Tổng sau VAT: <b className="text-slate-800 text-sm">{fmtVnd(tong)} đ</b></span>
                 <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => setGiaoReview(null)} className="h-9 text-xs">Hủy</Button>
-                  <Button variant="outline" onClick={() => { const ts = giaoReview.tickets; setGiaoReview(null); latestActiveRef.current = null; setInvoiceNum(ts[0]?.so_hoa_don || ''); setActiveCard({ type: ts.length > 1 ? 'group' : 'single', tickets: ts }) }} className="h-9 text-xs">Mở thẻ để sửa</Button>
+                  <Button variant="outline" disabled={handingOver} onClick={() => setGiaoReview(null)} className="h-9 text-xs">
+                    {draft ? '← Quay lại sửa' : 'Hủy'}
+                  </Button>
+                  {!draft && (
+                    <Button variant="outline" disabled={handingOver} onClick={() => { const ts = giaoReview.tickets; setGiaoReview(null); latestActiveRef.current = null; setInvoiceNum(ts[0]?.so_hoa_don || ''); setActiveCard({ type: ts.length > 1 ? 'group' : 'single', tickets: ts }) }} className="h-9 text-xs">
+                      Mở thẻ để sửa
+                    </Button>
+                  )}
                   <Button
-                    disabled={preflight.blocked}
-                    title={preflight.blocked ? 'Khắc phục các lỗi thiếu thông tin bắt buộc trước khi bàn giao' : 'Bàn giao sang Cột 2 cho Kế toán'}
-                    onClick={() => { const fn = giaoReview.onConfirm; setGiaoReview(null); fn() }}
+                    disabled={preflight.blocked || handingOver}
+                    title={preflight.blocked ? 'Khắc phục các lỗi thiếu thông tin bắt buộc trước khi bàn giao' : 'Lưu toàn bộ thay đổi và bàn giao sang Cột 2 cho Kế toán'}
+                    onClick={handleConfirmHandover}
                     className="h-9 text-xs bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
                   >
-                    Bàn giao kế toán →
+                    {handingOver ? 'Đang lưu & bàn giao…' : 'Bàn giao kế toán →'}
                   </Button>
                 </div>
               </div>
@@ -2956,6 +3044,82 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           </div>
         )
       })()}
+
+      {/* HỘP THOẠI THU HỒI PHIẾU CÔNG NỢ (kèm tùy chọn khôi phục giá gốc từ vat_tu_goc) */}
+      {thuHoiDialog && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="p-5 space-y-3">
+              <h3 className="text-base font-bold text-red-700 flex items-center gap-2">
+                <AlertCircle className="w-5 h-5" /> Thu hồi phiếu về Công nợ
+              </h3>
+              <p className="text-sm text-slate-600">
+                Bạn có chắc chắn muốn thu hồi {thuHoiDialog.ids.length > 1 ? `${thuHoiDialog.ids.length} phiếu` : 'phiếu này'} quay lại Công nợ không?
+              </p>
+              {thuHoiDialog.hasSnapshot && (
+                <label className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-xs text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={thuHoiDialog.restoreOriginal}
+                    onChange={e => setThuHoiDialog(d => d ? { ...d, restoreOriginal: e.target.checked } : d)}
+                    className="w-4 h-4 accent-blue-600 mt-0.5 shrink-0"
+                  />
+                  <span className="leading-relaxed">
+                    <b>Khôi phục lại giá / tên / ĐVT gốc như trước khi đẩy sang Kanban</b>
+                    <span className="block text-slate-500 mt-0.5">
+                      Bỏ tick nếu bạn muốn giữ nguyên giá mới vừa nhập mang về Công nợ.
+                    </span>
+                  </span>
+                </label>
+              )}
+            </div>
+            <div className="bg-slate-50 p-4 flex justify-end gap-2 border-t border-slate-100">
+              <Button variant="outline" disabled={thuHoiDialog.busy} onClick={() => setThuHoiDialog(null)} className="h-9 text-xs">
+                Hủy bỏ
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={thuHoiDialog.busy}
+                onClick={async () => {
+                  const dlg = thuHoiDialog
+                  setThuHoiDialog(d => d ? { ...d, busy: true } : d)
+                  try {
+                    const res = await fetch('/api/admin/kanban-hd', {
+                      method: 'PUT',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        ids: dlg.ids,
+                        trang_thai_hd: 'Chưa hóa đơn',
+                        khoi_phuc_goc: dlg.hasSnapshot && dlg.restoreOriginal,
+                      }),
+                    })
+                    if (res.ok) {
+                      showNotification(
+                        'success',
+                        dlg.hasSnapshot && dlg.restoreOriginal
+                          ? 'Đã thu hồi về Công nợ và khôi phục giá gốc.'
+                          : 'Đã thu hồi phiếu quay lại Công nợ.'
+                      )
+                      setThuHoiDialog(null)
+                      load()
+                    } else {
+                      const err = await res.json().catch(() => ({}))
+                      showNotification('error', err.error || 'Lỗi thu hồi')
+                      setThuHoiDialog(d => d ? { ...d, busy: false } : d)
+                    }
+                  } catch {
+                    showNotification('error', 'Lỗi kết nối')
+                    setThuHoiDialog(d => d ? { ...d, busy: false } : d)
+                  }
+                }}
+                className="h-9 text-xs"
+              >
+                {thuHoiDialog.busy ? 'Đang thu hồi…' : 'Xác nhận thu hồi'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CHỐT CHẶN xem trước hóa đơn cho LỆNH KD (cột 1 -> 2) — dùng chung InvoiceSheet. */}
       {kdReview && (() => {

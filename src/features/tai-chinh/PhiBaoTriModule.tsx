@@ -110,6 +110,7 @@ function SoThangCell({ value, auto, onChange }: { value: number | null; auto: nu
 export default function PhiBaoTriModule({ showNotification, v2Layout = false }: { showNotification: (t: 'success' | 'error', m: string) => void, v2Layout?: boolean }) {
   const [rows, setRows] = useState<May[]>([])
   const [billed, setBilled] = useState<Set<string>>(new Set())
+  const [billedInfo, setBilledInfo] = useState<Record<string, { thanh_tien: number; so_hoa_don: string | null; trang_thai_hd: string | null }>>({})
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [nam, setNam] = useState(String(new Date().getFullYear()))
@@ -129,7 +130,7 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
     setLoading(true)
     try {
       const res = await fetch('/api/admin/phi-bao-tri'); const j = await res.json()
-      if (res.ok) { setRows(j.data || []); setBilled(new Set(j.billed || [])) }
+      if (res.ok) { setRows(j.data || []); setBilled(new Set(j.billed || [])); setBilledInfo(j.billed_info || {}) }
       else showNotification('error', j.error || 'Lỗi tải dữ liệu')
     } catch { showNotification('error', 'Lỗi kết nối!') } finally { setLoading(false) }
   }, [showNotification])
@@ -193,14 +194,20 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
     }
   }
 
+  const reportOf = useCallback((hd: string) => `PBT-${nam}-${sanitize(hd)}`, [nam])
+  const displayThanhTienOf = useCallback((g: Group) => {
+    const info = billedInfo[reportOf(g.so_hddv)]
+    return info ? info.thanh_tien : tongOf(g)
+  }, [billedInfo, reportOf])
+
   const sortedGroups = useMemo(() => {
     const list = [...groups]
     list.sort((a, b) => {
       let cmp = 0
       const donGiaA = [...a.donGias][0] || 0
       const donGiaB = [...b.donGias][0] || 0
-      const thanhTienA = tongOf(a)
-      const thanhTienB = tongOf(b)
+      const thanhTienA = displayThanhTienOf(a)
+      const thanhTienB = displayThanhTienOf(b)
       const khachA = khName(a.mays[0])
       const khachB = khName(b.mays[0])
 
@@ -223,7 +230,7 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
       return sortAscGroup ? cmp : -cmp
     })
     return list
-  }, [groups, sortFieldGroup, sortAscGroup])
+  }, [groups, sortFieldGroup, sortAscGroup, displayThanhTienOf])
 
   const handleSortMay = (field: string) => {
     if (sortFieldMay === field) {
@@ -282,7 +289,6 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
     const kyKy = g.ngayKy ? ` ký ngày ${fmtDate(g.ngayKy)}` : ''
     return `Phí dịch vụ kỹ thuật tổng hợp máy photocopy${kyTxt} theo hợp đồng số ${g.so_hddv}${kyKy}`
   }
-  const reportOf = (hd: string) => `PBT-${nam}-${sanitize(hd)}`
 
   const openBill = (g: Group) => {
     const addrs = [...new Set(g.mays.map(m => (m.vi_tri_dat_may || '').trim()).filter(Boolean))]
@@ -438,7 +444,10 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
               ) : sortedGroups.map(g => {
                 const donGia = [...g.donGias][0]
                 const lech = g.donGias.size > 1
-                const daLap = billed.has(reportOf(g.so_hddv))
+                const rep = reportOf(g.so_hddv)
+                const daLap = billed.has(rep)
+                const info = billedInfo[rep]
+                const thanhTienShow = displayThanhTienOf(g)
                 const { tu, den } = kyOf(g)
                 return (
                   <tr key={g.so_hddv} className="hover:bg-slate-50">
@@ -446,11 +455,15 @@ export default function PhiBaoTriModule({ showNotification, v2Layout = false }: 
                     <td className="px-3 py-2">{khName(g.mays[0])}</td>
                     <td className="px-2 py-2 text-center font-semibold">{g.mays.length}</td>
                     <td className="px-3 py-2 text-right">{lech ? <span className="text-amber-600 text-xs font-semibold" title="Đơn giá khác nhau giữa các máy — khi lập sẽ gộp thành 1 dòng">nhiều mức</span> : fmtVndDec(donGia)}</td>
-                    <td className="px-3 py-2 text-right font-semibold text-slate-800">{fmtVnd(tongOf(g))}</td>
+                    <td className="px-3 py-2 text-right font-semibold text-slate-800" title={info ? 'Số tiền thực tế đã lập trên phiếu Kanban' : (thanhTienShow === 0 ? '0 tháng hiệu lực trong kỳ (kiểm tra ngày ký / tạm dừng / Số tháng)' : undefined)}>
+                      {fmtVnd(thanhTienShow)}
+                    </td>
                     <td className="px-3 py-2 text-center text-xs whitespace-nowrap">{tu && den ? `${tu} → ${den}` : <span className="text-slate-400">—</span>}</td>
                     <td className="px-2 py-2 text-center">
                       {daLap ? (
-                        <span className="inline-block px-2 py-0.5 rounded-full t2 font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Đã lập {nam}</span>
+                        <span className="inline-block px-2 py-0.5 rounded-full t2 font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                          ✓ Đã lập {nam}{info?.so_hoa_don ? ` · HĐ ${info.so_hoa_don}` : ''}
+                        </span>
                       ) : (
                         <Button onClick={() => openBill(g)} disabled={dirty.size > 0} className="h-8 gap-1.5"
                           title={dirty.size > 0 ? 'Lưu cấu hình trước khi tạo hóa đơn' : 'Tạo hóa đơn phí BT → đẩy Kanban'}>

@@ -1522,7 +1522,9 @@ function BangKeTab({ showNotification, thang: thangProp, refreshVer = 0 }: { sho
       } else if (sortField === 'sau_vat') {
         cmp = (Number(a.tong_sau_vat) || 0) - (Number(b.tong_sau_vat) || 0)
       } else if (sortField === 'so_hd') {
-        cmp = String(a.so_hoa_don_ke_toan || '').localeCompare(String(b.so_hoa_don_ke_toan || ''), 'vi', { numeric: true, sensitivity: 'base' })
+        const hdA = a.soct_cong_viec?.so_hoa_don || a.so_hoa_don_ke_toan || ''
+        const hdB = b.soct_cong_viec?.so_hoa_don || b.so_hoa_don_ke_toan || ''
+        cmp = String(hdA).localeCompare(String(hdB), 'vi', { numeric: true, sensitivity: 'base' })
       }
       if (cmp === 0) cmp = nameA.localeCompare(nameB, 'vi', { numeric: true, sensitivity: 'base' })
       if (cmp === 0) cmp = String(a.id || '').localeCompare(String(b.id || ''))
@@ -1630,7 +1632,15 @@ function BangKeTab({ showNotification, thang: thangProp, refreshVer = 0 }: { sho
                   <td className="px-3 py-2 text-right">{money(b.tong_truoc_vat)}</td>
                   <td className="px-3 py-2 text-center">{b.vat_rate}%</td>
                   <td className="px-3 py-2 text-right font-semibold text-slate-800">{money(b.tong_sau_vat)}</td>
-                  <td className="px-3 py-2 text-xs text-slate-500">{b.so_hoa_don_ke_toan || '—'}</td>
+                  <td className="px-3 py-2 text-xs text-slate-500">
+                    {b.soct_cong_viec?.so_hoa_don ? (
+                      <span className="font-mono font-semibold text-emerald-700" title="Đồng bộ từ Kanban Hóa đơn">
+                        {b.soct_cong_viec.so_hoa_don}
+                      </span>
+                    ) : (
+                      b.so_hoa_don_ke_toan || '—'
+                    )}
+                  </td>
                   <td className="px-3 py-2">
                     <div className="flex gap-2 justify-end items-center">
                       <button onClick={() => setDetail(b.id)} className="text-slate-600 hover:underline text-xs font-medium">Xem</button>
@@ -1677,7 +1687,7 @@ function BangKeDetail({ id, onClose, showNotification, onChanged }: { id: string
   const [bk, setBk] = useState<any | null>(null)
   const [soHd, setSoHd] = useState('')
   useEffect(() => {
-    fetch(`/api/admin/thue-cpc/bang-ke?id=${id}`).then(r => r.json()).then(j => { setBk(j.data); setSoHd(j.data?.so_hoa_don_ke_toan || '') }).catch(() => { })
+    fetch(`/api/admin/thue-cpc/bang-ke?id=${id}`).then(r => r.json()).then(j => { setBk(j.data); setSoHd(j.data?.soct_cong_viec?.so_hoa_don || j.data?.so_hoa_don_ke_toan || '') }).catch(() => { })
   }, [id])
   const saveSoHd = async () => {
     try {

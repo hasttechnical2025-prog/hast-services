@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
 import { broadcastJobsChanged, broadcastCongNoChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
+import { ensureVatTuSnapshot } from '@/lib/vat-tu-snapshot'
 
 export const runtime = 'nodejs'
 
@@ -37,6 +38,8 @@ export async function PUT(request: Request) {
 
     const lockMsg = await lockedTickets(ids)
     if (lockMsg) return NextResponse.json({ error: lockMsg }, { status: 409 })
+
+    await ensureVatTuSnapshot(ids)
 
     const { data: lines, error } = await supabaseAdmin
       .from('soct_chi_tiet_vat_tu').select('id, ma_hang, don_gia').in('id_cong_viec', ids)
