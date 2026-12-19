@@ -658,7 +658,7 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
                       : 'Chỉ tách được khi có phiếu từ 2 dòng hàng hoặc SL ≥ 2 (muốn bỏ cả phiếu, bỏ tick ở thanh Chọn phiếu)'
                   }
                 >
-                  <Scissors className="w-3.5 h-3.5" /> Tách dòng
+                  <Scissors className="w-3.5 h-3.5" /> Tách vật tư
                 </Button>
                 <Button
                   variant="outline"
@@ -915,7 +915,7 @@ export function CongNoTool({ showNotification }: { showNotification: (type: 'suc
         <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
             <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5">✂ Tách dòng lên hóa đơn</h3>
+              <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5">✂ Tách vật tư lên hóa đơn</h3>
               <button onClick={() => setSplitOpen(false)} className="text-slate-400 hover:text-slate-600 text-lg leading-none">✕</button>
             </div>
             <div className="p-4 overflow-y-auto space-y-4">
