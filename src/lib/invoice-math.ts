@@ -211,7 +211,6 @@ export function solveUnitPriceFromAfterVat(
 export type PreflightIssue = {
   code:
     | 'missing_name'
-    | 'missing_mst'
     | 'missing_address'
     | 'no_items'
     | 'multi_vat'
@@ -232,7 +231,8 @@ export type PreflightResult = {
 }
 
 // Kiểm tra điều kiện bắt buộc trước khi bàn giao từ Cột 1 -> Cột 2.
-// `errors` (blocked=true): thiếu Tên đơn vị mua / MST / Địa chỉ, không có dòng hàng, nhiều thuế suất,
+// Lưu ý: KHÔNG chặn thiếu MST (một số đơn vị nhà nước/công an/cá nhân không có MST).
+// `errors` (blocked=true): thiếu Tên đơn vị mua / Địa chỉ, không có dòng hàng, nhiều thuế suất,
 // dòng trống tên hoặc SL <= 0 -> CHẶN bàn giao và cảnh báo.
 // `warnings` (blocked=false): dòng giá 0đ (không phải MF) hoặc phiếu MF nhưng tổng > 0đ -> cảnh báo kiểm tra.
 export function checkInvoicePreflight(params: {
@@ -242,7 +242,6 @@ export function checkInvoicePreflight(params: {
 }): PreflightResult {
   const issues: PreflightIssue[] = []
   const ten = String(params.buyer.ten || '').trim()
-  const mst = String(params.buyer.mst || '').trim()
   const diaChi = String(params.buyer.dia_chi || '').trim()
 
   if (!ten) {
@@ -250,13 +249,6 @@ export function checkInvoicePreflight(params: {
       code: 'missing_name',
       severity: 'error',
       message: 'Thiếu Tên đơn vị mua — cập nhật thông tin khách hàng trước khi bàn giao.',
-    })
-  }
-  if (!mst) {
-    issues.push({
-      code: 'missing_mst',
-      severity: 'error',
-      message: 'Khách hàng chưa khai báo Mã số thuế (MST) — cập nhật ở Quản lý › Khách hàng cụm/lẻ.',
     })
   }
   if (!diaChi) {

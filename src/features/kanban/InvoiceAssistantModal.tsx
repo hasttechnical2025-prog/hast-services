@@ -535,7 +535,7 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
             <div>
               <div className="t3 font-bold text-slate-400 uppercase">Mã số thuế</div>
               <div className="font-mono font-semibold text-slate-800 mt-0.5">
-                {buyer.mst ? buyer.mst : <span className="text-rose-600 font-bold">⚠ Chưa khai báo MST</span>}
+                {buyer.mst ? buyer.mst : <span className="text-slate-400 italic font-sans font-normal">Chưa khai báo MST</span>}
               </div>
             </div>
             <div>
@@ -714,10 +714,16 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                           <th className="px-2 py-2.5 text-center w-20">ĐVT</th>
                           <th className="px-2.5 py-2.5 text-right w-40">Đơn giá trước VAT</th>
                           <th className="px-2 py-2.5 text-center w-14">VAT</th>
-                          <th className="px-2.5 py-2.5 text-right w-40 bg-blue-50/80 text-blue-700">
-                            ★ {afterVatMode === 'unit' ? 'Đơn giá sau VAT' : 'Thành tiền sau VAT'}
+                          <th className="px-2.5 py-2.5 text-right w-40 bg-blue-50/80 text-blue-700 leading-tight">
+                            {afterVatMode === 'unit' ? (
+                              <>★ Đơn giá<br /><span className="normal-case font-semibold">(sau VAT)</span></>
+                            ) : (
+                              <>★ Thành tiền<br /><span className="normal-case font-semibold">(sau VAT)</span></>
+                            )}
                           </th>
-                          <th className="px-2.5 py-2.5 text-right w-32">Tổng dòng (M-Inv)</th>
+                          <th className="px-2.5 py-2.5 text-right w-32 leading-tight">
+                            Tổng dòng<br /><span className="normal-case font-semibold whitespace-nowrap">(M-Inv)</span>
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 bg-white">
@@ -853,10 +859,10 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                       </tbody>
                     </table>
                   </div>
-                  <p className="t3 text-slate-500">
-                    💡 Gõ thẳng số sau thuế vào cột xanh dương — hệ thống tự chia ngược ra đơn giá trước VAT (tối đa {INVOICE_MAX_DECIMALS} chữ số thập phân) khớp từng đồng với M-Invoice.
-                    Vật tư chưa đổi tên vẫn giữ tự ghép <b>Tên - Mã</b> khi lên hóa đơn.
-                  </p>
+                  <div className="t3 text-slate-500 space-y-0.5 leading-relaxed">
+                    <div>💡 Gõ số sau thuế vào cột xanh dương — hệ thống tự chia ngược ra đơn giá trước VAT (lên đến {INVOICE_MAX_DECIMALS} chữ số thập phân).</div>
+                    <div>Vật tư chưa đổi tên vẫn giữ tự động ghép <b>Tên - Mã</b>.</div>
+                  </div>
                 </>
               ) : (
                 /* Bảng CHỈ ĐỌC gọn gàng cho Cột 2 (KTHC) & Cột 3/4 — 0 nút Copy */
@@ -911,7 +917,7 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
           {/* Tổng cộng tài chính — chuẩn từng dòng M-Invoice, KHÔNG có nút sửa làm tròn */}
           <div className="bg-slate-50/70 p-4 rounded-lg border border-slate-200/80 flex flex-col gap-1.5">
             <div className="flex justify-between items-center text-xs text-slate-500">
-              <span>Cộng tiền hàng (trước thuế — chuẩn từng dòng M-Invoice):</span>
+              <span>Cộng tiền hàng (trước thuế):</span>
               <span className="font-mono font-bold text-slate-700">{fmtMoney(totals.truocVat)} đ</span>
             </div>
             <div className="flex justify-between items-center text-xs text-slate-500">
@@ -927,7 +933,7 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
               </div>
             )}
             <div className="flex justify-between items-center gap-2 text-sm border-t border-dashed border-slate-200 pt-2 font-bold text-slate-800">
-              <span>TỔNG CỘNG THANH TOÁN (khớp 100% M-Invoice):</span>
+              <span>TỔNG CỘNG THANH TOÁN:</span>
               <span className="font-mono text-blue-700 text-base">{fmtMoney(totals.tong)} đ</span>
             </div>
           </div>

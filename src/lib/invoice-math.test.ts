@@ -110,7 +110,7 @@ describe('solveUnitPriceFromAfterVat (hỗ trợ tối đa 5 chữ số thập p
 })
 
 describe('checkInvoicePreflight', () => {
-  it('chặn khi thiếu MST, địa chỉ, tên đơn vị hoặc nhiều thuế suất', () => {
+  it('chặn khi thiếu tên đơn vị, địa chỉ hoặc nhiều thuế suất; không chặn thiếu MST', () => {
     const r = checkInvoicePreflight({
       buyer: { ten: '', mst: '', dia_chi: '' },
       items: [
@@ -120,8 +120,16 @@ describe('checkInvoicePreflight', () => {
     })
     expect(r.blocked).toBe(true)
     expect(r.errors.map(e => e.code)).toEqual(
-      expect.arrayContaining(['missing_name', 'missing_mst', 'missing_address', 'multi_vat'])
+      expect.arrayContaining(['missing_name', 'missing_address', 'multi_vat'])
     )
+
+    // Đơn vị không có MST (cơ quan nhà nước / công an) vẫn cho bàn giao bình thường
+    const noMst = checkInvoicePreflight({
+      buyer: { ten: 'Bộ Tư lệnh cảnh vệ - Bộ Công an', mst: '', dia_chi: 'Hà Nội' },
+      items: [{ ten_hang: 'Mực in TN628', so_luong: 2, don_gia: 2314815, vat: 8 }],
+    })
+    expect(noMst.blocked).toBe(false)
+    expect(noMst.issues).toHaveLength(0)
   })
 
   it('chỉ cảnh báo (không chặn) khi có dòng đơn giá 0đ trên phiếu thường', () => {
