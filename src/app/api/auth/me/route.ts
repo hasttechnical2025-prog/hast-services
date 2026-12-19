@@ -15,7 +15,7 @@ export async function GET() {
 
     const { data, error } = await supabaseAdmin
       .from('soct_users')
-      .select('id, full_name, role, telegram_id, is_active, can_tra_kho')
+      .select('id, full_name, role, telegram_id, is_active, can_tra_kho, can_bbgd_thue, can_quet_bao_tri')
       .eq('id', session.id)
       .single()
 
@@ -29,7 +29,15 @@ export async function GET() {
     if (!user.telegram_id) {
       try { telegram_link_token = createTelegramLinkToken(user.id) } catch { /* bỏ qua nếu thiếu env */ }
     }
-    return NextResponse.json({ data: { ...user, can_tra_kho: !!user.can_tra_kho, telegram_link_token } })
+    return NextResponse.json({
+      data: {
+        ...user,
+        can_tra_kho: !!user.can_tra_kho,
+        can_bbgd_thue: !!user.can_bbgd_thue,
+        can_quet_bao_tri: user.can_quet_bao_tri !== false,
+        telegram_link_token,
+      },
+    })
   } catch (error: any) {
     console.error('Error fetching session user:', error)
     return NextResponse.json({ error: 'Lỗi hệ thống' }, { status: 500 })

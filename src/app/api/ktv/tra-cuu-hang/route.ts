@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
-import { requireKtvTraKho } from '@/lib/ktv-kho-auth'
+import { requireKtvPerm } from '@/lib/ktv-kho-auth'
 import { filterKhoItems, type KhoSearchItem } from '@/lib/ktv-tra-cuu'
 
 // GET /api/ktv/tra-cuu-hang?q=...
@@ -9,7 +9,7 @@ import { filterKhoItems, type KhoSearchItem } from '@/lib/ktv-tra-cuu'
 // TUYỆT ĐỐI KHÔNG trả các cột giá (gia_niem_yet / gia_nhan_vien / gia_quan_ly).
 export async function GET(request: Request) {
   try {
-    const auth = await requireKtvTraKho()
+    const auth = await requireKtvPerm('can_tra_kho')
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
 
     const q = (new URL(request.url).searchParams.get('q') || '').trim()

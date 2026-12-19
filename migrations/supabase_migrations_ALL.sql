@@ -1610,3 +1610,11 @@ CREATE INDEX IF NOT EXISTS idx_cskh_log_hen ON public.soct_cskh_log (ngay_hen);
 -- Migration 114: Công tắc phân quyền Tra cứu hàng hóa & Lập BBGĐ máy thuê cho KTV trên /ktv
 ALTER TABLE public.soct_users
   ADD COLUMN IF NOT EXISTS can_tra_kho BOOLEAN NOT NULL DEFAULT false;
+
+-- Migration 115: Tách độc lập 3 quyền /ktv (can_quet_bao_tri, can_bbgd_thue, can_tra_kho)
+ALTER TABLE public.soct_users
+  ADD COLUMN IF NOT EXISTS can_bbgd_thue BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS can_quet_bao_tri BOOLEAN NOT NULL DEFAULT true;
+UPDATE public.soct_users
+  SET can_bbgd_thue = true
+  WHERE role = 'ktv' AND can_tra_kho = true;

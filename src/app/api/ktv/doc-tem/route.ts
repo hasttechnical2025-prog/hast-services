@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { requireKtvTraKho } from '@/lib/ktv-kho-auth'
+import { requireRole } from '@/lib/session'
+import { requireKtvPerm } from '@/lib/ktv-kho-auth'
 import { geminiVisionText, GeminiNoKeyError } from '@/lib/ai/gemini'
 
 export const runtime = 'nodejs'
@@ -23,8 +24,9 @@ const PROMPT_MACHINE =
 // Dùng Gemini Vision đọc ảnh tem linh kiện (tra kho) hoặc tem serial máy (lập BBGĐ).
 export async function POST(request: Request) {
   try {
-    const auth = await requireKtvTraKho()
-    if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
+    // Kiểm tra đăng nhập KTV TRƯỚC khi đọc body FormData
+    const session = await requireRole('ktv')
+    if (!session) return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 })
 
     const form = await request.formData()
     const file = form.get('file')
@@ -36,6 +38,10 @@ export async function POST(request: Request) {
     if (kind !== 'part' && kind !== 'machine') {
       return NextResponse.json({ error: 'Loại đọc tem không hợp lệ' }, { status: 400 })
     }
+
+    // Kiểm đúng quyền tương ứng: tem linh kiện -> can_tra_kho; tem serial -> can_bbgd_thue
+    const auth = await requireKtvPerm(kind === 'part' ? 'can_tra_kho' : 'can_bbgd_thue')
+    if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
     if (file.size <= 0 || file.size > MAX_BYTES) {
       return NextResponse.json({ error: 'Ảnh quá lớn (tối đa 6MB). Vui lòng chụp lại.' }, { status: 400 })
     }

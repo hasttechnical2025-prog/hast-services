@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
+import { ktvHasPerm } from '@/lib/ktv-kho-auth'
 import { broadcastJobsChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 import { LOAI_HD_BAO_TRI } from '@/lib/bao-tri'
@@ -57,6 +58,9 @@ export async function POST(request: Request) {
   try {
     const session = await requireRole('admin', 'tech_admin', 'ktv')
     if (!session) return NextResponse.json({ error: 'Không có quyền thực hiện thao tác này' }, { status: 401 })
+    if (session.role === 'ktv' && !(await ktvHasPerm(session.id, 'can_quet_bao_tri'))) {
+      return NextResponse.json({ error: 'Bạn chưa được cấp quyền Quét sổ bảo trì.' }, { status: 403 })
+    }
 
     const body = await request.json()
     const rawItems: { ma_may: string; buoi: string }[] = Array.isArray(body?.items) ? body.items : []

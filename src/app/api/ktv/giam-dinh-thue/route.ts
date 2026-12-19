@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
-import { requireKtvTraKho } from '@/lib/ktv-kho-auth'
+import { requireKtvPerm } from '@/lib/ktv-kho-auth'
 import { logAudit } from '@/lib/audit'
 
 const ALL_FIELDS = [
@@ -46,7 +46,7 @@ type KhRow = {
 // GET ?suggest=1   -> danh sách gợi ý khách hàng/máy + NV kinh doanh từ dữ liệu thật của HAST.
 export async function GET(request: Request) {
   try {
-    const auth = await requireKtvTraKho()
+    const auth = await requireKtvPerm('can_bbgd_thue')
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
 
     const { searchParams } = new URL(request.url)
@@ -126,7 +126,7 @@ export async function GET(request: Request) {
 // KTV không tải .docx; văn phòng mở /qlkt/kho-hang/may-thue để xem, chỉnh sửa và xuất Word khi cần in.
 export async function POST(request: Request) {
   try {
-    const auth = await requireKtvTraKho()
+    const auth = await requireKtvPerm('can_bbgd_thue')
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
 
     const body = await request.json()
