@@ -11,16 +11,17 @@ export const runtime = 'nodejs'
 // theo thứ tự MỚI (danh sách modal đã gộp dòng trùng mã+giá). Ghi thu_tu = vị trí nhóm cho mọi dòng gốc.
 // Chỉ khi phiếu CÒN ở "Chờ xuất HĐ" (khóa sau khi bàn giao kế toán, như sửa tên/giá).
 
-const keyOf = (ma: any, gia: any) => `${String(ma ?? '')}_${Number(gia) || 0}`
+const keyOf = (id: string, ma: string | null, gia: number | null) =>
+  ma === 'PHIBT' ? `PHIBT__${id}` : `${String(ma ?? '')}_${Number(gia) || 0}`
 
 async function lockedTickets(ticketIds: string[]): Promise<string | null> {
   if (ticketIds.length === 0) return null
   const { data, error } = await supabaseAdmin
     .from('soct_cong_viec').select('id, report, trang_thai_hd').in('id', ticketIds)
   if (error) throw error
-  const locked = (data || []).filter((t: any) => t.trang_thai_hd !== 'Chờ xuất HĐ')
+  const locked = (data || []).filter((t: { trang_thai_hd: string }) => t.trang_thai_hd !== 'Chờ xuất HĐ')
   if (locked.length === 0) return null
-  const rep = locked.map((t: any) => t.report || t.id).slice(0, 3).join(', ')
+  const rep = locked.map((t: { id: string; report: string | null }) => t.report || t.id).slice(0, 3).join(', ')
   return `Phiếu đã chuyển sang kế toán — không đổi thứ tự được (${rep}${locked.length > 3 ? '…' : ''}). Kéo thẻ về cột "Chờ lên hóa đơn" trước.`
 }
 
@@ -41,8 +42,9 @@ export async function PUT(request: Request) {
       .from('soct_chi_tiet_vat_tu').select('id, ma_hang, don_gia').in('id_cong_viec', ids)
     if (error) throw error
 
-    for (const l of (lines || []) as any[]) {
-      let ord = order.indexOf(keyOf(l.ma_hang, l.don_gia))
+    for (const l of (lines || []) as { id: string; ma_hang: string | null; don_gia: number | null }[]) {
+      let ord = order.indexOf(keyOf(l.id, l.ma_hang, l.don_gia))
+      if (ord < 0) ord = order.indexOf(`${String(l.ma_hang ?? '')}_${Number(l.don_gia) || 0}`)
       if (ord < 0) ord = order.length // nhóm lạ (nếu có) đẩy xuống cuối
       const { error: e2 } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').update({ thu_tu: ord }).eq('id', l.id)
       if (e2) throw e2
@@ -52,8 +54,8 @@ export async function PUT(request: Request) {
     await broadcastJobsChanged()
     await broadcastCongNoChanged()
     return NextResponse.json({ success: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error vat-tu-thu-tu:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi máy chủ' }, { status: 500 })
   }
 }

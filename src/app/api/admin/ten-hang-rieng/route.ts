@@ -11,20 +11,30 @@ export const runtime = 'nodejs'
 //  - 'khach'   : lưu MẪU theo khách (soct_ten_hang_rieng: ten_hang và/hoặc don_gia). KHÔNG tự áp.
 //  - 'ap_khach': áp MẪU của khách vào các dòng phiếu (bấm nút -> buộc rà soát, không tự điền ngầm).
 
-// Áp {ma_hang -> {ten?, gia?, thu_tu?}} vào dòng vật tư của ticketIds. ten: chuỗi (rỗng = trả tên
-// kho) | undefined (giữ nguyên). gia: số | undefined (giữ nguyên). thu_tu: số (thứ tự dòng theo
-// Excel) | undefined (giữ nguyên). Ghi cả thanh_tien = don_gia * so_luong.
-async function applyToLines(ticketIds: string[], byMa: Map<string, { ten?: string; gia?: number; thu_tu?: number; dvt?: string }>) {
-  if (byMa.size === 0) return
+// Áp danh sách cập nhật vào dòng vật tư của ticketIds.
+// Ưu tiên khớp chính xác theo `line_ids` (chỉ trong phạm vi ticketIds — fix bug trùng ma_hang / PHIBT).
+// Nếu item không có line_ids (nhập Excel / caller cũ) thì fallback khớp theo `ma_hang`.
+// Ghi cả thanh_tien = don_gia * so_luong (giữ nguyên độ chính xác thập phân).
+async function applyToLines(
+  ticketIds: string[],
+  byMa: Map<string, { ten?: string; gia?: number; thu_tu?: number; dvt?: string }>,
+  byLineId?: Map<string, { ten?: string; gia?: number; thu_tu?: number; dvt?: string }>
+) {
+  if (byMa.size === 0 && (!byLineId || byLineId.size === 0)) return
   const { data: lines, error } = await supabaseAdmin
     .from('soct_chi_tiet_vat_tu').select('id, ma_hang, so_luong').in('id_cong_viec', ticketIds)
   if (error) throw error
-  for (const l of (lines || []) as any[]) {
-    const u = byMa.get(l.ma_hang)
+  let touchedPrice = false
+  for (const l of (lines || []) as { id: string; ma_hang: string; so_luong: number }[]) {
+    const u = (byLineId && byLineId.get(l.id)) || byMa.get(l.ma_hang)
     if (!u) continue
-    const patch: any = {}
+    const patch: Record<string, string | number | null> = {}
     if (u.ten !== undefined) patch.ten_hang_hd = String(u.ten).trim() || null
-    if (u.gia !== undefined && Number.isFinite(u.gia)) { patch.don_gia = u.gia; patch.thanh_tien = u.gia * (Number(l.so_luong) || 0) }
+    if (u.gia !== undefined && Number.isFinite(u.gia)) {
+      patch.don_gia = u.gia
+      patch.thanh_tien = u.gia * (Number(l.so_luong) || 0)
+      touchedPrice = true
+    }
     if (u.thu_tu !== undefined && Number.isFinite(u.thu_tu)) patch.thu_tu = u.thu_tu
     if (u.dvt !== undefined) patch.don_vi_tinh = String(u.dvt).trim() || null
     if (Object.keys(patch).length) {
@@ -32,26 +42,48 @@ async function applyToLines(ticketIds: string[], byMa: Map<string, { ten?: strin
       if (e2) throw e2
     }
   }
+  // Bỏ khoản làm tròn cũ khi sửa giá ở Cột 1 (đơn giá đã chia ngược chuẩn từng đồng M-Invoice).
+  if (touchedPrice) {
+    await supabaseAdmin.from('soct_cong_viec').update({ lam_tron: 0 }).in('id', ticketIds)
+  }
 }
 
-// Chặn sửa tên/giá khi phiếu ĐÃ CHUYỂN SANG KẾ TOÁN (không còn ở "Chờ xuất HĐ").
-// Bịt kẽ hở: gọi API trực tiếp, hoặc modal mở sẵn bị "kẹt" khi người khác đã kéo thẻ đi.
-// Áp cho MỌI role (kể cả admin) cho nhất quán — muốn sửa thì kéo thẻ về cột "Chờ lên hóa đơn" trước.
-// Trả về chuỗi lỗi nếu có phiếu bị khóa, ngược lại null.
-async function lockedTickets(ticketIds: string[]): Promise<string | null> {
+// Chặn sửa tên/giá khi phiếu ĐÃ CHUYỂN SANG KẾ TOÁN (không còn ở "Chờ xuất HĐ"),
+// hoặc đang bị đồng nghiệp khóa (khi không phải admin).
+async function lockedTickets(ticketIds: string[], userId: string, role: string): Promise<string | null> {
   if (ticketIds.length === 0) return null
   const { data, error } = await supabaseAdmin
-    .from('soct_cong_viec').select('id, report, trang_thai_hd').in('id', ticketIds)
+    .from('soct_cong_viec').select('id, report, trang_thai_hd, khoa_boi').in('id', ticketIds)
   if (error) throw error
-  const locked = (data || []).filter((t: any) => t.trang_thai_hd !== 'Chờ xuất HĐ')
-  if (locked.length === 0) return null
-  const rep = locked.map((t: any) => t.report || t.id).slice(0, 3).join(', ')
-  return `Phiếu đã chuyển sang kế toán — không sửa được (${rep}${locked.length > 3 ? '…' : ''}). Kéo thẻ về cột "Chờ lên hóa đơn" trước khi sửa.`
+  const rows = (data || []) as { id: string; report: string | null; trang_thai_hd: string; khoa_boi: string | null }[]
+  const locked = rows.filter(t => t.trang_thai_hd !== 'Chờ xuất HĐ')
+  if (locked.length > 0) {
+    const rep = locked.map(t => t.report || t.id).slice(0, 3).join(', ')
+    return `Phiếu đã chuyển sang kế toán — không sửa được (${rep}${locked.length > 3 ? '…' : ''}). Kéo thẻ về cột "Chờ lên hóa đơn" trước khi sửa.`
+  }
+  if (role !== 'admin') {
+    const byOther = rows.find(t => t.khoa_boi && t.khoa_boi !== userId)
+    if (byOther) {
+      return 'Phiếu đang được đồng nghiệp khóa — không sửa được.'
+    }
+  }
+  return null
 }
 
-const parseGia = (v: any): number | undefined => {
+// Parse đơn giá linh hoạt: hỗ trợ số JS (1388888.88889), chuỗi chuẩn Mỹ (1388888.89),
+// và chuỗi kiểu Việt Nam (1.388.888,88889). Giữ tối đa 5 chữ số thập phân.
+const parseGia = (v: unknown): number | undefined => {
   if (v === '' || v === null || v === undefined) return undefined
-  const n = Number(String(v).replace(/[^\d.-]/g, ''))
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
+  let s = String(v).trim().replace(/[^\d.,-]/g, '')
+  if (!s) return undefined
+  if (s.includes(',')) {
+    s = s.replace(/\./g, '').replace(',', '.')
+  } else {
+    const parts = s.split('.')
+    if (parts.length > 2) s = parts.join('')
+  }
+  const n = Number(s)
   return Number.isFinite(n) ? n : undefined
 }
 
@@ -66,30 +98,44 @@ export async function PUT(request: Request) {
     if (pham_vi === 'hoa_don') {
       const ids: string[] = Array.isArray(body.ticket_ids) ? body.ticket_ids : []
       if (ids.length === 0) return NextResponse.json({ error: 'Thiếu phiếu' }, { status: 400 })
-      const lockMsg = await lockedTickets(ids)
+      const lockMsg = await lockedTickets(ids, session.id, session.role)
       if (lockMsg) return NextResponse.json({ error: lockMsg }, { status: 409 })
-      // Chấp nhận 1 mục (ma_hang + ten_hang?/don_gia?) hoặc mảng items (nhập Excel).
+      // Chấp nhận 1 mục hoặc mảng items (sửa hàng loạt trong modal / nhập Excel).
       const items = Array.isArray(body.items) ? body.items
-        : [{ ma_hang: body.ma_hang, ten_hang: body.ten_hang, don_gia: body.don_gia, don_vi_tinh: body.don_vi_tinh }]
+        : [{ line_ids: body.line_ids, ma_hang: body.ma_hang, ten_hang: body.ten_hang, don_gia: body.don_gia, don_vi_tinh: body.don_vi_tinh }]
       const byMa = new Map<string, { ten?: string; gia?: number; thu_tu?: number; dvt?: string }>()
+      const byLineId = new Map<string, { ten?: string; gia?: number; thu_tu?: number; dvt?: string }>()
+      const tplByMa = new Map<string, { ten?: string; gia?: number; dvt?: string }>()
       for (const it of items) {
         const ma = String(it.ma_hang || '').trim()
-        if (!ma) continue
+        const lineIds: string[] = Array.isArray(it.line_ids) ? it.line_ids.map(String).filter(Boolean) : []
+        if (!ma && lineIds.length === 0) continue
         const tt = Number(it.thu_tu)
-        byMa.set(ma, {
+        const patchSpec = {
           ten: it.ten_hang !== undefined ? String(it.ten_hang) : undefined,
           gia: parseGia(it.don_gia),
-          thu_tu: it.thu_tu !== undefined && Number.isFinite(tt) ? tt : undefined, // vị trí dòng Excel -> thứ tự
-          dvt: it.don_vi_tinh !== undefined ? String(it.don_vi_tinh) : undefined,   // ĐVT (rỗng -> null -> "Cái")
-        })
+          thu_tu: it.thu_tu !== undefined && Number.isFinite(tt) ? tt : undefined,
+          dvt: it.don_vi_tinh !== undefined ? String(it.don_vi_tinh) : undefined,
+        }
+        if (lineIds.length > 0) {
+          for (const lid of lineIds) byLineId.set(lid, patchSpec)
+        } else if (ma) {
+          byMa.set(ma, patchSpec)
+        }
+        // Dành cho lưu mẫu khách: gom theo ma_hang (bỏ PHIBT vì mỗi máy 1 tên riêng).
+        if (ma && ma !== 'PHIBT') {
+          tplByMa.set(ma, { ten: patchSpec.ten, gia: patchSpec.gia, dvt: patchSpec.dvt })
+        }
       }
-      if (byMa.size === 0) return NextResponse.json({ error: 'Không có mã hàng hợp lệ' }, { status: 400 })
-      await applyToLines(ids, byMa)
+      if (byMa.size === 0 && byLineId.size === 0) {
+        return NextResponse.json({ error: 'Không có dòng hàng hợp lệ' }, { status: 400 })
+      }
+      await applyToLines(ids, byMa, byLineId)
 
-      // Nhập Excel kèm scope_key -> LƯU LUÔN MẪU cho khách (tên/giá/ĐVT) để kỳ sau tự áp.
+      // Khi kèm scope_key -> LƯU LUÔN MẪU cho khách (tên/giá/ĐVT) để kỳ sau áp nhanh.
       const scopeSave = String(body.scope_key || '').trim()
-      if (scopeSave) {
-        const rows = [...byMa.entries()].map(([ma, u]) => ({
+      if (scopeSave && tplByMa.size > 0) {
+        const rows = [...tplByMa.entries()].map(([ma, u]) => ({
           scope_key: scopeSave, ma_hang: ma,
           ten_hang: u.ten !== undefined ? (String(u.ten).trim() || null) : null,
           don_gia: u.gia !== undefined && Number.isFinite(u.gia) ? u.gia : null,
@@ -101,7 +147,8 @@ export async function PUT(request: Request) {
           if (eT) throw eT
         }
       }
-      await logAudit(session, 'Sửa tên/giá/ĐVT hàng (hóa đơn)', `${byMa.size} mã · ${ids.length} phiếu${scopeSave ? ' + lưu mẫu khách' : ''}`)
+      const touchedCount = byLineId.size > 0 ? items.length : byMa.size
+      await logAudit(session, 'Sửa tên/giá/ĐVT hàng (hóa đơn)', `${touchedCount} dòng · ${ids.length} phiếu${scopeSave ? ' + lưu mẫu khách' : ''}`)
 
     } else if (pham_vi === 'khach') {
       const scope_key = String(body.scope_key || '').trim()
@@ -110,17 +157,22 @@ export async function PUT(request: Request) {
       // (chỉ lưu mẫu, không đụng dữ liệu công nợ) -> hết cảnh nháy "Đang tải công nợ" N lần.
       if (Array.isArray(body.items)) {
         if (!scope_key) return NextResponse.json({ error: 'Thiếu khách' }, { status: 400 })
-        const rows = (body.items as any[]).map(it => {
+        const dedup = new Map<string, { scope_key: string; ma_hang: string; ten_hang: string | null; don_gia: number | null; don_vi_tinh: string | null; updated_at: string }>()
+        for (const it of body.items as Record<string, unknown>[]) {
           const ma = String(it.ma_hang || '').trim()
-          if (!ma) return null
-          return {
+          if (!ma || ma === 'PHIBT') continue
+          const row = {
             scope_key, ma_hang: ma,
             ten_hang: it.ten_hang !== undefined ? (String(it.ten_hang).trim() || null) : null,
             don_gia: parseGia(it.don_gia) ?? null,
             don_vi_tinh: it.don_vi_tinh !== undefined ? (String(it.don_vi_tinh).trim() || null) : null,
             updated_at: new Date().toISOString(),
           }
-        }).filter((r): r is NonNullable<typeof r> => !!r && (r.ten_hang != null || r.don_gia != null || r.don_vi_tinh != null))
+          if (row.ten_hang != null || row.don_gia != null || row.don_vi_tinh != null) {
+            dedup.set(ma, row)
+          }
+        }
+        const rows = [...dedup.values()]
         if (rows.length) {
           const { error } = await supabaseAdmin.from('soct_ten_hang_rieng').upsert(rows, { onConflict: 'scope_key,ma_hang' })
           if (error) throw error
@@ -148,7 +200,7 @@ export async function PUT(request: Request) {
       // giá trị người dùng vừa nhập. Chặn nếu phiếu đã chuyển kế toán. ticket_ids do client gửi kèm.
       const ids: string[] = Array.isArray(body.ticket_ids) ? body.ticket_ids : []
       if (ids.length > 0) {
-        const lockMsg = await lockedTickets(ids)
+        const lockMsg = await lockedTickets(ids, session.id, session.role)
         if (lockMsg) return NextResponse.json({ error: lockMsg }, { status: 409 })
         const byMa = new Map<string, { ten?: string; gia?: number; thu_tu?: number; dvt?: string }>()
         byMa.set(ma_hang, {
@@ -164,12 +216,12 @@ export async function PUT(request: Request) {
       const ids: string[] = Array.isArray(body.ticket_ids) ? body.ticket_ids : []
       const scope_key = String(body.scope_key || '').trim()
       if (ids.length === 0 || !scope_key) return NextResponse.json({ error: 'Thiếu phiếu / khách' }, { status: 400 })
-      const lockMsg = await lockedTickets(ids)
+      const lockMsg = await lockedTickets(ids, session.id, session.role)
       if (lockMsg) return NextResponse.json({ error: lockMsg }, { status: 409 })
       const { data: tpl } = await supabaseAdmin.from('soct_ten_hang_rieng')
         .select('ma_hang, ten_hang, don_gia, don_vi_tinh').eq('scope_key', scope_key)
       const byMa = new Map<string, { ten?: string; gia?: number; thu_tu?: number; dvt?: string }>()
-      for (const t of (tpl || []) as any[]) {
+      for (const t of (tpl || []) as { ma_hang: string; ten_hang: string | null; don_gia: number | null; don_vi_tinh: string | null }[]) {
         byMa.set(t.ma_hang, {
           ten: t.ten_hang != null ? String(t.ten_hang) : undefined,
           gia: t.don_gia != null ? Number(t.don_gia) : undefined,
@@ -193,9 +245,15 @@ export async function PUT(request: Request) {
       if (ids.length > 0) {
         const { data: kho } = await supabaseAdmin.from('soct_kho_hang').select('ten_hang').eq('ma_hang', ma_hang).maybeSingle()
         if (kho?.ten_hang && String(kho.ten_hang).trim()) {
-          const lockMsg = await lockedTickets(ids)
+          const lockMsg = await lockedTickets(ids, session.id, session.role)
           if (lockMsg) return NextResponse.json({ error: lockMsg }, { status: 409 })
-          await applyToLines(ids, new Map([[ma_hang, { ten: '' }]])) // ten '' -> ten_hang_hd = null -> hiện tên kho
+          const lineIds: string[] = Array.isArray(body.line_ids) ? body.line_ids.map(String).filter(Boolean) : []
+          if (lineIds.length > 0) {
+            const byLine = new Map(lineIds.map(lid => [lid, { ten: '' }]))
+            await applyToLines(ids, new Map(), byLine)
+          } else {
+            await applyToLines(ids, new Map([[ma_hang, { ten: '' }]])) // ten '' -> ten_hang_hd = null -> hiện tên kho
+          }
           reverted = true
         }
       }
@@ -211,9 +269,9 @@ export async function PUT(request: Request) {
     await broadcastJobsChanged()
     await broadcastCongNoChanged()
     return NextResponse.json({ success: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error ten-hang-rieng:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi máy chủ' }, { status: 500 })
   }
 }
 
@@ -229,8 +287,8 @@ export async function GET(request: Request) {
       .from('soct_ten_hang_rieng').select('ma_hang, ten_hang, don_gia, don_vi_tinh').eq('scope_key', scope_key)
     if (error) throw error
     return NextResponse.json({ data: data || [] })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error GET ten-hang-rieng:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi máy chủ' }, { status: 500 })
   }
 }

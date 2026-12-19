@@ -1,9 +1,20 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
-import { Copy, AlertCircle, CheckCircle, Clock, ArrowRight, User, Users, Hash, CheckSquare, Layers, FileText, RefreshCw, Landmark, Pencil, Download, Upload, Info, GripVertical, Send, Lock, LockOpen, Scissors } from "lucide-react"
-import { SearchInput, DateRangeField, MoneyInput } from "@/ui"
+import { AlertCircle, CheckCircle, Clock, ArrowRight, User, Users, Hash, CheckSquare, Layers, FileText, RefreshCw, Landmark, Download, Upload, Info, Send, Lock, LockOpen, Scissors } from "lucide-react"
+import { SearchInput, DateRangeField, fmtMoneyDec } from "@/ui"
 import { exportRowsToExcel } from "@/lib/excel"
+import {
+  aggVatTu,
+  tenHangKeToan,
+  lineMath,
+  calcInvoiceTotals,
+  solveUnitPriceFromAfterVat,
+  checkInvoicePreflight,
+  INVOICE_MAX_DECIMALS,
+  type AggVatTuRow,
+} from "@/lib/invoice-math"
+import InvoiceAssistantModal, { type SaveBatchItem } from "./InvoiceAssistantModal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import MonthField from "@/components/MonthField"
@@ -144,37 +155,6 @@ const cardMinvoiceExported = (tickets: Ticket[]) => tickets.length > 0 && ticket
 // Thẻ CHỜ ĐỐI CHIẾU = đã xuất file nhưng CHƯA có số HĐ thật -> nuôi banner đếm + badge cảnh báo.
 const cardMinvoicePending = (tickets: Ticket[]) => cardMinvoiceExported(tickets) && !tickets.some(t => t.so_hoa_don)
 
-// Gộp vật tư theo (mã hàng + đơn giá), bỏ dòng đã trả về kho, SẮP theo thu_tu. Dùng cho export M-invoice.
-// ghepMa = dòng có bản ghi kho (vật tư thật) VÀ chưa đặt tên riêng (ten_hang_hd rỗng) -> tự ghép mã.
-function aggVatTu(vtList: VatTu[]) {
-  const map: Record<string, { ma_hang: string; ten_hang: string; so_luong: number; don_gia: number; vat: number; dvt: string; ghepMa: boolean; _ord: number }> = {}
-  vtList.filter(v => !v.da_tra).forEach(v => {
-    // Mã dịch vụ ảo PHIBT (phí bảo trì) dạng "mỗi máy 1 dòng": mỗi dòng giữ RIÊNG theo id -> KHÔNG gộp
-    // dù cùng model+đơn giá (khách đòi tách từng máy). Vật tư kho thật vẫn gộp theo mã+đơn giá như cũ.
-    const k = v.ma_hang === 'PHIBT' ? `PHIBT__${v.id}` : `${v.ma_hang}_${Number(v.don_gia) || 0}`
-    if (!map[k]) map[k] = { ma_hang: v.ma_hang, ten_hang: v.ten_hd || v.soct_kho_hang?.ten_hang || v.ma_hang, so_luong: 0, don_gia: v.don_gia, vat: v.vat, dvt: v.don_vi_tinh || '', ghepMa: !!v.soct_kho_hang && !(v.ten_hang_hd && String(v.ten_hang_hd).trim()), _ord: Number.POSITIVE_INFINITY }
-    map[k].so_luong += v.so_luong
-    map[k]._ord = Math.min(map[k]._ord, Number(v.thu_tu ?? 1e9))
-  })
-  return Object.values(map).sort((a, b) => a._ord - b._ord)
-}
-
-// Tên hàng cho KẾ TOÁN: kế toán yêu cầu mã hàng hiện TRÊN TÊN hóa đơn (cột Tên hàng in ra HĐĐT,
-// cột Mã hàng thường không in) -> ghép "Tên - Mã". CHỈ tự ghép cho dòng dùng TÊN KHO gốc (ghepMa),
-// tức chưa ai sửa tên. Tên TỰ ĐẶT / ÁP MẪU KHÁCH (đã ghi ten_hang_hd) và dòng DỊCH VỤ Thuê/CPC
-// (không có kho) -> GIỮ NGUYÊN, để user tự quyết trường hợp không muốn mã. Chống NHÂN ĐÔI: nếu tên
-// đã chứa mã ở BẤT KỲ dạng nào (ngoặc "Trục lăn (9J07330102)", gạch, hay trần) thì không thêm —
-// so khớp sau khi bỏ hết ký tự không phải chữ/số và viết hoa.
-function tenHangKeToan(ten: string, ma: string, ghepMa: boolean): string {
-  const t = String(ten || '').trim()
-  const m = String(ma || '').trim()
-  if (!ghepMa || !m) return t
-  const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
-  const nm = norm(m)
-  if (nm && norm(t).includes(nm)) return t
-  return `${t} - ${m}`
-}
-
 // 32 cột đúng mẫu import M-invoice (Sheet1). GIỮ NGUYÊN thứ tự & chữ (kể cả lỗi chính tả gốc).
 const MINV_HEADERS = ['Ký hiệu(*)', 'Số đơn hàng(*)', 'Ngày hoá đơn(*)', 'Đơn vị tiền tệ(*)', 'Tên người mua', 'Mã Người mua', 'Tên đơn vị mua', 'Mã số thuê', 'Địa chỉ(*)', 'HTTT(*)', 'Email', 'Tỷ giá(*)', 'STK Người mua', 'Ngân hàng Người mua', 'Tính chất(*)', 'Số thứ tự(*)', 'Mã hàng', 'Tên hàng(*)', 'Đơn vị tính', 'Số lượng', 'Đơn giá', 'Thành tiền trước thuế(*)', 'PT chiết khấu', 'Tiền CK', 'Thuế(*)', 'Tiền thuế(*)', 'Tổng tiền(*)', 'Căn cước công dân', 'Mã đơn vị quan thệ ngân sách', 'Số hộ chiếu', 'Mã cửa hàng', 'Tên cửa hàng']
 
@@ -220,11 +200,10 @@ type InvBuyer = { ten: string; dia_chi: string; mst: string; ma_qhns?: string }
 type InvItem = { ten: string; dvt: string; so_luong: number; don_gia: number; vat: number }
 function InvoiceSheet({ seller, buyer, items, kyHieu, lamTron = 0 }: { seller: InvSeller; buyer: InvBuyer; items: InvItem[]; kyHieu: string; lamTron?: number }) {
   const Dash = ({ w = 120 }: { w?: number }) => <span style={{ display: 'inline-block', width: w, borderBottom: '1px dotted #94a3b8', height: '0.85em', verticalAlign: 'middle' }} />
-  const truocVat = items.reduce((s, it) => s + (Number(it.so_luong) || 0) * (Number(it.don_gia) || 0), 0)
-  const tienVat = items.reduce((s, it) => s + (Number(it.so_luong) || 0) * (Number(it.don_gia) || 0) * (Number(it.vat) || 0) / 100, 0)
-  const congTien = Math.round(truocVat)
-  const tienThue = Math.round(tienVat)
-  const tong = Math.round(truocVat + tienVat) + (Number(lamTron) || 0)
+  const totals = calcInvoiceTotals(items, lamTron)
+  const congTien = totals.truocVat
+  const tienThue = totals.tienVat
+  const tong = totals.tong
   const vatRates = [...new Set(items.filter(it => (Number(it.don_gia) || 0) > 0).map(it => Number(it.vat) || 0))]
   const multiVat = vatRates.length > 1
   const thueSuat = vatRates.length ? vatRates[0] : 0
@@ -277,7 +256,7 @@ function InvoiceSheet({ seller, buyer, items, kyHieu, lamTron = 0 }: { seller: I
           </thead>
           <tbody className="[&>tr>td]:border [&>tr>td]:border-[#9fbfe4] [&>tr>td]:px-1.5 [&>tr>td]:py-1 align-top">
             {items.map((it, i) => {
-              const tt = (Number(it.so_luong) || 0) * (Number(it.don_gia) || 0)
+              const tt = lineMath(it.so_luong, it.don_gia, it.vat).thanhTien
               const dvt0 = !String(it.dvt || '').trim(), gia0 = (Number(it.don_gia) || 0) === 0, sl0 = (Number(it.so_luong) || 0) === 0
               return (
                 <tr key={i}>
@@ -285,7 +264,7 @@ function InvoiceSheet({ seller, buyer, items, kyHieu, lamTron = 0 }: { seller: I
                   <td>{it.ten}</td>
                   <td className={`text-center ${dvt0 ? 'text-rose-600 font-semibold' : ''}`}>{String(it.dvt || '').trim() || '(trống)'}</td>
                   <td className={`text-center ${sl0 ? 'text-rose-600 font-semibold' : ''}`}>{it.so_luong}</td>
-                  <td className={`text-right ${gia0 ? 'text-rose-600 font-semibold' : ''}`}>{fmtVnd(it.don_gia)}</td>
+                  <td className={`text-right ${gia0 ? 'text-rose-600 font-semibold' : ''}`}>{fmtMoneyDec(it.don_gia, INVOICE_MAX_DECIMALS)}</td>
                   <td className="text-right">{fmtVnd(tt)}</td>
                 </tr>
               )
@@ -358,18 +337,15 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   const [selCot1, setSelCot1] = useState<Record<string, boolean>>({}) // Cột 1: thẻ đang chọn để Gộp (key = card.id). Gộp/tách lưu hd_lo xuống DB.
   const [gopBusy, setGopBusy] = useState(false)
   const [activeCard, setActiveCard] = useState<{ type: 'single' | 'group', tickets: Ticket[] } | null>(null)
+  const latestActiveRef = useRef<Ticket[] | null>(null)
   const [invoiceNum, setInvoiceNum] = useState("")
   const [completing, setCompleting] = useState(false)
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  // Sửa tên + đơn giá + ĐVT trong modal. Giữ kèm giá trị GỐC (ten0/gia0/dvt0) để khi Lưu chỉ ghi
-  // trường THỰC SỰ đổi — tránh vô tình ghi ten_hang_hd (làm rớt phần ghép "Tên - Mã") khi chỉ sửa ĐVT.
-  const [editName, setEditName] = useState<{ ma_hang: string; ten: string; gia: string; dvt: string; ten0: string; gia0: string; dvt0: string } | null>(null)
-  const [savingName, setSavingName] = useState(false)
   // Nhập Excel vật tư vào thẻ hóa đơn: cờ riêng để nút phản hồi chính xác + dải tóm tắt kết quả
   const [importingXlsx, setImportingXlsx] = useState(false)
   const [itemImportResult, setItemImportResult] = useState<{ count: number } | null>(null)
   // Đổi thẻ hóa đơn (hoặc đóng modal) -> xóa dải tóm tắt nhập Excel vật tư của thẻ trước
   useEffect(() => { setItemImportResult(null) }, [activeCard?.tickets?.[0]?.id])
+  useEffect(() => { latestActiveRef.current = activeCard ? activeCard.tickets : null }, [activeCard])
   // Import thanh toán FAST (đối ứng công nợ Cột 3)
   const [payImporting, setPayImporting] = useState(false)
   const [payResult, setPayResult] = useState<any>(null)
@@ -381,7 +357,6 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   // Bộ lọc Cột 3 (kthc/admin theo dõi công nợ)
   const [col3Pay, setCol3Pay] = useState<'all' | 'chua' | 'phan' | 'du'>('all')
   const [col3Age, setCol3Age] = useState<'all' | 'd30' | 'd15' | 'd0'>('all')
-  const [dragVtIdx, setDragVtIdx] = useState<number | null>(null) // kéo-thả sắp xếp dòng vật tư
   // Kế toán TRẢ LẠI phiếu về Cột 1 kèm lý do (cho tech_admin/staff sửa).
   const [returnTarget, setReturnTarget] = useState<{ ids: string[]; reason: string } | null>(null)
   const [returning, setReturning] = useState(false)
@@ -425,29 +400,28 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     finally { setMfExporting(false) }
   }
 
-  // Đặt tổng sau thuế mục tiêu (làm tròn) trong modal.
-  const [roundOpen, setRoundOpen] = useState(false)
-  const [roundVal, setRoundVal] = useState("")
-  const [savingRound, setSavingRound] = useState(false)
   // Ký hiệu HĐ M-invoice — kế toán tự sửa ngay trên Bảng điều phối (không phụ thuộc admin).
   const [kyHieuMinvoice, setKyHieuMinvoice] = useState("")
   const [kyHieuEdit, setKyHieuEdit] = useState("")
   const [savingKyHieu, setSavingKyHieu] = useState(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Ticket[] | null> => {
     setLoading(true)
     try {
       // Đường nóng (mount + mọi realtime refetch): CHỈ scope 'active' = cột 1 + 2 + cột 3 ≤7 ngày.
       const res = await fetch(`/api/admin/kanban-hd?scope=active&thang_nam=${thang}`)
       const j = await res.json()
+      let loadedFresh: Ticket[] | null = null
       if (res.ok) {
         const fresh: Ticket[] = j.data || []
+        loadedFresh = fresh
         setTickets(fresh)
         // Modal đang mở -> ánh xạ lại thẻ theo dữ liệu mới (gồm cả cột 3 lũy kế / cột 4 đã nạp).
         setActiveCard(prev => {
-          if (!prev) return prev
+          if (!prev) { latestActiveRef.current = null; return prev }
           const byId = new Map([...fresh, ...(col3FullRef.current || [])].map(t => [t.id, t]))
           const remapped = prev.tickets.map(t => byId.get(t.id) || t).filter(Boolean) as Ticket[]
+          latestActiveRef.current = remapped.length ? remapped : null
           return remapped.length ? { ...prev, tickets: remapped } : null
         })
       } else {
@@ -457,8 +431,10 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       fetch(`/api/admin/kanban-hd?summary=1&thang_nam=${thang}`).then(r => r.json())
         .then(s => { if (typeof s?.col3_count === 'number') setSummary({ col3: s.col3_count, col4: s.col4_count || 0 }) })
         .catch(() => {})
+      return loadedFresh
     } catch {
       showNotification('error', 'Lỗi kết nối hệ thống')
+      return null
     } finally {
       setLoading(false)
     }
@@ -605,10 +581,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     kdMove(t.id, targetState); return true
   }
 
-  // Đóng modal -> bỏ trạng thái đang sửa tên (tránh sót khi mở thẻ khác)
-  useEffect(() => { if (!activeCard) { setEditName(null); setRoundOpen(false) } }, [activeCard])
-
-  // Tính tổng tiền cho 1 mảng vật tư của các phiếu
+  // Tính tổng tiền cho 1 mảng vật tư của các phiếu (giữ cho Cột 3/4 lịch sử & Công nợ)
   const getVatTuStats = (vtList: VatTu[]) => {
     const activeVt = vtList.filter(v => !v.da_tra)
     const truocVat = activeVt.reduce((s, v) => s + v.so_luong * v.don_gia, 0)
@@ -627,14 +600,6 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     for (const t of (col4Rows || [])) if (!m.has(t.id)) m.set(t.id, t)
     return [...m.values()]
   })()
-
-  // Copy nhanh text vào clipboard
-  const handleCopy = (text: string, key: string) => {
-    navigator.clipboard.writeText(text)
-    setCopiedKey(key)
-    setTimeout(() => setCopiedKey(null), 2000)
-    showNotification('success', 'Đã copy vào bộ nhớ đệm')
-  }
 
   // Kéo thẻ (Drag Start)
   const handleDragStart = (e: React.DragEvent, cardData: { id?: string, ids?: string[], currentState: string }) => {
@@ -870,8 +835,10 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   const moveStatus = async (targetState: string, keepInvoice = false) => {
     if (!activeCard) return
     // Bàn giao kế toán (Cột 1 -> 2): LUÔN mở chốt review (soi Tên hàng/SL/ĐVT) trước khi đẩy.
+    // Ưu tiên dữ liệu vừa lưu tươi nhất (latestActiveRef) nếu modal vừa auto-save.
     if (targetState === 'Đang xử lý HĐ' && activeCard.tickets[0]?.trang_thai_hd === 'Chờ xuất HĐ') {
-      setGiaoReview({ tickets: activeCard.tickets, onConfirm: () => doMoveStatus(targetState, keepInvoice) })
+      const freshTickets = latestActiveRef.current || activeCard.tickets
+      setGiaoReview({ tickets: freshTickets, onConfirm: () => doMoveStatus(targetState, keepInvoice) })
       return
     }
     await doMoveStatus(targetState, keepInvoice)
@@ -969,104 +936,123 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     return t0.soct_khach_hang?.ma_khach_cum ? `cum:${t0.soct_khach_hang.ma_khach_cum}` : `may:${t0.id_khach_hang}`
   })()
 
-  // Lưu tên + đơn giá: 'hoa_don' (ghi thẳng dòng phiếu này) hoặc 'khach' (lưu MẪU cho khách).
-  const saveName = async (pham_vi: 'hoa_don' | 'khach') => {
-    if (!editName || !activeCard) return
-    setSavingName(true)
+  // Lưu hàng loạt Tên / ĐVT / Đơn giá / Thứ tự trong 1 request duy nhất (dùng line_ids chống ghi đè trùng mã).
+  const saveBatchLines = async (items: SaveBatchItem[], saveAsTemplate: boolean): Promise<boolean> => {
+    if (!activeCard) return false
     try {
-      // CHỈ gửi trường THỰC SỰ đổi (so với giá trị gốc). Không đổi tên -> KHÔNG gửi ten_hang -> API
-      // giữ ten_hang_hd cũ (null) -> phần ghép "Tên - Mã" vẫn còn. Tránh sửa ĐVT làm rớt mã.
-      const trim = (s: string) => String(s ?? '').trim()
+      const ticketIds = activeCard.tickets.map(t => t.id)
       const res = await fetch('/api/admin/ten-hang-rieng', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          pham_vi, ma_hang: editName.ma_hang,
-          ...(trim(editName.ten) !== trim(editName.ten0) ? { ten_hang: editName.ten } : {}),
-          ...(trim(editName.gia) !== trim(editName.gia0) ? { don_gia: editName.gia } : {}),
-          ...(trim(editName.dvt) !== trim(editName.dvt0) ? { don_vi_tinh: editName.dvt } : {}),
-          // Lưu mẫu khách: gửi kèm ticket_ids để áp NGAY vào dòng phiếu đang mở (không chỉ nhớ kỳ sau).
-          ticket_ids: activeCard.tickets.map(t => t.id),
-          ...(pham_vi === 'khach' ? { scope_key: modalScopeKey } : {}),
+          pham_vi: 'hoa_don',
+          ticket_ids: ticketIds,
+          items,
+          ...(saveAsTemplate && modalScopeKey ? { scope_key: modalScopeKey } : {}),
         }),
       })
       if (res.ok) {
-        showNotification('success', pham_vi === 'khach' ? 'Đã đổi trên hóa đơn này và lưu mẫu cho khách (kỳ sau tự dùng).' : 'Đã cập nhật hóa đơn này.')
-        setEditName(null)
-        load()
-      } else { const e = await res.json(); showNotification('error', e.error || 'Lỗi lưu') }
-    } catch { showNotification('error', 'Lỗi kết nối') } finally { setSavingName(false) }
+        const fresh = await load()
+        if (fresh) {
+          const byId = new Map(fresh.map(t => [t.id, t]))
+          latestActiveRef.current = ticketIds.map(id => byId.get(id)).filter(Boolean) as Ticket[]
+        }
+        showNotification(
+          'success',
+          saveAsTemplate
+            ? 'Đã lưu thay đổi cho hóa đơn và lưu mẫu cho khách (dùng cho các kỳ sau).'
+            : 'Đã lưu toàn bộ thay đổi hóa đơn.'
+        )
+        return true
+      }
+      const e = await res.json().catch(() => ({}))
+      showNotification('error', e.error || 'Lỗi lưu thay đổi')
+      return false
+    } catch {
+      showNotification('error', 'Lỗi kết nối')
+      return false
+    }
   }
 
-  // RESET 1 mã hàng: xóa MẪU đã lưu cho khách/cụm + đưa dòng vật tư kho về tên kho.
-  // Dòng DỊCH VỤ (không có bản ghi kho: DVTM/DVCR…) giữ nguyên tên hiện tại để không hiện mã trơ.
-  const resetName = async () => {
-    if (!editName || !activeCard) return
-    setSavingName(true)
+  // RESET 1 dòng: xóa MẪU khách của mã hàng + đưa dòng vật tư kho về tên kho gốc.
+  const resetRowTemplate = async (row: AggVatTuRow) => {
+    if (!activeCard) return
     try {
       const res = await fetch('/api/admin/ten-hang-rieng', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          pham_vi: 'reset', ma_hang: editName.ma_hang, scope_key: modalScopeKey,
+          pham_vi: 'reset',
+          ma_hang: row.ma_hang,
+          line_ids: row.line_ids,
+          scope_key: modalScopeKey,
           ticket_ids: activeCard.tickets.map(t => t.id),
         }),
       })
       if (res.ok) {
         const j = await res.json().catch(() => ({}))
-        showNotification('success', j.reverted
-          ? 'Đã xóa mẫu khách và đưa dòng về tên kho.'
-          : 'Đã xóa mẫu khách. Dòng dịch vụ giữ tên hiện tại — sửa bằng "Chỉ hóa đơn này" nếu cần.')
-        setEditName(null)
-        load()
-      } else { const e = await res.json(); showNotification('error', e.error || 'Lỗi reset') }
-    } catch { showNotification('error', 'Lỗi kết nối') } finally { setSavingName(false) }
+        showNotification(
+          'success',
+          j.reverted
+            ? 'Đã xóa mẫu khách và đưa dòng về tên kho.'
+            : 'Đã xóa mẫu khách. Dòng dịch vụ giữ tên hiện tại.'
+        )
+        await load()
+      } else {
+        const e = await res.json().catch(() => ({}))
+        showNotification('error', e.error || 'Lỗi reset')
+      }
+    } catch {
+      showNotification('error', 'Lỗi kết nối')
+    }
   }
 
   // Áp MẪU tên/giá đã lưu của khách vào các dòng của phiếu này (bấm nút -> ghi vào dòng).
   const applyTemplate = async () => {
     if (!activeCard) return
-    setSavingName(true)
     try {
       const res = await fetch('/api/admin/ten-hang-rieng', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pham_vi: 'ap_khach', scope_key: modalScopeKey, ticket_ids: activeCard.tickets.map(t => t.id) }),
       })
-      if (res.ok) { showNotification('success', 'Đã áp mẫu tên/giá của khách. Vui lòng kiểm tra lại.'); load() }
+      if (res.ok) { showNotification('success', 'Đã áp mẫu tên/giá của khách. Vui lòng kiểm tra lại.'); await load() }
       else { const e = await res.json(); showNotification('error', e.error || 'Lỗi áp mẫu') }
-    } catch { showNotification('error', 'Lỗi kết nối') } finally { setSavingName(false) }
+    } catch { showNotification('error', 'Lỗi kết nối') }
   }
 
-  // Đặt tổng sau thuế mục tiêu -> lưu CHÊNH LỆCH LÀM TRÒN (delta = mục tiêu − tổng tự tính).
-  const saveLamTron = async () => {
+  // Xuất Excel danh sách vật tư để đảo thứ tự / sửa hàng loạt.
+  // Cột 1-7 giữ nguyên tương thích cũ; thêm cột 8 (H) màu xanh nhạt: gõ Đơn giá sau VAT -> khi nhập lại
+  // app tự chia ngược ra đơn giá trước VAT (tối đa 5 chữ số thập phân) khớp 100% M-Invoice!
+  const exportExcel = async (rowsOverride?: AggVatTuRow[]) => {
     if (!activeCard) return
-    const target = parseMoney(roundVal)
-    const rawTong = Math.round(getVatTuStats(activeCard.tickets.flatMap(t => t.soct_chi_tiet_vat_tu || [])).sauVat)
-    const delta = target - rawTong
-    if (Math.abs(delta) > 1000) { showNotification('error', 'Chênh lệch làm tròn vượt ±1.000đ — kiểm tra lại số nhập.'); return }
-    setSavingRound(true)
-    try {
-      const res = await fetch('/api/admin/lam-tron', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticket_ids: activeCard.tickets.map(t => t.id), lam_tron: delta }),
-      })
-      if (res.ok) {
-        showNotification('success', delta === 0 ? 'Đã bỏ làm tròn.' : `Đã đặt tổng ${fmtVnd(target)}đ (làm tròn ${delta > 0 ? '+' : ''}${fmtVnd(delta)}).`)
-        setRoundOpen(false); load()
-      } else { const e = await res.json(); showNotification('error', e.error || 'Lỗi lưu làm tròn') }
-    } catch { showNotification('error', 'Lỗi kết nối') } finally { setSavingRound(false) }
-  }
-
-  // Xuất Excel danh sách vật tư (Mã hàng · Tên · SL · Đơn giá · VAT · Thành tiền) để sửa hàng loạt.
-  const exportExcel = async () => {
-    if (!activeCard) return
+    const rowsToExport = rowsOverride || modalDisplayRows
     const mod: any = await import('exceljs'); const ExcelJS = mod.default ?? mod
     const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('HangHoa')
-    ws.addRow(['Mã hàng', 'Tên hàng', 'SL', 'ĐVT', 'Đơn giá', 'VAT (%)', 'Thành tiền (chưa VAT)'])
-    for (const v of modalDisplayRows) ws.addRow([v.ma_hang, v.ten_hang, v.so_luong, v.dvt || 'Cái', v.don_gia, v.vat, v.so_luong * v.don_gia])
+    ws.addRow(['Mã hàng', 'Tên hàng', 'SL', 'ĐVT', 'Đơn giá', 'VAT (%)', 'Thành tiền (chưa VAT)', 'Nhập Đơn giá sau VAT (tùy chọn)'])
+    rowsToExport.forEach((v, idx) => {
+      const rIdx = idx + 2
+      ws.addRow([v.ma_hang, v.ten_hang, v.so_luong, v.dvt || 'Cái', v.don_gia, v.vat, { formula: `ROUND(C${rIdx}*E${rIdx},0)` }, ''])
+    })
     ws.getRow(1).font = { bold: true }
-    // Tô nền vàng nhạt cột Tên hàng (B) & ĐVT (D) — office focus kiểm tra/điều chỉnh theo khách.
+    // Tô nền vàng nhạt cột Tên hàng (B) & ĐVT (D), xanh nhạt cột Đơn giá sau VAT (H)
     const HL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } } as const
-    for (let rN = 1; rN <= ws.rowCount; rN++) { ws.getCell(rN, 2).fill = HL as any; ws.getCell(rN, 4).fill = HL as any }
-    ws.getColumn(2).width = 42; ws.getColumn(4).width = 10
+    const HL_BLUE = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } } as const
+    for (let rN = 1; rN <= ws.rowCount; rN++) {
+      ws.getCell(rN, 2).fill = HL as any
+      ws.getCell(rN, 4).fill = HL as any
+      ws.getCell(rN, 8).fill = HL_BLUE as any
+    }
+    ws.getColumn(1).width = 16
+    ws.getColumn(2).width = 44
+    ws.getColumn(3).width = 8
+    ws.getColumn(4).width = 10
+    ws.getColumn(5).width = 18
+    ws.getColumn(5).numFmt = '#,##0.#####'
+    ws.getColumn(6).width = 10
+    ws.getColumn(7).width = 20
+    ws.getColumn(7).numFmt = '#,##0'
+    ws.getColumn(8).width = 28
+    ws.getColumn(8).numFmt = '#,##0'
     const buf = await wb.xlsx.writeBuffer()
     const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     const a = document.createElement('a')
@@ -1188,24 +1174,6 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     } finally { setExporting(false) }
   }
 
-  // Kéo-thả đổi thứ tự dòng vật tư (chỉ cột "Chờ lên hóa đơn"). from/to = chỉ số trong modalDisplayRows.
-  const moveVatTu = async (from: number, to: number) => {
-    if (!activeCard || from === to) return
-    const keys = modalDisplayRows.map(v => `${v.ma_hang}_${Number(v.don_gia) || 0}`)
-    if (from < 0 || from >= keys.length || to < 0 || to >= keys.length) return
-    const [moved] = keys.splice(from, 1)
-    keys.splice(to, 0, moved)
-    setSavingName(true)
-    try {
-      const res = await fetch('/api/admin/vat-tu-thu-tu', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticket_ids: activeCard.tickets.map(t => t.id), order: keys }),
-      })
-      if (res.ok) { load() }
-      else { const e = await res.json(); showNotification('error', e.error || 'Lỗi đổi thứ tự') }
-    } catch { showNotification('error', 'Lỗi kết nối') } finally { setSavingName(false) }
-  }
-
   // Kế toán TRẢ LẠI phiếu (Cột 2 -> Cột 1) kèm lý do -> tech_admin/staff sửa thông tin.
   const doReturn = async () => {
     if (!returnTarget) return
@@ -1252,34 +1220,43 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     } catch { showNotification('error', 'Lỗi xuất Excel M-invoice') }
   }
 
-  // Nhập lại Excel -> cập nhật ĐƠN GIÁ (thật) + TÊN (ghi đè hóa đơn) cho dòng của phiếu này, khớp mã hàng.
+  // Nhập lại Excel -> cập nhật ĐƠN GIÁ (thật) + TÊN + ĐVT + THỨ TỰ.
+  // Nếu cột 8 (H: Đơn giá sau VAT) có số > 0 -> tự chia ngược ra đơn giá trước VAT (tối đa 5 thập phân).
   const importExcel = async (file: File) => {
     if (!activeCard) return
-    setSavingName(true); setImportingXlsx(true); setItemImportResult(null)
+    setImportingXlsx(true); setItemImportResult(null)
     try {
       const mod: any = await import('exceljs'); const ExcelJS = mod.default ?? mod
       const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer())
       const ws = wb.worksheets[0]
       const cell = (v: any) => (v && typeof v === 'object' && 'result' in v) ? v.result : v
-      // Cột: 1=Mã hàng, 2=Tên hàng, 3=SL, 4=ĐVT, 5=Đơn giá, 6=VAT, 7=Thành tiền.
+      // Cột: 1=Mã hàng, 2=Tên hàng, 3=SL, 4=ĐVT, 5=Đơn giá trước VAT, 6=VAT, 7=Thành tiền, 8=Đơn giá sau VAT (tùy chọn).
       const items: { ma_hang: string; ten_hang: string; don_gia: any; don_vi_tinh: string; thu_tu: number }[] = []
       ws.eachRow({ includeEmpty: false }, (row: any, idx: number) => {
         if (idx === 1) return // bỏ dòng tiêu đề
         const vals = row.values as any[]
         const ma = String(cell(vals[1]) ?? '').trim()
         if (!ma) return
-        // thu_tu = VỊ TRÍ DÒNG trong Excel -> nhập lại thì thứ tự hiển thị/đẩy Kanban đi theo Excel.
-        items.push({ ma_hang: ma, ten_hang: String(cell(vals[2]) ?? ''), don_vi_tinh: String(cell(vals[4]) ?? '').trim(), don_gia: cell(vals[5]), thu_tu: items.length })
+        const sl = Number(cell(vals[3])) || 1
+        const vat = Number(cell(vals[6])) || 0
+        const afterUnitRaw = cell(vals[8])
+        const afterUnit = typeof afterUnitRaw === 'number'
+          ? afterUnitRaw
+          : Number(String(afterUnitRaw ?? '').replace(/[^\d.,]/g, '').replace(/\./g, '').replace(',', '.'))
+        let donGia = cell(vals[5])
+        if (Number.isFinite(afterUnit) && afterUnit > 0) {
+          donGia = solveUnitPriceFromAfterVat(Math.round(afterUnit * sl), sl, vat, INVOICE_MAX_DECIMALS).donGia
+        }
+        items.push({ ma_hang: ma, ten_hang: String(cell(vals[2]) ?? ''), don_vi_tinh: String(cell(vals[4]) ?? '').trim(), don_gia: donGia, thu_tu: items.length })
       })
       if (items.length === 0) { showNotification('error', 'File không có dòng hợp lệ.'); return }
       const res = await fetch('/api/admin/ten-hang-rieng', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        // scope_key -> lưu luôn tên/giá/ĐVT thành MẪU cho khách (kỳ sau tự áp).
         body: JSON.stringify({ pham_vi: 'hoa_don', ticket_ids: activeCard.tickets.map(t => t.id), items, scope_key: modalScopeKey }),
       })
-      if (res.ok) { showNotification('success', `Đã cập nhật ${items.length} mặt hàng từ Excel.`); setItemImportResult({ count: items.length }); load() }
+      if (res.ok) { showNotification('success', `Đã cập nhật ${items.length} mặt hàng từ Excel.`); setItemImportResult({ count: items.length }); await load() }
       else { const e = await res.json(); showNotification('error', e.error || 'Lỗi nhập Excel') }
-    } catch { showNotification('error', 'Lỗi đọc file Excel') } finally { setSavingName(false); setImportingXlsx(false) }
+    } catch { showNotification('error', 'Lỗi đọc file Excel') } finally { setImportingXlsx(false) }
   }
 
   // Tìm kiếm: khách hàng (cụm/lẻ) + số phiếu (report) + số hóa đơn. Áp cho CẢ 4 cột ->
@@ -1848,15 +1825,15 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       for (const row of dataRows) {
         if (row.tong <= 0) { skipped.push({ soHD: row.soHD, ten: row.ten, reason: 'HĐ điều chỉnh/hủy (tổng ≤ 0) — bỏ qua' }); continue }
         if (!row.soDH) { skipped.push({ soHD: row.soHD, ten: row.ten, reason: 'Thiếu "Số đơn hàng" — HĐ nhập tay, không khớp tự động' }); continue }
-        const card = cardsCol2.find((c: any) => !usedCards.has(c.id) && c.tickets.some((t: any) => String(t.report || '').trim() === row.soDH))
+        const card = cardsCol2.find(
+          (c: any) =>
+            !usedCards.has(c.id) &&
+            (c.tickets.some((t: any) => String(t.report || '').trim() === row.soDH) ||
+              soDonHangCard(c.tickets) === row.soDH)
+        )
         if (!card) { skipped.push({ soHD: row.soHD, ten: row.ten, reason: `Không thấy thẻ "KT-HC lên hóa đơn" cho đơn hàng ${row.soDH} (có thể đã xử lý)` }); continue }
-        // Tổng KỲ VỌNG tính GIỐNG hệt lúc xuất M-invoice (làm tròn từng dòng qua aggVatTu) -> khớp
-        // đúng số M-invoice tự cộng. Nếu kthc có thêm làm tròn tổng thì lệch ≤ 1.000đ.
-        const cardTong = aggVatTu(card.tickets.flatMap((t: any) => t.soct_chi_tiet_vat_tu || [])).reduce((s: number, it: any) => {
-          const tt = Math.round((Number(it.so_luong) || 0) * (Number(it.don_gia) || 0))
-          const th = Math.round((Number(it.so_luong) || 0) * (Number(it.don_gia) || 0) * (Number(it.vat) || 0) / 100)
-          return s + tt + th
-        }, 0)
+        // Tổng KỲ VỌNG tính GIỐNG hệt lúc xuất M-invoice (làm tròn từng dòng qua aggVatTu) -> khớp đúng M-invoice.
+        const cardTong = calcInvoiceTotals(aggVatTu(card.tickets.flatMap((t: any) => t.soct_chi_tiet_vat_tu || []))).tong
         const diff = Math.abs(cardTong - row.tong)
         if (diff > 1000) { skipped.push({ soHD: row.soHD, ten: row.ten, reason: `Lệch tổng tiền: thẻ ${fmtVnd(cardTong)}đ ≠ HĐ ${fmtVnd(row.tong)}đ` }); continue }
         usedCards.add(card.id)
@@ -1951,8 +1928,14 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         ) : (
           cards.map(card => {
             const allVt = card.tickets.flatMap((t: any) => t.soct_chi_tiet_vat_tu || [])
-            const { truocVat, sauVat } = getVatTuStats(allVt)
-            const tong = Math.round(sauVat) + cardLamTron(card.tickets) // tổng sau thuế đã cộng làm tròn
+            const isCol1Or2 = state === 'Chờ xuất HĐ' || state === 'Đang xử lý HĐ'
+            const cardTotals = isCol1Or2
+              ? calcInvoiceTotals(aggVatTu(allVt), state === 'Chờ xuất HĐ' ? 0 : cardLamTron(card.tickets))
+              : null
+            const { truocVat, sauVat } = cardTotals
+              ? { truocVat: cardTotals.truocVat, sauVat: cardTotals.tong }
+              : getVatTuStats(allVt)
+            const tong = cardTotals ? cardTotals.tong : (Math.round(sauVat) + cardLamTron(card.tickets))
             const count = card.tickets.length
             const dragData = card.tickets.length > 1
               ? { ids: card.tickets.map((t: any) => t.id), currentState: state }
@@ -2276,57 +2259,27 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     )
   }
 
-  // Thu thập toàn bộ danh sách vật tư gộp để hiển thị trong Modal copy
+  // Thu thập toàn bộ danh sách vật tư gộp (1 nguồn chân lý từ invoice-math.ts)
   const modalAllVt = activeCard ? activeCard.tickets.flatMap(t => t.soct_chi_tiet_vat_tu || []) : []
-  const modalStats = getVatTuStats(modalAllVt)
-  // Tổng đã cộng khoản làm tròn; VAT = tổng − trước thuế để 3 số luôn khớp nhau.
+  const modalDisplayRows = aggVatTu(modalAllVt)
   const modalLamTron = activeCard ? cardLamTron(activeCard.tickets) : 0
-  const modalTruoc = Math.round(modalStats.truocVat)
-  const modalTong = Math.round(modalStats.sauVat) + modalLamTron
-  const modalVat = modalTong - modalTruoc
   const modalKh = activeCard?.tickets[0]?.soct_khach_hang
 
   // Giải quyết thông tin Khách hàng Cụm nếu có, nếu không lấy của khách lẻ
   const modalCum = modalKh?.soct_khach_cum
-  const modalTenKh = activeCard?.tickets[0]?.ten_khach_hd || (modalCum ? (modalCum.ten_khach_hang || '') : (modalKh?.ten_khach_hang || 'Khách hàng lẻ'))
-  const modalMst = modalCum ? modalCum.ma_so_thue : modalKh?.ma_so_thue
-  const modalQhns = modalCum ? modalCum.ma_qhns : null  // chỉ cụm (đơn vị ngân sách) mới có
-  const modalEmail = modalCum ? modalCum.email_ke_toan : modalKh?.email_ke_toan
-  const modalDiaChi = modalCum ? modalCum.dia_chi : modalKh?.dia_chi
+  const modalTenKh = activeCard?.tickets[0]?.ten_khach_hd || (modalCum ? (modalCum.ten_khach_hang || '') : (modalKh?.ten_khach_hang || ''))
+  const modalMst = (modalCum ? modalCum.ma_so_thue : modalKh?.ma_so_thue) || ''
+  const modalQhns = (modalCum ? modalCum.ma_qhns : '') || ''  // chỉ cụm (đơn vị ngân sách) mới có
+  const modalEmail = (modalCum ? modalCum.email_ke_toan : modalKh?.email_ke_toan) || ''
+  const modalDiaChi = (modalCum ? modalCum.dia_chi : modalKh?.dia_chi) || ''
 
-  // Gộp các dòng vật tư trùng mã hàng để hóa đơn in gọn gàng.
-  // Mã dịch vụ ảo PHIBT (phí bảo trì "mỗi máy 1 dòng") tách RIÊNG theo id -> KHÔNG gộp dù cùng model+đơn giá.
-  const aggregatedVatTu: Record<string, { ma_hang: string; ten_hang: string; so_luong: number; don_gia: number; vat: number; dvt: string; ghepMa: boolean; _ord: number }> = {}
-  modalAllVt.filter(v => !v.da_tra).forEach(v => {
-    const k = v.ma_hang === 'PHIBT' ? `PHIBT__${v.id}` : `${v.ma_hang}_${Number(v.don_gia) || 0}`
-    if (!aggregatedVatTu[k]) {
-      aggregatedVatTu[k] = {
-        ma_hang: v.ma_hang,
-        ten_hang: v.ten_hd || v.soct_kho_hang?.ten_hang || v.ma_hang,
-        so_luong: 0,
-        don_gia: v.don_gia,
-        vat: v.vat,
-        dvt: (v.don_vi_tinh || '').trim(), // ĐVT (rỗng -> hiển thị "Cái")
-        // Tự ghép mã CHỈ khi dùng tên kho gốc (chưa đặt tên riêng); tên tự đặt/áp mẫu -> giữ nguyên.
-        ghepMa: !!v.soct_kho_hang && !(v.ten_hang_hd && String(v.ten_hang_hd).trim()),
-        _ord: Number.POSITIVE_INFINITY
-      }
-    }
-    aggregatedVatTu[k].so_luong += v.so_luong
-    if (!aggregatedVatTu[k].dvt && (v.don_vi_tinh || '').trim()) aggregatedVatTu[k].dvt = (v.don_vi_tinh || '').trim()
-    aggregatedVatTu[k]._ord = Math.min(aggregatedVatTu[k]._ord, Number(v.thu_tu ?? 1e9))
-  })
-  // Sắp theo thu_tu (kéo-thả). Dòng cùng thứ tự (chưa sắp) giữ nguyên tương đối.
-  const modalDisplayRows = Object.values(aggregatedVatTu).sort((a, b) => a._ord - b._ord)
   // Chỉ được sửa tên/đơn giá/nhập Excel khi phiếu CÒN Ở "Chờ xuất HĐ" (chưa đưa sang kế toán).
-  // Đã chuyển sang kế toán để lên hóa đơn -> mọi role chỉ COPY, không sửa (khóa để đúng số liệu HĐ).
-  // Cần sửa thì admin kéo thẻ về cột "Chờ lên hóa đơn" trước.
-  // Thẻ đang bị ĐỒNG NGHIỆP khóa -> office khác chỉ XEM (không sửa tên/giá/ĐVT/làm tròn/sắp xếp).
-  // Chủ phiếu + admin vẫn sửa bình thường.
+  // Thẻ đang bị ĐỒNG NGHIỆP khóa -> office khác chỉ XEM (không sửa được).
   const activeLockedByOther = !!activeCard && role !== 'admin' && !!activeCard.tickets[0]?.khoa_boi && activeCard.tickets[0]?.khoa_boi !== currentUserId
   const canEditItems = activeCard?.tickets[0]?.trang_thai_hd === 'Chờ xuất HĐ' && !activeLockedByOther
   // Chỉ kế toán (admin/kthc) mới nhập số HĐ + hoàn tất xuất hóa đơn. tech_admin/staff chỉ bàn giao.
   const isKeToan = role === 'admin' || role === 'kthc'
+  const canGiao = role === 'admin' || role === 'tech_admin' || role === 'staff'
 
   return (
     <div className="space-y-4">
@@ -2786,387 +2739,75 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         </div>
       )}
 
-      {/* MODAL TRỢ THỦ COPY-PASTE CHO KẾ TOÁN */}
+      {/* MODAL TRỢ THỦ LẬP HÓA ĐƠN (Cột 1 sửa trực tiếp chia ngược VAT · Cột 2/3/4 chỉ đọc, 0 nút Copy) */}
       {activeCard && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
-
-            {/* Header */}
-            <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5">
-                <FileText className="w-5 h-5 text-blue-600" /> Trợ thủ lập Hóa đơn nhanh
-              </h3>
-              <button onClick={() => setActiveCard(null)} className="text-slate-400 hover:text-slate-600 font-bold text-lg">✕</button>
-            </div>
-
-            {/* Content (Scrollable) */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-
-              {activeCard.tickets[0].trang_thai_hd === 'Chờ xuất HĐ' && activeCard.tickets.find(t => t.ly_do_tra)?.ly_do_tra && (
-                <div className="text-xs bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 text-rose-800">
-                  <b>⚠ Kế toán trả lại — cần sửa:</b> {activeCard.tickets.find(t => t.ly_do_tra)?.ly_do_tra}
-                </div>
-              )}
-              {activeCard.tickets[0].trang_thai_hd === 'Chờ xuất HĐ' && (
-                <div className="text-xs bg-blue-50 border border-blue-100 rounded-lg px-3 py-2 text-blue-700">
-                  Bấm <Pencil className="w-3 h-3 inline -mt-0.5" /> cạnh tên hàng để đổi tên hiển thị trên hóa đơn <b>trước khi</b> kéo sang cột kế toán.
-                </div>
-              )}
-
-              {/* Thông tin khách hàng & MST */}
-              <div className="bg-slate-50/70 p-4 rounded-lg border border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="space-y-1">
-                  <div className="t3 font-bold text-slate-400 uppercase">Tên khách hàng</div>
-                  <div className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-                    {modalTenKh}
-                    <button
-                      onClick={() => handleCopy(modalTenKh, 'ten_kh')}
-                      className={`p-1 bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-500 transition ${copiedKey === 'ten_kh' ? 'text-emerald-600 border-emerald-200' : ''}`}
-                      title="Copy tên khách hàng"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="t3 font-bold text-slate-400 uppercase">Mã số thuế</div>
-                  <div className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-                    {modalMst || <span className="text-slate-400 italic">Chưa khai báo MST</span>}
-                    {modalMst && (
-                      <button
-                        onClick={() => handleCopy(modalMst, 'mst')}
-                        className={`p-1 bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-500 transition ${copiedKey === 'mst' ? 'text-emerald-600 border-emerald-200' : ''}`}
-                        title="Copy Mã số thuế"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="t3 font-bold text-slate-400 uppercase" title="Mã đơn vị quan hệ ngân sách — chỉ đơn vị hưởng ngân sách NN; khai ở Quản lý › Khách hàng cụm">Mã đơn vị QHNS</div>
-                  <div className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-                    {modalQhns || <span className="text-slate-400 italic">Không có</span>}
-                    {modalQhns && (
-                      <button
-                        onClick={() => handleCopy(modalQhns, 'qhns')}
-                        className={`p-1 bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-500 transition ${copiedKey === 'qhns' ? 'text-emerald-600 border-emerald-200' : ''}`}
-                        title="Copy Mã đơn vị QHNS"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="t3 font-bold text-slate-400 uppercase">Địa chỉ xuất hóa đơn</div>
-                  <div className="text-sm font-normal text-slate-800 flex items-start gap-1.5">
-                    <span className="min-w-0 break-words">{modalDiaChi || '—'}</span>
-                    {modalDiaChi && (
-                      <button
-                        onClick={() => handleCopy(modalDiaChi, 'dia_chi')}
-                        className={`shrink-0 p-1 bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-500 transition ${copiedKey === 'dia_chi' ? 'text-emerald-600 border-emerald-200' : ''}`}
-                        title="Copy Địa chỉ"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="t3 font-bold text-slate-400 uppercase">Email nhận hóa đơn</div>
-                  <div className="text-sm font-normal text-slate-800 flex items-start gap-1.5">
-                    {/* Nhiều email M-invoice phân cách bằng ';' -> tách mỗi email 1 dòng cho dễ đọc, chống tràn lề. */}
-                    <div className="min-w-0 break-all leading-snug">
-                      {modalEmail
-                        ? modalEmail.split(';').map((e: string) => e.trim()).filter(Boolean).map((e: string, i: number) => <div key={i}>{e}</div>)
-                        : <span className="text-slate-400 italic">Chưa khai báo Email</span>}
-                    </div>
-                    {modalEmail && (
-                      <button
-                        onClick={() => handleCopy(modalEmail, 'email_kt')}
-                        className={`shrink-0 p-1 bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-500 transition ${copiedKey === 'email_kt' ? 'text-emerald-600 border-emerald-200' : ''}`}
-                        title="Copy Email nhận HĐ (đầy đủ, có dấu ;)"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Bảng chi tiết sản phẩm / dịch vụ */}
-              <div className="space-y-2">
-                {activeLockedByOther && (
-                  <div className="flex items-center gap-1.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700 text-xs px-2.5 py-1.5">
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <span>Phiếu đang được <b>{activeCard?.tickets[0]?.nguoi_khoa?.full_name || 'đồng nghiệp'}</b> khóa — chỉ xem, không sửa được.</span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Danh sách sản phẩm dịch vụ ({modalDisplayRows.length} mặt hàng){canEditItems && <span className="ml-1.5 normal-case font-normal t3 text-slate-400">· kéo ⠿ để đổi thứ tự</span>}</div>
-                  <div className="flex items-center gap-1.5">
-                    {canEditItems && activeCard.tickets[0]?._co_mau && (
-                      <Button size="sm" variant="outline" onClick={applyTemplate} disabled={savingName} className="h-8 text-xs gap-1 border-amber-300 text-amber-700 hover:bg-amber-50" title="Điền tên + đơn giá đã lưu của khách này (rồi kiểm tra lại)">
-                        <CheckSquare className="w-3.5 h-3.5" /> Áp mẫu khách
-                      </Button>
-                    )}
-                    <Button size="sm" variant="outline" onClick={exportExcel} className="h-8 text-xs gap-1"><Download className="w-3.5 h-3.5" /> Xuất vật tư phiếu</Button>
-                    {isKeToan && !canEditItems && (
-                      <Button size="sm" variant="outline" onClick={() => activeCard && exportMinvoice([{ tickets: activeCard.tickets, soDonHang: soDonHangCard(activeCard.tickets) }], `minvoice-${soDonHangCard(activeCard.tickets)}.xlsx`)} className="h-8 text-xs gap-1 border-blue-300 text-blue-700 hover:bg-blue-50" title="Xuất file Excel đúng mẫu M-invoice để import (Tạo hóa đơn từ file excel)"><Download className="w-3.5 h-3.5" /> Xuất M-invoice</Button>
-                    )}
-                    {canEditItems && (
-                      <label className={`h-8 px-3 text-xs gap-1 inline-flex items-center rounded-md border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer text-slate-700 ${importingXlsx ? 'opacity-60 pointer-events-none' : ''}`}>
-                        {importingXlsx ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} {importingXlsx ? 'Đang nhập…' : 'Nhập Excel'}
-                        <input type="file" accept=".xlsx" className="hidden" disabled={importingXlsx} onChange={e => { const f = e.target.files?.[0]; if (f) importExcel(f); e.target.value = '' }} />
-                      </label>
-                    )}
-                  </div>
-                </div>
-                {/* Dải tóm tắt sau khi nhập Excel: để office THẤY việc đã xảy ra trước khi qua Xem như hóa đơn */}
-                {itemImportResult && (
-                  <div className="-mt-1 flex items-center gap-2 t2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-md px-2.5 py-1.5">
-                    <CheckCircle className="w-4 h-4 shrink-0 text-emerald-600" />
-                    <span>Đã nhập Excel: cập nhật <b>{itemImportResult.count}</b> mặt hàng cho hóa đơn. Kiểm tra lại bảng bên dưới trước khi bàn giao.</span>
-                    <button onClick={() => setItemImportResult(null)} className="ml-auto text-emerald-600 hover:text-emerald-800 shrink-0" title="Đóng">✕</button>
-                  </div>
-                )}
-                <p className="t3 text-slate-400 -mt-1">Vật tư dùng tên kho sẽ tự ghép <b>mã hàng</b> vào tên khi lên hóa đơn (Tên - Mã). Tên tự đặt / áp mẫu khách và dòng dịch vụ giữ nguyên — muốn bỏ mã thì bấm ✏️ đặt tên riêng.</p>
-                {/* Copy CẢ CỘT (số thô) -> dán xuống 1 cột M-invoice nếu phần mềm cho phép. Chỉ kế toán, không hiện ở cột "Chờ lên hóa đơn". */}
-                {modalDisplayRows.length > 0 && isKeToan && !canEditItems && (
-                  <div className="flex items-center gap-1.5 flex-wrap t2 text-slate-500">
-                    <span className="font-semibold text-slate-600">Copy cả cột:</span>
-                    {([['ten', 'Tên', modalDisplayRows.map(v => tenHangKeToan(v.ten_hang, v.ma_hang, v.ghepMa))], ['sl', 'SL', modalDisplayRows.map(v => String(v.so_luong))], ['gia', 'Đơn giá', modalDisplayRows.map(v => String(v.don_gia))], ['vat', 'VAT', modalDisplayRows.map(v => String(v.vat))]] as [string, string, string[]][]).map(([key, label, vals]) => (
-                      <button key={key} onClick={() => handleCopy(vals.join('\n'), `col_${key}`)}
-                        className={`px-2 py-0.5 rounded border transition ${copiedKey === `col_${key}` ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
-                        {copiedKey === `col_${key}` ? '✓ ' : ''}{label}
-                      </button>
-                    ))}
-                    <span className="text-slate-400">(dán xuống 1 cột)</span>
-                  </div>
-                )}
-                <datalist id="dvt-suggest">
-                  {['Cái', 'Hộp', 'Chiếc', 'Bộ', 'Ram', 'Cuộn', 'Chai', 'Lọ', 'Gói', 'Thùng', 'Bình', 'Cây', 'Tờ', 'Kg', 'Mét', 'Tháng', 'Bản'].map(u => <option key={u} value={u} />)}
-                </datalist>
-                <div className="border border-slate-200 rounded-lg overflow-hidden">
-                  <table className="w-full text-left text-xs text-slate-600">
-                    <thead className="bg-slate-50 text-slate-500 font-semibold uppercase">
-                      <tr>
-                        <th className="px-3 py-2">Tên vật tư / dịch vụ</th>
-                        <th className="px-3 py-2 text-center w-14">SL</th>
-                        <th className="px-3 py-2 text-center w-16">ĐVT</th>
-                        <th className="px-3 py-2 text-right w-24">Đơn giá</th>
-                        <th className="px-3 py-2 text-center w-14">VAT</th>
-                        <th className="px-3 py-2 text-right w-24">Thành tiền</th>
-                        <th className="px-3 py-2 text-center w-16">Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white font-medium text-slate-700">
-                      {modalDisplayRows.map((v, i) => {
-                        const tt = v.so_luong * v.don_gia
-                        const copyText = `${tenHangKeToan(v.ten_hang, v.ma_hang, v.ghepMa)}\t${v.so_luong}\t${v.don_gia}\t${v.vat}`
-                        if (canEditItems && editName?.ma_hang === v.ma_hang) {
-                          return (
-                            <tr key={i} className="bg-blue-50/40">
-                              <td colSpan={7} className="px-3 py-2.5">
-                                <div className="flex flex-col gap-2">
-                                  <Input
-                                    value={editName.ten}
-                                    onChange={e => setEditName({ ...editName, ten: e.target.value })}
-                                    placeholder="Tên hàng trên hóa đơn"
-                                    className="h-9 bg-white text-xs"
-                                  />
-                                  <div className="grid grid-cols-2 gap-2">
-                                    <label className="flex flex-col gap-1">
-                                      <span className="t3 text-slate-400">Đơn giá</span>
-                                      <MoneyInput
-                                        value={editName.gia}
-                                        onChange={v => setEditName({ ...editName, gia: v })}
-                                        placeholder="Đơn giá"
-                                        className="h-9 text-xs"
-                                      />
-                                    </label>
-                                    <label className="flex flex-col gap-1">
-                                      <span className="t3 text-slate-400">ĐVT (trống = Cái)</span>
-                                      <Input
-                                        value={editName.dvt}
-                                        onChange={e => setEditName({ ...editName, dvt: e.target.value })}
-                                        placeholder="Cái"
-                                        list="dvt-suggest"
-                                        className="h-9 bg-white text-xs"
-                                      />
-                                    </label>
-                                  </div>
-                                  <div className="flex flex-wrap gap-2 items-center">
-                                    <Button size="sm" onClick={() => saveName('hoa_don')} disabled={savingName} className="h-8 text-xs bg-blue-600 hover:bg-blue-700">Chỉ hóa đơn này</Button>
-                                    <Button size="sm" variant="outline" onClick={() => saveName('khach')} disabled={savingName} className="h-8 text-xs">Lưu mẫu cho khách</Button>
-                                    <button onClick={() => setEditName(null)} className="text-xs text-slate-500 hover:text-slate-700 px-1">Hủy</button>
-                                    <button onClick={resetName} disabled={savingName} title="Xóa mẫu đã lưu cho khách/cụm ở mã hàng này. Dòng vật tư kho về tên kho; dòng dịch vụ giữ tên hiện tại." className="text-xs text-rose-500 hover:text-rose-700 px-1 disabled:opacity-50">↺ Reset mẫu</button>
-                                    <span className="t3 text-slate-400 ml-auto font-mono">Mã: {v.ma_hang}</span>
-                                  </div>
-                                </div>
-                              </td>
-                            </tr>
-                          )
-                        }
-                        return (
-                          <tr
-                            key={i}
-                            draggable={!!canEditItems}
-                            onDragStart={canEditItems ? (e => { setDragVtIdx(i); e.dataTransfer.effectAllowed = 'move' }) : undefined}
-                            onDragOver={canEditItems ? (e => e.preventDefault()) : undefined}
-                            onDrop={canEditItems ? (e => { e.preventDefault(); if (dragVtIdx != null) moveVatTu(dragVtIdx, i); setDragVtIdx(null) }) : undefined}
-                            onDragEnd={() => setDragVtIdx(null)}
-                            className={`hover:bg-slate-50/50 ${canEditItems ? 'cursor-move' : ''} ${dragVtIdx === i ? 'opacity-40' : ''}`}
-                          >
-                            <td className="px-3 py-2.5 font-medium">
-                              <div className="flex items-center gap-1.5">
-                                {canEditItems && <GripVertical className="w-3.5 h-3.5 text-slate-300 shrink-0" />}
-                                <span>{tenHangKeToan(v.ten_hang, v.ma_hang, v.ghepMa)}</span>
-                                {canEditItems && (
-                                  <button
-                                    onClick={() => { const ten = v.ten_hang, gia = v.don_gia ? String(v.don_gia) : '', dvt = v.dvt || ''; setEditName({ ma_hang: v.ma_hang, ten, gia, dvt, ten0: ten, gia0: gia, dvt0: dvt }) }}
-                                    title="Đổi tên / đơn giá / ĐVT hiển thị trên hóa đơn"
-                                    className="text-slate-300 hover:text-blue-600 shrink-0"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                            <td className="px-3 py-2.5 text-center">{v.so_luong}</td>
-                            <td className="px-3 py-2.5 text-center text-slate-500">{v.dvt || 'Cái'}</td>
-                            <td className="px-3 py-2.5 text-right font-mono">{fmtVnd(v.don_gia)}</td>
-                            <td className="px-3 py-2.5 text-center font-mono">{v.vat}%</td>
-                            <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-800">{fmtVnd(tt)}</td>
-                            <td className="px-2 py-2.5 text-center">
-                              <button
-                                onClick={() => handleCopy(copyText, `row_${i}`)}
-                                className={`p-1 bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-500 transition ${copiedKey === `row_${i}` ? 'text-emerald-600 border-emerald-200' : ''}`}
-                                title="Copy nguyên dòng (Tên	SL	Đơn giá	VAT) để dán nhanh Excel/MISA"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Bảng tổng cộng tài chính */}
-              <div className="bg-slate-50/50 p-4 rounded-lg border border-slate-100 flex flex-col gap-2">
-                <div className="flex justify-between items-center text-xs text-slate-500">
-                  <span>Tổng tiền hàng (trước thuế):</span>
-                  <span className="font-mono font-bold text-slate-700">{fmtVnd(modalTruoc)} đ</span>
-                </div>
-                <div className="flex justify-between items-center text-xs text-slate-500">
-                  <span>Tiền thuế VAT:</span>
-                  <span className="font-mono font-bold text-slate-700">{fmtVnd(modalVat)} đ</span>
-                </div>
-                {modalLamTron !== 0 && (
-                  <div className="flex justify-between items-center text-xs text-amber-600">
-                    <span>Chênh lệch làm tròn:</span>
-                    <span className="font-mono font-bold">{modalLamTron > 0 ? '+' : ''}{fmtVnd(modalLamTron)} đ</span>
-                  </div>
-                )}
-                <div className="flex justify-between items-center gap-2 text-sm border-t border-dashed border-slate-200 pt-2 font-bold text-slate-800">
-                  <span>TỔNG CỘNG THANH TOÁN (sau thuế):</span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-blue-700 text-base">{fmtVnd(modalTong)} đ</span>
-                    {canEditItems && !roundOpen && (
-                      <button onClick={() => { setRoundVal(fmtMoneyInput(String(modalTong))); setRoundOpen(true) }} title="Đặt tổng sau thuế thành số tròn (chênh lệch lưu vào khoản làm tròn)" className="text-slate-300 hover:text-blue-600">
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {canEditItems && roundOpen && (
-                  <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-dashed border-slate-200">
-                    <span className="t2 text-slate-500">Đặt tổng sau thuế:</span>
-                    <Input value={roundVal} onChange={e => setRoundVal(fmtMoneyInput(e.target.value))} inputMode="numeric" className="h-8 w-36 text-right text-xs font-mono bg-white" />
-                    <span className="t2 text-slate-400">đ</span>
-                    <Button size="sm" onClick={saveLamTron} disabled={savingRound} className="h-8 text-xs bg-blue-600 hover:bg-blue-700">Lưu</Button>
-                    <button onClick={() => setRoundVal(fmtMoneyInput(String(Math.round(modalStats.sauVat))))} className="t2 text-slate-500 hover:text-slate-700 px-1" title="Đặt lại về số tự tính (bỏ làm tròn)">Bỏ làm tròn</button>
-                    <button onClick={() => setRoundOpen(false)} className="t2 text-slate-500 hover:text-slate-700 px-1">Hủy</button>
-                  </div>
-                )}
-              </div>
-
-              {/* Số hóa đơn đầu vào (Chỉ hiện khi ở cột 2 hoặc để xem lại cột 3/4) */}
-              {activeCard.tickets[0].trang_thai_hd !== 'Chờ xuất HĐ' && (
-                <div className="space-y-1 bg-blue-50/40 p-4 rounded-lg border border-blue-100">
-                  <label className="text-xs font-bold text-blue-800 uppercase tracking-wider flex items-center gap-1">
-                    <Hash className="w-3.5 h-3.5" /> Số hóa đơn kế toán <span className="text-red-500">*</span>
-                  </label>
-                  <Input
-                    required
-                    placeholder="Nhập số hóa đơn (MISA/SAPP/Fast) để hoàn tất"
-                    value={invoiceNum}
-                    onChange={e => setInvoiceNum(e.target.value)}
-                    disabled={activeCard.tickets[0].trang_thai_hd !== 'Đang xử lý HĐ' || !isKeToan}
-                    className="h-10 mt-1 bg-white uppercase font-mono font-bold text-slate-800 border-blue-200 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
-                  />
-                  {activeCard.tickets[0].trang_thai_hd === 'Đang xử lý HĐ' && !isKeToan
-                    ? <p className="t3 text-amber-600">Chỉ kế toán (KT-HC) mới nhập số hóa đơn và hoàn tất. Bạn chỉ xem/đối chiếu.</p>
-                    : <p className="t3 text-blue-600">Lưu ý: Bắt buộc điền đúng Số hóa đơn đã xuất trên phần mềm để lưu vết đối chiếu.</p>}
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2 shrink-0 flex-wrap">
-              <Button variant="outline" onClick={() => setActiveCard(null)} className="h-10">Đóng</Button>
-              {/* Nút chuyển trạng thái (thay kéo thả — dùng được trên điện thoại), theo vai trò + cột. */}
-              {(() => {
-                const st = activeCard.tickets[0].trang_thai_hd
-                const canGiao = role === 'admin' || role === 'tech_admin' || role === 'staff'
-                const canKt = role === 'admin' || role === 'kthc'
-                return <>
-                  {st === 'Chờ xuất HĐ' && canGiao && (
-                    <Button onClick={() => moveStatus('Đang xử lý HĐ')} disabled={completing} className="h-10">Xem &amp; Bàn giao Kế toán →</Button>
-                  )}
-                  {st === 'Đã lên hóa đơn' && canKt && (
-                    <>
-                      <Button variant="outline" onClick={() => moveStatus('Đang xử lý HĐ')} disabled={completing} className="h-10">← Trả về xử lý</Button>
-                      <Button onClick={() => { const ids = activeCard.tickets.map(t => t.id); setActiveCard(null); openPayModal(ids) }} disabled={completing} className="h-10 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">Thu tiền / Thanh toán →</Button>
-                    </>
-                  )}
-                  {st === 'Đã thanh toán' && canKt && (
-                    <Button variant="outline" onClick={() => moveStatus('Đã lên hóa đơn', true)} disabled={completing} className="h-10">← Bỏ đánh dấu thanh toán</Button>
-                  )}
-                  {st === 'Đang xử lý HĐ' && canKt && (
-                    <>
-                      <Button
-                        variant="outline"
-                        onClick={() => setReturnTarget({ ids: activeCard.tickets.map(t => t.id), reason: '' })}
-                        disabled={completing}
-                        className="h-10 border-rose-200 text-rose-700 hover:bg-rose-50"
-                        title="Trả phiếu về 'Chờ lên hóa đơn' cho tech_admin/staff sửa thông tin"
-                      >
-                        ← Trả lại (thiếu thông tin)
-                      </Button>
-                      <Button
-                        onClick={handleCompleteInvoice}
-                        disabled={completing || !invoiceNum.trim()}
-                        className="h-10 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                      >
-                        {completing ? 'Đang xử lý...' : 'Hoàn tất xuất hóa đơn'}
-                      </Button>
-                    </>
-                  )}
-                </>
-              })()}
-            </div>
-
-          </div>
-        </div>
+        <InvoiceAssistantModal
+          key={activeCard.tickets.map(t => t.id).join(',')}
+          trangThaiHd={activeCard.tickets[0].trang_thai_hd}
+          reports={[...new Set(activeCard.tickets.map(t => t.report).filter(Boolean) as string[])]}
+          buyer={{
+            ten: modalTenKh,
+            mst: modalMst,
+            qhns: modalQhns,
+            diaChi: modalDiaChi,
+            email: modalEmail,
+          }}
+          rows={modalDisplayRows}
+          lamTron={modalLamTron}
+          allMienPhi={activeCard.tickets.every(t => !!t.mien_phi)}
+          lyDoTra={activeCard.tickets.find(t => t.ly_do_tra)?.ly_do_tra}
+          hasTemplate={!!activeCard.tickets[0]?._co_mau}
+          lockedByOther={activeLockedByOther}
+          lockedByName={activeCard.tickets[0]?.nguoi_khoa?.full_name}
+          canEditItems={canEditItems}
+          isKeToan={isKeToan}
+          canGiao={canGiao}
+          minvoiceExported={cardMinvoiceExported(activeCard.tickets)}
+          minvoiceLan={Math.max(0, ...activeCard.tickets.map(t => Number(t.minvoice_lan) || 0))}
+          invoiceNum={invoiceNum}
+          onInvoiceNumChange={setInvoiceNum}
+          completing={completing}
+          importingXlsx={importingXlsx}
+          itemImportResult={itemImportResult}
+          onClearImportResult={() => setItemImportResult(null)}
+          onClose={() => { latestActiveRef.current = null; setActiveCard(null) }}
+          onSaveBatch={saveBatchLines}
+          onResetRow={resetRowTemplate}
+          onApplyTemplate={applyTemplate}
+          onExportExcel={exportExcel}
+          onImportExcel={importExcel}
+          onExportMinvoice={() => {
+            if (!activeCard) return
+            const doExp = () => exportMinvoice(
+              [{ tickets: activeCard.tickets, soDonHang: soDonHangCard(activeCard.tickets) }],
+              `minvoice-${soDonHangCard(activeCard.tickets)}.xlsx`
+            )
+            if (cardMinvoiceExported(activeCard.tickets)) {
+              setConfirmDialog({
+                title: 'Xuất lại M-invoice thẻ này?',
+                message: 'Thẻ này ĐÃ xuất M-invoice. Chỉ xuất lại khi đã đối chiếu M-Invoice và chắc chắn hóa đơn CHƯA được tạo (tránh gây hóa đơn trùng).',
+                onConfirm: doExp,
+              })
+            } else {
+              doExp()
+            }
+          }}
+          onHandover={() => moveStatus('Đang xử lý HĐ')}
+          onReturnToCol1={() => setReturnTarget({ ids: activeCard.tickets.map(t => t.id), reason: '' })}
+          onCompleteInvoice={handleCompleteInvoice}
+          onMoveBackToCol2={() => moveStatus('Đang xử lý HĐ')}
+          onOpenPayModal={() => { const ids = activeCard.tickets.map(t => t.id); setActiveCard(null); openPayModal(ids) }}
+          onUnmarkPaid={() => moveStatus('Đã lên hóa đơn', true)}
+          renderSheetPreview={(sheetItems) => (
+            <InvoiceSheet
+              seller={sellerFromCfg(cfg)}
+              buyer={{ ten: modalTenKh, dia_chi: modalDiaChi, mst: modalMst, ma_qhns: modalQhns }}
+              items={sheetItems}
+              kyHieu={kyHieuMinvoice}
+              lamTron={activeCard.tickets[0].trang_thai_hd === 'Chờ xuất HĐ' ? 0 : modalLamTron}
+            />
+          )}
+        />
       )}
 
       {/* MODAL THU TIỀN (theo số hóa đơn) */}
@@ -3241,18 +2882,12 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         </div>
       )}
 
-      {/* CHỐT CHẶN: kiểm tra trước khi BÀN GIAO KẾ TOÁN (cột 1 -> 2). Read-only, luôn bật. */}
+      {/* CHỐT CHẶN: kiểm tra trước khi BÀN GIAO KẾ TOÁN (cột 1 -> 2). Read-only, chặn nếu thiếu thông tin bắt buộc. */}
       {giaoReview && (() => {
         const allVt = giaoReview.tickets.flatMap(t => t.soct_chi_tiet_vat_tu || [])
         const items = aggVatTu(allVt)
-        const tong = Math.round(getVatTuStats(allVt).sauVat) + cardLamTron(giaoReview.tickets)
+        const tong = calcInvoiceTotals(items, 0).tong
         const soPhieu = [...new Set(giaoReview.tickets.map(t => t.report).filter(Boolean))].join(', ')
-        const canhBao = items.reduce((n, it) => n + ((Number(it.don_gia) || 0) === 0 || !String(it.dvt || '').trim() || (Number(it.so_luong) || 0) === 0 ? 1 : 0), 0)
-        // Thuế suất trên hóa đơn: các dòng có đơn giá > 0 (dòng giá 0/KM không tính thuế). 1 HĐ = 1 thuế suất.
-        const vatRates = [...new Set(allVt.filter(v => !v.da_tra && (Number(v.don_gia) || 0) > 0).map(v => Number(v.vat) || 0))]
-        const multiVat = vatRates.length > 1
-        const lt = cardLamTron(giaoReview.tickets) // khoản làm tròn (đồng, có thể âm)
-        // Người mua: ưu tiên cụm (đơn vị xuất HĐ) rồi tới khách của máy; tên có thể bị ghi đè bởi ten_khach_hd.
         const t0 = giaoReview.tickets[0]
         const kh = t0?.soct_khach_hang
         const cum = kh?.soct_khach_cum
@@ -3260,36 +2895,61 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         const muaDC = String(cum?.dia_chi || kh?.dia_chi || '').trim()
         const muaMST = String(cum?.ma_so_thue || kh?.ma_so_thue || '').trim()
         const muaQhns = String(cum?.ma_qhns || '').trim()
+        const preflight = checkInvoicePreflight({
+          buyer: { ten: muaTen, mst: muaMST, dia_chi: muaDC },
+          items: items.map(it => ({ ten_hang: it.ten_hang, so_luong: it.so_luong, don_gia: it.don_gia, vat: it.vat })),
+          allMienPhi: giaoReview.tickets.every(t => !!t.mien_phi),
+        })
         const S = sellerFromCfg(cfg)
         return (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
-              <div className="p-4 bg-amber-50 border-b border-amber-200">
-                <h3 className="text-base font-bold text-amber-800 flex items-center gap-2"><AlertCircle className="w-5 h-5" /> Kiểm tra trước khi bàn giao kế toán</h3>
-                <p className="text-xs text-amber-700 mt-1">Soi kỹ <b>Tên hàng · SL · ĐVT · MST/địa chỉ khách</b> như trên hóa đơn dưới đây. Sau khi bàn giao sẽ <b>KHÓA sửa</b> — kế toán lên hóa đơn ngay.{soPhieu ? ` · Phiếu: ${soPhieu}` : ''}</p>
-                {canhBao > 0 && <p className="text-xs font-semibold text-rose-600 mt-1">⚠ {canhBao} dòng cần xem lại (tô đỏ bên dưới): giá 0đ / ĐVT trống / SL 0.</p>}
-                {multiVat && <p className="text-xs font-semibold text-rose-600 mt-1">⚠ Lô có nhiều thuế suất ({vatRates.map(v => v + '%').join(', ')}) — 1 hóa đơn chỉ 1 thuế suất, phải TÁCH hóa đơn riêng.</p>}
+              <div className={`p-4 border-b ${preflight.blocked ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'}`}>
+                <h3 className={`text-base font-bold flex items-center gap-2 ${preflight.blocked ? 'text-rose-800' : 'text-amber-800'}`}>
+                  <AlertCircle className="w-5 h-5" />
+                  {preflight.blocked ? 'Chưa thể bàn giao — thiếu thông tin bắt buộc' : 'Kiểm tra trước khi bàn giao kế toán'}
+                </h3>
+                <p className={`text-xs mt-1 ${preflight.blocked ? 'text-rose-700' : 'text-amber-700'}`}>
+                  Soi kỹ <b>Tên hàng · SL · ĐVT · MST/địa chỉ khách</b> như trên hóa đơn dưới đây. Sau khi bàn giao sẽ <b>KHÓA sửa</b> — kế toán lên hóa đơn ngay.{soPhieu ? ` · Phiếu: ${soPhieu}` : ''}
+                </p>
+                {preflight.errors.length > 0 && (
+                  <ul className="list-disc pl-5 mt-1.5 space-y-0.5 text-xs font-semibold text-rose-700">
+                    {preflight.errors.map(err => <li key={err.code}>{err.message}</li>)}
+                  </ul>
+                )}
+                {preflight.warnings.length > 0 && (
+                  <ul className="list-disc pl-5 mt-1.5 space-y-0.5 text-xs font-semibold text-amber-800">
+                    {preflight.warnings.map(w => <li key={w.code}>⚠ {w.message}</li>)}
+                  </ul>
+                )}
               </div>
 
               <div className="overflow-auto flex-1 bg-slate-100 p-4">
                   <div className="mb-3 rounded-md bg-blue-50 border border-blue-200 text-blue-700 t2 px-3 py-2 text-center">
-                    🧾 <b>BẢN XEM TRƯỚC</b> để office đối chiếu — <b>chưa phải hóa đơn hợp lệ</b>. Số HĐ · Ngày · Mã CQ thuế do kế toán phát hành trên M-invoice.
+                    🧾 <b>BẢN XEM TRƯỚC</b> để office đối chiếu — <b>khớp 100% dữ liệu xuất M-Invoice</b>. Số HĐ · Ngày · Mã CQ thuế do kế toán phát hành trên M-Invoice.
                   </div>
                   <InvoiceSheet
                     seller={S}
                     buyer={{ ten: muaTen, dia_chi: muaDC, mst: muaMST, ma_qhns: muaQhns }}
-                    items={items.map((it: any) => ({ ten: tenHangKeToan(it.ten_hang, it.ma_hang, it.ghepMa), dvt: it.dvt, so_luong: it.so_luong, don_gia: it.don_gia, vat: it.vat }))}
+                    items={items.map(it => ({ ten: tenHangKeToan(it.ten_hang, it.ma_hang, it.ghepMa), dvt: it.dvt || 'Cái', so_luong: it.so_luong, don_gia: it.don_gia, vat: it.vat }))}
                     kyHieu={kyHieuMinvoice}
-                    lamTron={lt}
+                    lamTron={0}
                   />
               </div>
 
               <div className="p-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs text-slate-500">Tổng sau VAT: <b className="text-slate-800 text-sm">{fmtVnd(tong)} đ</b></span>
+                <span className="text-xs text-slate-500">Tổng sau VAT (chuẩn M-Invoice): <b className="text-slate-800 text-sm">{fmtVnd(tong)} đ</b></span>
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={() => setGiaoReview(null)} className="h-9 text-xs">Hủy</Button>
-                  <Button variant="outline" onClick={() => { const ts = giaoReview.tickets; setGiaoReview(null); setInvoiceNum(ts[0]?.so_hoa_don || ''); setActiveCard({ type: ts.length > 1 ? 'group' : 'single', tickets: ts }) }} className="h-9 text-xs">Mở thẻ để sửa</Button>
-                  <Button onClick={() => { const fn = giaoReview.onConfirm; setGiaoReview(null); fn() }} className="h-9 text-xs bg-blue-600 hover:bg-blue-700 text-white">Bàn giao kế toán →</Button>
+                  <Button variant="outline" onClick={() => { const ts = giaoReview.tickets; setGiaoReview(null); latestActiveRef.current = null; setInvoiceNum(ts[0]?.so_hoa_don || ''); setActiveCard({ type: ts.length > 1 ? 'group' : 'single', tickets: ts }) }} className="h-9 text-xs">Mở thẻ để sửa</Button>
+                  <Button
+                    disabled={preflight.blocked}
+                    title={preflight.blocked ? 'Khắc phục các lỗi thiếu thông tin bắt buộc trước khi bàn giao' : 'Bàn giao sang Cột 2 cho Kế toán'}
+                    onClick={() => { const fn = giaoReview.onConfirm; setGiaoReview(null); fn() }}
+                    className="h-9 text-xs bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                  >
+                    Bàn giao kế toán →
+                  </Button>
                 </div>
               </div>
             </div>

@@ -1,0 +1,334 @@
+// Công thức & tiện ích chuẩn hóa 1 nguồn chân lý cho Trợ thủ lập Hóa đơn (Kanban Cột 1 & 2),
+// Bản xem trước (InvoiceSheet), Xuất M-Invoice và Đối chiếu báo cáo M-Invoice.
+
+export const INVOICE_MAX_DECIMALS = 5
+
+export type VatTuLike = {
+  id: string
+  ma_hang: string
+  so_luong: number
+  don_gia: number
+  vat: number
+  da_tra?: boolean
+  ten_hang_hd?: string | null
+  ten_hd?: string | null
+  thu_tu?: number | null
+  don_vi_tinh?: string | null
+  soct_kho_hang?: { ten_hang: string } | null
+}
+
+export type AggVatTuRow = {
+  key: string
+  line_ids: string[]
+  ma_hang: string
+  ten_hang: string
+  so_luong: number
+  don_gia: number
+  vat: number
+  dvt: string
+  ghepMa: boolean
+  _ord: number
+}
+
+export function roundDec(n: number, maxDecimals = INVOICE_MAX_DECIMALS): number {
+  const num = Number(n)
+  if (!Number.isFinite(num)) return 0
+  const factor = Math.pow(10, maxDecimals)
+  return Math.round(num * factor) / factor
+}
+
+// Gộp vật tư theo (mã hàng + đơn giá), bỏ dòng đã trả về kho, sắp theo thu_tu.
+// Mã dịch vụ ảo PHIBT ("mỗi máy 1 dòng") giữ riêng theo id để không gộp.
+// Lưu danh sách line_ids gốc để khi sửa 1 dòng không ghi đè nhầm dòng khác cùng ma_hang.
+export function aggVatTu(vtList: VatTuLike[]): AggVatTuRow[] {
+  const map: Record<string, AggVatTuRow> = {}
+  for (const v of vtList) {
+    if (v.da_tra) continue
+    const dg = Number(v.don_gia) || 0
+    const k = v.ma_hang === 'PHIBT' ? `PHIBT__${v.id}` : `${v.ma_hang}_${dg}`
+    if (!map[k]) {
+      map[k] = {
+        key: k,
+        line_ids: [],
+        ma_hang: v.ma_hang,
+        ten_hang: v.ten_hd || v.soct_kho_hang?.ten_hang || v.ma_hang,
+        so_luong: 0,
+        don_gia: dg,
+        vat: Number(v.vat) || 0,
+        dvt: String(v.don_vi_tinh || '').trim(),
+        ghepMa: !!v.soct_kho_hang && !(v.ten_hang_hd && String(v.ten_hang_hd).trim()),
+        _ord: Number.POSITIVE_INFINITY,
+      }
+    }
+    map[k].line_ids.push(v.id)
+    map[k].so_luong += Number(v.so_luong) || 0
+    if (!map[k].dvt && String(v.don_vi_tinh || '').trim()) {
+      map[k].dvt = String(v.don_vi_tinh || '').trim()
+    }
+    map[k]._ord = Math.min(map[k]._ord, Number(v.thu_tu ?? 1e9))
+  }
+  return Object.values(map).sort((a, b) => a._ord - b._ord)
+}
+
+// Tên hàng hiển thị trên hóa đơn cho kế toán: ghép "Tên - Mã" khi dùng tên kho gốc (ghepMa=true)
+// và tên chưa chứa mã; tên tự đặt / áp mẫu khách / dịch vụ giữ nguyên.
+export function tenHangKeToan(ten: string, ma: string, ghepMa: boolean): string {
+  const t = String(ten || '').trim()
+  const m = String(ma || '').trim()
+  if (!ghepMa || !m) return t
+  const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const nm = norm(m)
+  if (nm && norm(t).includes(nm)) return t
+  return `${t} - ${m}`
+}
+
+// Công thức tính tiền CHUẨN M-Invoice trên từng dòng:
+// Thành tiền trước thuế = round(SL * don_gia)
+// Tiền thuế VAT         = round(SL * don_gia * vat / 100)
+// Tổng dòng sau thuế    = Thành tiền + Tiền thuế
+export function lineMath(soLuong: number, donGia: number, vat: number): {
+  thanhTien: number
+  tienThue: number
+  tong: number
+} {
+  const sl = Number(soLuong) || 0
+  const dg = Number(donGia) || 0
+  const v = Number(vat) || 0
+  const raw = sl * dg
+  const thanhTien = Math.round(raw)
+  const tienThue = Math.round((raw * v) / 100)
+  return { thanhTien, tienThue, tong: thanhTien + tienThue }
+}
+
+export type InvoiceTotals = {
+  truocVat: number
+  tienVat: number
+  sauVatChuaLamTron: number
+  lamTron: number
+  tong: number
+}
+
+// Tổng hóa đơn chuẩn từng dòng M-Invoice.
+// `lamTron` chỉ dùng read-only cho hóa đơn lịch sử (Cột 3/4) đã lưu khoản làm tròn trước đây.
+export function calcInvoiceTotals(
+  items: { so_luong: number; don_gia: number; vat: number }[],
+  lamTron = 0
+): InvoiceTotals {
+  let truocVat = 0
+  let tienVat = 0
+  for (const it of items) {
+    const m = lineMath(it.so_luong, it.don_gia, it.vat)
+    truocVat += m.thanhTien
+    tienVat += m.tienThue
+  }
+  const sauVatChuaLamTron = truocVat + tienVat
+  const lt = Math.round(Number(lamTron) || 0)
+  return {
+    truocVat,
+    tienVat,
+    sauVatChuaLamTron,
+    lamTron: lt,
+    tong: sauVatChuaLamTron + lt,
+  }
+}
+
+export type SolveResult = {
+  donGia: number
+  decimals: number
+  diff: number
+  lineTotal: number
+}
+
+// Chia ngược từ tổng dòng sau VAT (targetLineTotalAfterVat) -> tìm đơn giá trước VAT
+// với ít chữ số thập phân nhất (ưu tiên 0 -> 2 -> 3 -> 4 -> 5 chữ số, tối đa maxDecimals)
+// sao cho công thức M-Invoice ra KHỚP TỪNG ĐỒNG (diff = 0) và đồng nhất với công thức tổng thô (ĐNTT).
+export function solveUnitPriceFromAfterVat(
+  targetLineTotalAfterVat: number,
+  soLuong: number,
+  vat: number,
+  maxDecimals = INVOICE_MAX_DECIMALS
+): SolveResult {
+  const target = Math.round(Number(targetLineTotalAfterVat) || 0)
+  const q = Number(soLuong) || 0
+  const v = Number(vat) || 0
+  if (target <= 0 || q <= 0) {
+    return { donGia: 0, decimals: 0, diff: 0, lineTotal: 0 }
+  }
+
+  const factor = 1 + v / 100
+  const exact = target / q / factor
+
+  const precisions: number[] = []
+  if (maxDecimals >= 0) precisions.push(0)
+  for (let d = 2; d <= Math.max(2, maxDecimals); d++) precisions.push(d)
+
+  let globalBest: SolveResult | null = null
+
+  for (const dec of precisions) {
+    const scale = Math.pow(10, dec)
+    const stepSize = 1 / scale
+    const base = Math.round(exact * scale) / scale
+
+    // Ứng viên tốt nhất ở mức thập phân hiện tại: ưu tiên vừa khớp M-Invoice vừa khớp tổng thô (rawDiff === 0).
+    let exactMinvOnly: SolveResult | null = null
+    const maxOffset = dec === 0 ? 1 : dec === maxDecimals ? 15 : 6
+
+    for (let offset = 0; offset <= maxOffset; offset++) {
+      const signs = offset === 0 ? [0] : [-1, 1]
+      for (const sign of signs) {
+        const cand = Math.round((base + sign * offset * stepSize) * scale) / scale
+        if (cand < 0) continue
+        const m = lineMath(q, cand, v)
+        const diff = Math.abs(m.tong - target)
+        const rawDiff = Math.abs(Math.round(q * cand * factor) - target)
+
+        const res: SolveResult = { donGia: cand, decimals: dec, diff, lineTotal: m.tong }
+        if (diff === 0 && rawDiff === 0) {
+          return res
+        }
+        if (diff === 0 && !exactMinvOnly) {
+          exactMinvOnly = res
+        }
+        if (!globalBest || diff < globalBest.diff) {
+          globalBest = res
+        }
+      }
+    }
+
+    if (exactMinvOnly) {
+      return exactMinvOnly
+    }
+  }
+
+  return globalBest ?? {
+    donGia: roundDec(exact, maxDecimals),
+    decimals: maxDecimals,
+    diff: Math.abs(lineMath(q, roundDec(exact, maxDecimals), v).tong - target),
+    lineTotal: lineMath(q, roundDec(exact, maxDecimals), v).tong,
+  }
+}
+
+export type PreflightIssue = {
+  code:
+    | 'missing_name'
+    | 'missing_mst'
+    | 'missing_address'
+    | 'no_items'
+    | 'multi_vat'
+    | 'missing_item_name'
+    | 'zero_qty'
+    | 'zero_price'
+    | 'mf_has_amount'
+  message: string
+  severity: 'error' | 'warning'
+}
+
+export type PreflightResult = {
+  issues: PreflightIssue[]
+  errors: PreflightIssue[]
+  warnings: PreflightIssue[]
+  blocked: boolean
+  vatRates: number[]
+}
+
+// Kiểm tra điều kiện bắt buộc trước khi bàn giao từ Cột 1 -> Cột 2.
+// `errors` (blocked=true): thiếu Tên đơn vị mua / MST / Địa chỉ, không có dòng hàng, nhiều thuế suất,
+// dòng trống tên hoặc SL <= 0 -> CHẶN bàn giao và cảnh báo.
+// `warnings` (blocked=false): dòng giá 0đ (không phải MF) hoặc phiếu MF nhưng tổng > 0đ -> cảnh báo kiểm tra.
+export function checkInvoicePreflight(params: {
+  buyer: { ten?: string | null; mst?: string | null; dia_chi?: string | null }
+  items: { ten_hang?: string | null; so_luong: number; don_gia: number; vat: number }[]
+  allMienPhi?: boolean
+}): PreflightResult {
+  const issues: PreflightIssue[] = []
+  const ten = String(params.buyer.ten || '').trim()
+  const mst = String(params.buyer.mst || '').trim()
+  const diaChi = String(params.buyer.dia_chi || '').trim()
+
+  if (!ten) {
+    issues.push({
+      code: 'missing_name',
+      severity: 'error',
+      message: 'Thiếu Tên đơn vị mua — cập nhật thông tin khách hàng trước khi bàn giao.',
+    })
+  }
+  if (!mst) {
+    issues.push({
+      code: 'missing_mst',
+      severity: 'error',
+      message: 'Khách hàng chưa khai báo Mã số thuế (MST) — cập nhật ở Quản lý › Khách hàng cụm/lẻ.',
+    })
+  }
+  if (!diaChi) {
+    issues.push({
+      code: 'missing_address',
+      severity: 'error',
+      message: 'Thiếu Địa chỉ xuất hóa đơn — cập nhật thông tin khách hàng trước khi bàn giao.',
+    })
+  }
+
+  if (params.items.length === 0) {
+    issues.push({
+      code: 'no_items',
+      severity: 'error',
+      message: 'Thẻ chưa có dòng hàng hóa / dịch vụ nào để xuất hóa đơn.',
+    })
+  }
+
+  const missingNameCount = params.items.filter(it => !String(it.ten_hang || '').trim()).length
+  if (missingNameCount > 0) {
+    issues.push({
+      code: 'missing_item_name',
+      severity: 'error',
+      message: `Có ${missingNameCount} dòng bị trống Tên hàng hóa.`,
+    })
+  }
+
+  const zeroQtyCount = params.items.filter(it => (Number(it.so_luong) || 0) <= 0).length
+  if (zeroQtyCount > 0) {
+    issues.push({
+      code: 'zero_qty',
+      severity: 'error',
+      message: `Có ${zeroQtyCount} dòng có Số lượng ≤ 0.`,
+    })
+  }
+
+  const vatRates = [
+    ...new Set(
+      params.items
+        .filter(it => (Number(it.don_gia) || 0) > 0)
+        .map(it => Number(it.vat) || 0)
+    ),
+  ]
+  if (vatRates.length > 1) {
+    issues.push({
+      code: 'multi_vat',
+      severity: 'error',
+      message: `Thẻ đang có nhiều thuế suất (${vatRates.map(v => `${v}%`).join(', ')}) — 1 hóa đơn chỉ được 1 thuế suất, cần tách hóa đơn.`,
+    })
+  }
+
+  if (!params.allMienPhi) {
+    const zeroPriceCount = params.items.filter(it => (Number(it.don_gia) || 0) <= 0).length
+    if (zeroPriceCount > 0) {
+      issues.push({
+        code: 'zero_price',
+        severity: 'warning',
+        message: `Có ${zeroPriceCount} dòng đang có đơn giá 0đ — kiểm tra lại nếu phiếu đẩy sang chưa có giá.`,
+      })
+    }
+  } else {
+    const totals = calcInvoiceTotals(params.items)
+    if (totals.tong > 0) {
+      issues.push({
+        code: 'mf_has_amount',
+        severity: 'warning',
+        message: 'Phiếu đánh dấu Miễn phí (MF) nhưng tổng tiền vẫn > 0đ — kiểm tra lại.',
+      })
+    }
+  }
+
+  const errors = issues.filter(i => i.severity === 'error')
+  const warnings = issues.filter(i => i.severity === 'warning')
+  return { issues, errors, warnings, blocked: errors.length > 0, vatRates }
+}
