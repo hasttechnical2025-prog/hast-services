@@ -298,21 +298,27 @@ export async function GET(request: Request) {
     const vatTu = (searchParams.get('vat_tu') || '').trim()
     const vatTuSafe = vatTu.replace(/[,()]/g, ' ').trim()
     // GIẢM EGRESS: client KHÔNG cần tiền vật tư (vd /ktv — thợ không xem giá) gửi ?light=1 →
-    // bỏ don_gia/vat/thanh_tien/hoa_don khỏi embed vật tư (payload nhẹ ~40% phần vật tư). Office
-    // (cần tổng tiền/HĐ) KHÔNG gửi → trả đầy đủ như cũ. Xem memory egress-free-plan.
+    // bỏ don_gia/vat/thanh_tien/hoa_don khỏi embed vật tư (payload nhẹ ~40% phần vật tư).
+    // Client có sẵn SharedDataProvider (vd /qlkt Giao việc, AlertsProvider) gửi ?compact=1 →
+    // bỏ embed tên khách/KTV/tên hàng (ghép từ shared map lúc render). /m và /ktv KHÔNG gửi
+    // compact nên response giữ nguyên 100%.
     const light = searchParams.get('light') === '1'
+    const compact = searchParams.get('compact') === '1'
     const vtEmbed = light
-      ? 'soct_chi_tiet_vat_tu ( id, ma_hang, so_luong, da_tra, soct_kho_hang ( ten_hang ) )'
-      : `soct_chi_tiet_vat_tu (
-            id, ma_hang, so_luong, don_gia, vat, thanh_tien, hoa_don, da_tra,
+      ? (compact
+          ? 'soct_chi_tiet_vat_tu ( id, ma_hang, so_luong, da_tra )'
+          : 'soct_chi_tiet_vat_tu ( id, ma_hang, so_luong, da_tra, soct_kho_hang ( ten_hang ) )')
+      : (compact
+          ? 'soct_chi_tiet_vat_tu ( id, ma_hang, so_luong, don_gia, vat, thanh_tien, hoa_don, da_tra, ten_hang_hd )'
+          : `soct_chi_tiet_vat_tu (
+            id, ma_hang, so_luong, don_gia, vat, thanh_tien, hoa_don, da_tra, ten_hang_hd,
             soct_kho_hang ( ten_hang )
-          )`
+          )`)
 
     // Cột chọn dùng chung cho MỌI nhánh GET (giữ 1 nguồn để không lệch cột giữa các nhánh).
-    const baseSelect = `
-          id, ngay, ma_may, id_khach_hang, loai_cong_viec, km, ket_qua, report, ghi_chu, mien_phi, bbbg_luc, ktv_id, ktv2_id, so_luong, created_by, created_at, da_nop_phieu, trang_thai_hd, so_hoa_don, nguon_nhan, so_lan_cuon,
-          bat_dau_luc, hoan_thanh_luc, so_phut_xu_ly, moi_ktv_id, moi_boi, moi_luc, nhan_luc, ngay_hen, phieu_goc_id,
-          soct_khach_hang (
+    const refEmbeds = compact
+      ? ''
+      : `soct_khach_hang (
             ten_khach_hang,
             dia_chi,
             model,
@@ -329,7 +335,11 @@ export async function GET(request: Request) {
           ),
           moi_boi_user:soct_users!moi_boi (
             full_name
-          ),
+          ),`
+    const baseSelect = `
+          id, ngay, ma_may, id_khach_hang, loai_cong_viec, km, ket_qua, report, ghi_chu, mien_phi, bbbg_luc, ktv_id, ktv2_id, so_luong, created_by, created_at, da_nop_phieu, trang_thai_hd, so_hoa_don, nguon_nhan, so_lan_cuon,
+          bat_dau_luc, hoan_thanh_luc, so_phut_xu_ly, moi_ktv_id, moi_boi, moi_luc, nhan_luc, ngay_hen, phieu_goc_id,
+          ${refEmbeds}
           ${vtEmbed}`
 
     // GIẢM EGRESS (siết thêm): /ktv chỉ cần việc ĐANG hoạt động (≠ Hoàn thành) + phiếu của MÌNH

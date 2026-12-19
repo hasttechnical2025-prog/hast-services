@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     // Tìm user theo username với quyền admin/tech_admin/staff
     const { data, error } = await supabaseAdmin
       .from('soct_users')
-      .select('id, full_name, role, password')
+      .select('id, full_name, role, password, is_active')
       .eq('username', username)
       .in('role', ['admin', 'tech_admin', 'staff', 'kthc', 'kinh_doanh'])
       .single()
@@ -39,6 +39,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Tên đăng nhập hoặc mật khẩu không chính xác' }, { status: 401 })
     }
     await recordLoginAttempt(ip, username, true) // mật khẩu đúng -> reset đếm của username
+
+    if (data.is_active === false) {
+      return NextResponse.json({ error: 'Tài khoản đã ngừng hoạt động.' }, { status: 403 })
+    }
 
     // Chế độ bảo trì: chặn ngay tại cửa đăng nhập (route này KHÔNG qua requireRole),
     // nếu không user vẫn đăng nhập được rồi mới lỗi tứ tung ở từng API.

@@ -58,6 +58,7 @@ type User = {
   full_name: string
   role: string
   telegram_id: string | null
+  telegram_link_token?: string | null
 }
 
 // Lần gần nhất của mã máy: lần trước làm gì / thay vật tư gì / ghi chú - tình trạng
@@ -760,16 +761,18 @@ export default function KtvMobileWeb() {
               </div>
             </div>
 
-            {/* Liên kết Telegram 1 chạm: chỉ hiện khi KTV chưa liên kết */}
+            {/* Liên kết Telegram 1 chạm: chỉ hiện khi KTV chưa liên kết (dùng token ký HMAC có hạn) */}
             {!currentKtv.telegram_id ? (
-              <a
-                href={`https://t.me/${TELEGRAM_BOT_USERNAME}?start=${currentKtv.id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-2 w-full bg-sky-500 hover:bg-sky-600 text-white font-semibold text-sm h-11 rounded-xl shadow-sm transition"
-              >
-                <Send className="w-4 h-4" /> Kết nối Telegram để nhận thông báo việc
-              </a>
+              currentKtv.telegram_link_token ? (
+                <a
+                  href={`https://t.me/${TELEGRAM_BOT_USERNAME}?start=${currentKtv.telegram_link_token}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-2 w-full bg-sky-500 hover:bg-sky-600 text-white font-semibold text-sm h-11 rounded-xl shadow-sm transition"
+                >
+                  <Send className="w-4 h-4" /> Kết nối Telegram để nhận thông báo việc
+                </a>
+              ) : null
             ) : (
               <div className="flex items-center gap-1.5 text-xs text-emerald-600 px-1">
                 <CheckCircle className="w-3.5 h-3.5" /> Đã kết nối Telegram nhận thông báo

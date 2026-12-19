@@ -15,6 +15,19 @@ const nextConfig: NextConfig = {
       { source: '/qlkt/login', destination: '/login', permanent: false },
     ]
   },
+  // Security headers cơ bản (không ảnh hưởng PDF/QR/iframe cùng nguồn/PWA).
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+    ]
+  },
   // Đảm bảo template .docx được đóng gói cho từng serverless route đọc nó (Vercel).
   // Route đọc template bằng fs.readFileSync -> phải khai ở đây, nếu không Vercel không
   // bundle file và route sẽ lỗi "file not found" trên production.

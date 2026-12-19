@@ -3,7 +3,7 @@ import { createContext, useContext, useState, useCallback, useEffect, useMemo } 
 import { useSession } from './SessionProvider'
 import { useShared } from './SharedDataProvider'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
-import { JOBS_TOPIC, KHO_TOPIC, CSKH_TOPIC, THUECPC_TOPIC, DATHANG_TOPIC, CONGNO_TOPIC } from '@/lib/realtime'
+import { JOBS_TOPIC, KHO_TOPIC, CSKH_TOPIC, THUECPC_TOPIC, DATHANG_TOPIC, CONGNO_TOPIC, LEAVE_TOPIC } from '@/lib/realtime'
 import { chotSoDate, counterStatus } from '@/lib/thue-cpc'
 
 // Gom DỮ LIỆU cho chuông cảnh báo xuyên-module (như /admin). Chỉ fetch + tính; render ở NotificationCenter.
@@ -24,7 +24,7 @@ const normModel = (s: any) => String(s ?? '').trim().toLowerCase().replace(/\s+/
 
 export function BellAlertsProvider({ children }: { children: React.ReactNode }) {
   const { user, config, subVisible, tabVisible } = useSession()
-  const { customers, inventory, committed } = useShared()
+  const { customers, inventory, users, committed, choVe } = useShared()
   const hdbtCanhBaoThang = parseInt(config?.hdbt_canh_bao_thang || '2') || 2
   const counterBaoTruocNgay = parseInt(config?.counter_bao_truoc_ngay || '3') || 3
   const counterChuyenKyNgay = parseInt(config?.counter_chuyen_ky_ngay || '20') || 20
@@ -36,67 +36,120 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
   const [kanban, setKanban] = useState({ col1: 0, col2: 0, col1_phieu: 0, col2_phieu: 0, col2_chua_minv: 0 })
   const [counterDueList, setCounterDueList] = useState<any[]>([])
   const [leaveToday, setLeaveToday] = useState<any[]>([])
-  const [unfinishedPastJobs, setUnfinished] = useState<any[]>([])
-  const [futureJobs, setFuture] = useState<any[]>([])
-  const [choVe, setChoVe] = useState<Record<string, number>>({})
+  const [rawUnfinished, setUnfinished] = useState<any[]>([])
+  const [rawFuture, setFuture] = useState<any[]>([])
   const [congNoChuaCum, setCongNoChuaCum] = useState<any[]>([])
 
-  const refetch = useCallback(() => {
+  // Tách refetch theo ĐÚNG topic để 1 thay đổi nhỏ ở phiếu (JOBS) KHÔNG kéo lại danh sách nặng
+  // không liên quan (thue-cpc/counter, canh-bao-ton, cskh/hen, cong-no/chua-cum...).
+  // Mỗi mục vẫn realtime <1s theo đúng topic của nó. `choVe` dùng chung từ SharedDataProvider.
+  const fetchJobsAlerts = useCallback(() => {
     if (!user) return
-    // GIẢM EGRESS: chỉ fetch danh sách mà ROLE được xem (khớp canSee của NotificationCenter —
-    // chuông là nơi DUY NHẤT dùng useAlerts). Role không thấy mục → KHÔNG kéo danh sách (nhất là
-    // counter ~7.4kB, các list máy thuê/kho). Admin luôn true nên không đổi gì với admin.
-    const seeThue = subVisible('tai_chinh', 'thue_cpc')
-    const seeTon = subVisible('kho_hang', 'thong_ke')
-    const seeCskh = subVisible('cong_viec', 'cham_soc_kh')
     const seeKanban = subVisible('tai_chinh', 'kanban')
-    const seeLeave = subVisible('quan_ly', 'nghi_phep')
     const seeJobs = tabVisible('cong_viec')
 
-    if (seeThue) getJson('/api/admin/muc-may-thue', { data: [] }).then(j => setMucMap(j.data || [])); else setMucMap([])
-    if (seeThue) getJson('/api/admin/muc-sap-het', { data: [] }).then(j => setMucSapHet(j.data || [])); else setMucSapHet([])
-    if (seeTon) getJson('/api/admin/canh-bao-ton', { items: [] }).then(j => setCanhBaoTon(j.items || [])); else setCanhBaoTon([])
-    if (seeCskh) getJson('/api/admin/cskh/hen', { data: [] }).then(j => setHenCskh(j.data || [])); else setHenCskh([])
-    if (seeKanban) getJson('/api/admin/kanban-hd?count=1', {}).then(j => { if (j && typeof j.col1 === 'number') setKanban({ col1: j.col1, col2: j.col2, col1_phieu: j.col1_phieu ?? j.col1, col2_phieu: j.col2_phieu ?? j.col2, col2_chua_minv: j.col2_chua_minv ?? j.col2 }) }); else setKanban({ col1: 0, col2: 0, col1_phieu: 0, col2_phieu: 0, col2_chua_minv: 0 })
-    if (seeLeave) getJson('/api/admin/nghi-phep?today=1', { data: [] }).then(j => setLeaveToday(j.data || [])); else setLeaveToday([])
-    // "Đang giữ/chờ về" phục vụ cả mực máy thuê (thue_cpc) lẫn cảnh báo tồn (kho/thống kê).
-    if (seeThue || seeTon) getJson('/api/admin/kho-hang/dang-giu', { choVe: {} }).then(j => setChoVe(j.choVe || {})); else setChoVe({})
-    // Công nợ chưa gán khách cụm — CHỈ admin (endpoint yêu cầu admin).
-    if (user.role === 'admin') getJson('/api/admin/cong-no/chua-cum', { items: [] }).then(j => setCongNoChuaCum(j.items || []))
-    else setCongNoChuaCum([])
+    if (seeKanban) {
+      getJson('/api/admin/kanban-hd?count=1', {}).then(j => {
+        if (j && typeof j.col1 === 'number') {
+          setKanban({ col1: j.col1, col2: j.col2, col1_phieu: j.col1_phieu ?? j.col1, col2_phieu: j.col2_phieu ?? j.col2, col2_chua_minv: j.col2_chua_minv ?? j.col2 })
+        }
+      })
+    } else setKanban({ col1: 0, col2: 0, col1_phieu: 0, col2_phieu: 0, col2_chua_minv: 0 })
 
-    // Phiếu ngày trước chưa hoàn + đặt trước ngày tới (chỉ role vào được Sổ công tác)
-    const vnNow = new Date(Date.now() + 7 * 3600 * 1000)
-    const today = vnNow.toISOString().slice(0, 10)
     if (seeJobs) {
+      const vnNow = new Date(Date.now() + 7 * 3600 * 1000)
+      const today = vnNow.toISOString().slice(0, 10)
       const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10)
       const tomorrow = new Date(Date.parse(today + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10)
       const kq = 'Chờ nhận,Đã nhận,Đang làm,Chưa hoàn thành'
-      getJson(`/api/admin/cong-viec?denNgay=${yesterday}&ket_qua=${encodeURIComponent(kq)}`, { data: [] }).then(j => setUnfinished(j.data || []))
-      getJson(`/api/admin/cong-viec?tuNgay=${tomorrow}&ket_qua=${encodeURIComponent(kq)}`, { data: [] }).then(j => setFuture(j.data || []))
+      getJson(`/api/admin/cong-viec?denNgay=${yesterday}&ket_qua=${encodeURIComponent(kq)}&compact=1&light=1`, { data: [] }).then(j => setUnfinished(j.data || []))
+      getJson(`/api/admin/cong-viec?tuNgay=${tomorrow}&ket_qua=${encodeURIComponent(kq)}&compact=1&light=1`, { data: [] }).then(j => setFuture(j.data || []))
     } else { setUnfinished([]); setFuture([]) }
+  }, [user, subVisible, tabVisible])
 
-    // Máy thuê/CPC đến hạn lấy counter (kỳ theo cutoff) — danh sách NẶNG nhất, chỉ kéo khi xem được.
-    if (seeThue) {
-      const dTmp = new Date(vnNow.getTime())
-      if (dTmp.getUTCDate() <= counterChuyenKyNgay) { dTmp.setUTCDate(1); dTmp.setUTCMonth(dTmp.getUTCMonth() - 1) }
-      const thang = dTmp.toISOString().slice(0, 7)
-      getJson(`/api/admin/thue-cpc/counter?thang_nam=${thang}`, { data: { rows: [] } }).then(j => {
-        const due = (j.data?.rows || [])
-          .map((m: any) => {
-            const daNhap = m.so_bw != null || m.so_mau != null
-            const st = counterStatus(chotSoDate(thang, m.chot_so_ngay, m.chot_so_cuoi_thang, counterChuyenKyNgay), daNhap, today, counterBaoTruocNgay)
-            return { ...m, _st: st }
-          })
-          .filter((m: any) => m._st.status === 'overdue' || m._st.status === 'due_soon')
-          .sort((a: any, b: any) => (a._st.status === 'overdue' ? 0 : 1) - (b._st.status === 'overdue' ? 0 : 1) || a._st.days - b._st.days)
-        setCounterDueList(due)
-      })
-    } else setCounterDueList([])
-  }, [user, counterBaoTruocNgay, counterChuyenKyNgay, subVisible, tabVisible])
+  const fetchKhoAlerts = useCallback(() => {
+    if (!user) return
+    const seeThue = subVisible('tai_chinh', 'thue_cpc')
+    const seeTon = subVisible('kho_hang', 'thong_ke')
+    if (seeThue) getJson('/api/admin/muc-may-thue', { data: [] }).then(j => setMucMap(j.data || [])); else setMucMap([])
+    if (seeTon) getJson('/api/admin/canh-bao-ton', { items: [] }).then(j => setCanhBaoTon(j.items || [])); else setCanhBaoTon([])
+  }, [user, subVisible])
+
+  const fetchThueCpcAlerts = useCallback(() => {
+    if (!user) return
+    const seeThue = subVisible('tai_chinh', 'thue_cpc')
+    if (!seeThue) { setMucSapHet([]); setCounterDueList([]); return }
+    getJson('/api/admin/muc-sap-het', { data: [] }).then(j => setMucSapHet(j.data || []))
+    const vnNow = new Date(Date.now() + 7 * 3600 * 1000)
+    const today = vnNow.toISOString().slice(0, 10)
+    const dTmp = new Date(vnNow.getTime())
+    if (dTmp.getUTCDate() <= counterChuyenKyNgay) { dTmp.setUTCDate(1); dTmp.setUTCMonth(dTmp.getUTCMonth() - 1) }
+    const thang = dTmp.toISOString().slice(0, 7)
+    getJson(`/api/admin/thue-cpc/counter?thang_nam=${thang}`, { data: { rows: [] } }).then(j => {
+      const due = (j.data?.rows || [])
+        .map((m: any) => {
+          const daNhap = m.so_bw != null || m.so_mau != null
+          const st = counterStatus(chotSoDate(thang, m.chot_so_ngay, m.chot_so_cuoi_thang, counterChuyenKyNgay), daNhap, today, counterBaoTruocNgay)
+          return { ...m, _st: st }
+        })
+        .filter((m: any) => m._st.status === 'overdue' || m._st.status === 'due_soon')
+        .sort((a: any, b: any) => (a._st.status === 'overdue' ? 0 : 1) - (b._st.status === 'overdue' ? 0 : 1) || a._st.days - b._st.days)
+      setCounterDueList(due)
+    })
+  }, [user, subVisible, counterBaoTruocNgay, counterChuyenKyNgay])
+
+  const fetchCskhAlerts = useCallback(() => {
+    if (!user) return
+    if (subVisible('cong_viec', 'cham_soc_kh')) getJson('/api/admin/cskh/hen', { data: [] }).then(j => setHenCskh(j.data || []))
+    else setHenCskh([])
+  }, [user, subVisible])
+
+  const fetchCongNoAlerts = useCallback(() => {
+    if (!user) return
+    if (user.role === 'admin') getJson('/api/admin/cong-no/chua-cum', { items: [] }).then(j => setCongNoChuaCum(j.items || []))
+    else setCongNoChuaCum([])
+  }, [user])
+
+  const fetchLeaveAlerts = useCallback(() => {
+    if (!user) return
+    if (subVisible('quan_ly', 'nghi_phep')) getJson('/api/admin/nghi-phep?today=1', { data: [] }).then(j => setLeaveToday(j.data || []))
+    else setLeaveToday([])
+  }, [user, subVisible])
+
+  const refetch = useCallback(() => {
+    fetchJobsAlerts()
+    fetchKhoAlerts()
+    fetchThueCpcAlerts()
+    fetchCskhAlerts()
+    fetchCongNoAlerts()
+    fetchLeaveAlerts()
+  }, [fetchJobsAlerts, fetchKhoAlerts, fetchThueCpcAlerts, fetchCskhAlerts, fetchCongNoAlerts, fetchLeaveAlerts])
 
   useEffect(() => { refetch() }, [refetch])
-  useRealtimeRefetch([JOBS_TOPIC, KHO_TOPIC, CSKH_TOPIC, THUECPC_TOPIC, DATHANG_TOPIC, CONGNO_TOPIC], 'changed', refetch, !!user, 180000)
+  useRealtimeRefetch(JOBS_TOPIC, 'changed', fetchJobsAlerts, !!user, 180000, undefined, 60000)
+  useRealtimeRefetch([KHO_TOPIC, DATHANG_TOPIC], 'changed', fetchKhoAlerts, !!user, 300000, undefined, 60000)
+  useRealtimeRefetch(THUECPC_TOPIC, 'changed', fetchThueCpcAlerts, !!user, 0, undefined, 60000)
+  useRealtimeRefetch(CSKH_TOPIC, 'changed', fetchCskhAlerts, !!user, 0, undefined, 60000)
+  useRealtimeRefetch(CONGNO_TOPIC, 'changed', fetchCongNoAlerts, !!user, 0, undefined, 60000)
+  useRealtimeRefetch(LEAVE_TOPIC, 'changed', fetchLeaveAlerts, !!user, 0, undefined, 60000)
+
+  // Ghép tên khách + KTV lúc render cho unfinishedPastJobs & futureJobs (tải với ?compact=1&light=1).
+  const { unfinishedPastJobs, futureJobs } = useMemo(() => {
+    const khMap = new Map<string, any>()
+    for (const c of customers) if (c?.id) khMap.set(c.id, c)
+    const uMap = new Map<string, any>()
+    for (const u of users) if (u?.id) uMap.set(u.id, u)
+    const hydrate = (list: any[]) => list.map(j => {
+      const kh = j.soct_khach_hang ?? (j.id_khach_hang ? khMap.get(j.id_khach_hang) : null)
+      const u1 = j.soct_users ?? (j.ktv_id ? uMap.get(j.ktv_id) : null)
+      return {
+        ...j,
+        soct_khach_hang: kh ? { ten_khach_hang: kh.ten_khach_hang, dia_chi: kh.dia_chi, model: kh.model, vi_tri_dat_may: kh.vi_tri_dat_may } : null,
+        soct_users: u1 ? { full_name: u1.full_name } : null,
+      }
+    })
+    return { unfinishedPastJobs: hydrate(rawUnfinished), futureJobs: hydrate(rawFuture) }
+  }, [rawUnfinished, rawFuture, customers, users])
 
   // HĐBT/thuê sắp hết hạn (từ danh sách khách)
   const hdbtExpiring = useMemo(() => {

@@ -4,6 +4,7 @@ import { verifyPassword, hashPassword } from '@/lib/password'
 import { setSessionCookie } from '@/lib/session'
 import { getSessionMaxAge, isBaoTri, BAO_TRI_MSG } from '@/lib/config'
 import { clientIp, isLoginBlocked, recordLoginAttempt, RATE_LIMIT_MSG } from '@/lib/rate-limit'
+import { createTelegramLinkToken } from '@/lib/telegram-link'
 
 export async function POST(request: Request) {
   try {
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
     // Tìm KTV theo username
     const { data, error } = await supabaseAdmin
       .from('soct_users')
-      .select('id, full_name, role, telegram_id, password')
+      .select('id, full_name, role, telegram_id, password, is_active')
       .eq('username', username)
       .eq('role', 'ktv')
       .single()
@@ -39,6 +40,10 @@ export async function POST(request: Request) {
     }
     await recordLoginAttempt(ip, username, true) // mật khẩu đúng -> reset đếm của username
 
+    if (data.is_active === false) {
+      return NextResponse.json({ error: 'Tài khoản đã ngừng hoạt động.' }, { status: 403 })
+    }
+
     // Chế độ bảo trì: KTV luôn bị chặn (chỉ admin được vào)
     if (await isBaoTri()) {
       return NextResponse.json({ error: BAO_TRI_MSG }, { status: 503 })
@@ -54,12 +59,18 @@ export async function POST(request: Request) {
 
     await setSessionCookie({ id: data.id, full_name: data.full_name, role: 'ktv' }, await getSessionMaxAge('ktv'))
 
+    let telegram_link_token: string | null = null
+    if (!data.telegram_id) {
+      try { telegram_link_token = createTelegramLinkToken(data.id) } catch { /* bỏ qua nếu thiếu env */ }
+    }
+
     return NextResponse.json({
       data: {
         id: data.id,
         full_name: data.full_name,
         role: data.role,
         telegram_id: data.telegram_id,
+        telegram_link_token,
       },
     })
   } catch (error: any) {

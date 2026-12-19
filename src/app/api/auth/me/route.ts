@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getSession } from '@/lib/session'
+import { createTelegramLinkToken } from '@/lib/telegram-link'
 
 // Trả về thông tin user của phiên đăng nhập hiện tại (đọc từ cookie httpOnly).
 // Đọc lại từ DB để user bị xóa/đổi quyền sẽ mất hiệu lực phiên ngay.
@@ -24,7 +25,11 @@ export async function GET() {
 
     const { is_active, ...user } = data
     void is_active
-    return NextResponse.json({ data: user })
+    let telegram_link_token: string | null = null
+    if (!user.telegram_id) {
+      try { telegram_link_token = createTelegramLinkToken(user.id) } catch { /* bỏ qua nếu thiếu env */ }
+    }
+    return NextResponse.json({ data: { ...user, telegram_link_token } })
   } catch (error: any) {
     console.error('Error fetching session user:', error)
     return NextResponse.json({ error: 'Lỗi hệ thống' }, { status: 500 })

@@ -7,6 +7,9 @@ import {
   answerCallbackQuery,
 } from '@/lib/telegram'
 import { getMissingReports } from '@/lib/report/bao-cao'
+import { verifyTelegramLinkToken } from '@/lib/telegram-link'
+
+const ADMIN_BOT_ROLES = new Set(['admin', 'tech_admin'])
 
 export async function POST(request: Request) {
   try {
@@ -63,14 +66,14 @@ export async function POST(request: Request) {
     // 2. Kiểm tra xem người gửi đã liên kết tài khoản chưa
     const { data: user, error: userError } = await supabaseAdmin
       .from('soct_users')
-      .select('id, full_name, role')
+      .select('id, full_name, role, is_active')
       .eq('telegram_id', senderId)
       .limit(1)
       .maybeSingle()
 
     const isStartCmd = text.startsWith('/start')
 
-    // Nếu không phải lệnh bắt đầu và user chưa liên kết -> chặn
+    // Nếu không phải lệnh bắt đầu và user chưa liên kết hoặc đã bị khóa -> chặn
     if (!isStartCmd) {
       if (userError || !user) {
         if (text && text.startsWith('/')) {
@@ -84,13 +87,48 @@ export async function POST(request: Request) {
         }
         return NextResponse.json({ ok: true })
       }
+      if (user.is_active === false) {
+        if (text && text.startsWith('/')) {
+          await sendTelegramMessage(chatId, '⛔ <b>Tài khoản của bạn đã ngừng hoạt động.</b>')
+        } else if (isCallback) {
+          await answerCallbackQuery(callbackQueryId, 'Tài khoản đã ngừng hoạt động.')
+        }
+        return NextResponse.json({ ok: true })
+      }
     }
 
-    // 3. Xử lý lệnh /start (Liên kết tài khoản)
+    // 3. Xử lý lệnh /start (Liên kết tài khoản bằng token đã ký HMAC có thời hạn)
     if (isStartCmd) {
-      const parts = text.split(' ')
+      const parts = text.trim().split(/\s+/)
       if (parts.length > 1) {
-        const userId = parts[1] // UUID của user trong DB
+        const userId = verifyTelegramLinkToken(parts[1])
+        if (!userId) {
+          await sendTelegramMessage(
+            chatId,
+            '❌ <b>Liên kết đã hết hạn hoặc không hợp lệ.</b>\n\nVui lòng mở lại App trên điện thoại và bấm lại nút <b>Kết nối Telegram</b>.'
+          )
+          return NextResponse.json({ ok: true })
+        }
+
+        const { data: target, error: targetErr } = await supabaseAdmin
+          .from('soct_users')
+          .select('id, is_active, telegram_id')
+          .eq('id', userId)
+          .maybeSingle()
+
+        if (targetErr || !target || target.is_active === false) {
+          await sendTelegramMessage(chatId, '❌ Tài khoản không tồn tại hoặc đã ngừng hoạt động.')
+          return NextResponse.json({ ok: true })
+        }
+
+        if (target.telegram_id && target.telegram_id !== senderId) {
+          await sendTelegramMessage(
+            chatId,
+            '⚠️ <b>Tài khoản này đã được liên kết với một Telegram khác.</b>\nVui lòng liên hệ Admin để gỡ liên kết cũ trước khi đổi thiết bị.'
+          )
+          return NextResponse.json({ ok: true })
+        }
+
         const { error } = await supabaseAdmin
           .from('soct_users')
           .update({ telegram_id: senderId })
@@ -102,20 +140,24 @@ export async function POST(request: Request) {
         } else {
           await sendTelegramMessage(
             chatId,
-            '✅ Tài khoản của bạn đã được liên kết thành công với Telegram Bot này! Bạn có thể sử dụng các lệnh ẩn để kiểm tra thông tin.'
+            '✅ Tài khoản của bạn đã được liên kết thành công với Telegram Bot này!'
           )
         }
       } else {
         await sendTelegramMessage(
           chatId,
-          'Chào mừng bạn đến với Tech-Service App Bot! Để liên kết tài khoản, vui lòng truy cập App trên điện thoại và nhấn vào nút "Liên kết Telegram".'
+          'Chào mừng bạn đến với Tech-Service App Bot! Để liên kết tài khoản, vui lòng truy cập App trên điện thoại và nhấn vào nút "Kết nối Telegram".'
         )
       }
       return NextResponse.json({ ok: true })
     }
 
-    // 4. Xử lý lệnh /bcn (Báo cáo ngày chưa nộp)
+    // 4. Xử lý lệnh /bcn (Báo cáo ngày chưa nộp — chỉ admin/tech_admin)
     if (text === '/bcn') {
+      if (!user || !ADMIN_BOT_ROLES.has(user.role)) {
+        await sendTelegramMessage(chatId, '⛔ Lệnh này chỉ dành cho quản lý (Admin / Tech Admin).')
+        return NextResponse.json({ ok: true })
+      }
       // Sinh danh sách 2 ngày làm việc gần nhất (bỏ Thứ 7, Chủ Nhật)
       const dates: { ymd: string; label: string }[] = []
       const today = new Date()
@@ -150,8 +192,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true })
     }
 
-    // 4.1. Xử lý khi bấm nút inline chọn ngày (/bcn callback)
+    // 4.1. Xử lý khi bấm nút inline chọn ngày (/bcn callback — chỉ admin/tech_admin)
     if (isCallback && callbackData.startsWith('bcn_')) {
+      if (!user || !ADMIN_BOT_ROLES.has(user.role)) {
+        await answerCallbackQuery(callbackQueryId, 'Lệnh này chỉ dành cho Admin / Tech Admin.')
+        return NextResponse.json({ ok: true })
+      }
       const ymd = callbackData.replace('bcn_', '')
       const missing = await getMissingReports(ymd)
 
@@ -204,8 +250,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true })
     }
 
-    // 5. Xử lý lệnh /cv (Công việc tương lai - 7 ngày tới)
+    // 5. Xử lý lệnh /cv (Công việc tương lai - 7 ngày tới — chỉ admin/tech_admin)
     if (text === '/cv') {
+      if (!user || !ADMIN_BOT_ROLES.has(user.role)) {
+        await sendTelegramMessage(chatId, '⛔ Lệnh này chỉ dành cho quản lý (Admin / Tech Admin).')
+        return NextResponse.json({ ok: true })
+      }
       const today = new Date()
       today.setHours(0, 0, 0, 0)
       const tomorrow = new Date(today.getTime() + 86400000)

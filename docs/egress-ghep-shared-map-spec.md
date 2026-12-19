@@ -1,6 +1,6 @@
 # Spec — Bỏ embed tên tham chiếu, ghép từ shared map (giảm egress + realtime đồng nhất)
 
-**Trạng thái:** SPEC (12/11/2026). Chưa code. Pha 1 = **Giao việc**. Không migration. Nối tiếp [[egress-kanban-payload]], [[egress-kanban-lazy-load]].
+**Trạng thái:** ĐÃ CODE Pha 1 (19/12/2026) bằng cờ opt-in `?compact=1` cho `/qlkt` Giao việc & `AlertsProvider` (`/m` và `/ktv` giữ nguyên response cũ 100%). Không migration. Nối tiếp [[egress-kanban-payload]], [[egress-kanban-lazy-load]]. **Mốc rollback trước đợt tối ưu:** commit `af83f4b`.
 
 ## 1. Vấn đề
 Các list nóng NHÚNG (embed) dữ liệu tham chiếu TĨNH vào **mỗi dòng, mỗi lần refetch**: tên khách/điểm máy (`soct_khach_hang`), tên KTV (4 join `soct_users`), tên hàng (`soct_kho_hang.ten_hang`). Mà toàn bộ dữ liệu này **đã nằm sẵn trong shared map** (`SharedDataProvider`: `customers / users / inventory`, tải 1 lần). → egress trùng lặp khổng lồ (log thực: Giao việc **76 call/22ph**, mỗi dòng ~5–6 object tên).

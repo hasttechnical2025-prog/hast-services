@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { sendTelegramMessage } from '@/lib/telegram'
@@ -44,12 +45,22 @@ function buildJobMessage(
 
 export async function POST(request: Request) {
   try {
-    // 1. Kiểm tra Webhook Secret để đảm bảo request đến từ Supabase của mình
-    const authHeader = request.headers.get('Authorization')
+    // 1. Kiểm tra Webhook Secret để đảm bảo request đến từ Supabase của mình (fail-closed ở production)
+    const authHeader = request.headers.get('Authorization') || ''
     const webhookSecret = process.env.WEBHOOK_SECRET
 
-    if (webhookSecret && authHeader !== `Bearer ${webhookSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!webhookSecret) {
+      if (process.env.NODE_ENV === 'production') {
+        console.error('WEBHOOK_SECRET chưa đặt — từ chối Supabase webhook ở production')
+        return NextResponse.json({ error: 'Webhook secret not configured' }, { status: 401 })
+      }
+    } else {
+      const expected = `Bearer ${webhookSecret}`
+      const a = Buffer.from(authHeader)
+      const b = Buffer.from(expected)
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      }
     }
 
     // 2. Parse payload từ Supabase Database Webhook

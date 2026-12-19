@@ -1,7 +1,7 @@
 // Lớp gọi API Giao việc — tái dùng ĐÚNG route handler cũ (/api/admin/cong-viec, khach-hang).
 import type { Job, JobForm } from './types'
 
-export type JobQuery = { tuNgay?: string; denNgay?: string; date?: string; report?: string; ket_qua?: string; q?: string; vatTu?: string }
+export type JobQuery = { tuNgay?: string; denNgay?: string; date?: string; report?: string; ket_qua?: string; q?: string; vatTu?: string; compact?: boolean }
 
 export function buildJobsUrl(query: JobQuery): string {
   const p = new URLSearchParams()
@@ -15,6 +15,7 @@ export function buildJobsUrl(query: JobQuery): string {
   }
   if (query.ket_qua) p.set('ket_qua', query.ket_qua)
   if (query.q?.trim()) p.set('q', query.q.trim())   // tìm toàn cục (server)
+  if (query.compact) p.set('compact', '1')
   return `/api/admin/cong-viec?${p.toString()}`
 }
 

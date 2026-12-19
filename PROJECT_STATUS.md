@@ -2,9 +2,8 @@
 
 > Tài liệu sống cho MỌI phiên làm việc (Claude Code, CC gateway, người). Đọc file này TRƯỚC
 > khi bắt tay, cập nhật nó SAU khi thêm tính năng lớn / migration / gotcha mới.
-> **Cập nhật lần cuối: 2026-11-06** — RÀ SOÁT TOÀN DIỆN: UI route-based `/qlkt`, các app theo
-> vai trò, toàn bộ migration tới 108, module mới (Lệnh xuất hàng, CSKH, Bảo hành FBVN, OT, cảnh
-> báo mực, Web Push, bảo mật RLS/rate-limit…). Chi tiết sâu hơn vẫn nằm ở `memory/` + `migrations/`.
+> **Cập nhật lần cuối: 2026-12-19** — Gia cố bảo mật (chặn `is_active=false` lúc login, token liên kết Telegram `/start` ký HMAC 48 ký tự có hạn 2h, khóa `/bcn`+`/cv` cho `admin`/`tech_admin`, siết `WEBHOOK_SECRET`, HTTP security headers, Error Boundaries `/qlkt`·`/m`·`/ktv`), tối ưu egress giữ 100% realtime (`TopicHub` ghép kênh ref-counted ở `useRealtime.ts`, cooldown Alt+Tab, tách `AlertsProvider` theo từng topic + bổ sung `LEAVE_TOPIC`, bỏ trùng `dang-giu`/future/overdue, `kho-hang` bỏ `select('*')`, Giao việc dùng `?compact=1` ghép shared map lúc render), xóa 7 file dead code legacy `src/components/*` (~7.7k dòng), thêm `npm test` vào CI + 5 bộ unit test mới (87 test). **Mốc rollback an toàn trước đợt này:** commit `af83f4b` (`git revert HEAD --no-edit && git push` hoặc `git reset --hard af83f4b`).
+> *(Rà soát tổng thể trước đó: 2026-11-06 — UI route-based `/qlkt`, các app theo vai trò, toàn bộ migration tới 108, module mới Lệnh xuất hàng, CSKH, Bảo hành FBVN, OT, cảnh báo mực, Web Push, bảo mật RLS/rate-limit…)*
 
 ## Tổng quan
 - App quản lý giao việc / kho hàng / bảo trì / giám định / công nợ / hóa đơn / bảo hành cho công ty dịch vụ máy photocopy (Siêu Thanh Hà Nội — HSTC).

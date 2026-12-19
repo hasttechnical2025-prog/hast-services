@@ -11,10 +11,11 @@ export async function GET() {
       return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
     }
 
-    // Lấy toàn bộ (kho hàng có thể vượt 1000 mã)
+    // Lấy toàn bộ (kho hàng có thể vượt 1000 mã). Chọn rõ cột kho, bỏ 3 cột giá niêm yết
+    // (đã có API phân quyền riêng /api/admin/gia-niem-yet) và created_at để giảm egress.
     const data = await selectAll((from, to) => supabaseAdmin
       .from('soct_kho_hang')
-      .select('*')
+      .select('ma_hang, ten_hang, model, hang, ton_kho, nguong_dat, ngung_su_dung, ma_thay_the')
       .order('ma_hang')
       .range(from, to))
 

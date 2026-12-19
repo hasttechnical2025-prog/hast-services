@@ -10,6 +10,7 @@ import { useRealtimeRefetch } from '@/lib/useRealtime'
 import LamTiepBanner from '@/components/LamTiepBanner'
 import { useShared } from '@/features/_shell/SharedDataProvider'
 import { useSession } from '@/features/_shell/SessionProvider'
+import { useAlerts } from '@/features/_shell/AlertsProvider'
 import {
   StatCard, StatRow, DataTable, type Column, type ColumnFilter, Card,
   DateText, fmtMoney, fmtDate, DateRangeField, SearchInput, ClearFilters,
@@ -35,6 +36,7 @@ function statusCls(k: string): string {
 export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error', msg: string) => void }) {
   const { customers, inventory, users, committed, dmOptions, refetchInventory } = useShared()
   const { user, config } = useSession()
+  const { futureJobs, unfinishedPastJobs, refetch: refetchAlerts } = useAlerts()
   const ptList = useMemo(() => parsePhuongTienList(config[PHUONG_TIEN_CFG_KEY]), [config])
   const role = user?.role || ''
   const canCreate = ['admin', 'tech_admin', 'staff'].includes(role)
@@ -43,7 +45,7 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
   const isAdmin = role === 'admin'                    // Xóa phiếu trùng
   const { confirm, confirmNode } = useConfirm()
 
-  const [jobs, setJobs] = useState<Job[]>([])
+  const [rawJobs, setRawJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true)
   // 3 bộ lọc SERVER (dòng 1)
   const [tuNgay, setTuNgay] = useState(todayVN())
@@ -57,19 +59,47 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
   const [editing, setEditing] = useState<Job | null>(null)
   const [busyTool, setBusyTool] = useState(false)
   const [traJobId, setTraJobId] = useState<string | null>(null)
-  const [futureJobs, setFutureJobs] = useState<Job[]>([])   // phiếu đặt trước (ngay >= ngày mai), chưa hoàn thành
-  const [overdueJobs, setOverdueJobs] = useState<Job[]>([]) // phiếu TỒN từ ngày trước chưa được cuốn (lưới an toàn khi cron lỡ chạy)
 
-  // Chống đua ghi đè: mỗi lần nạp tăng seq; chỉ response MỚI NHẤT được setJobs (tránh lần tải nền
+  // Ghép tên khách / KTV / tên vật tư LÚC RENDER từ SharedDataProvider (dùng với ?compact=1).
+  // Tiền (don_gia/vat/thanh_tien/hoa_don) vẫn nguyên vẹn từ API. Khi khách/kho đổi realtime,
+  // bảng tự phản ánh tên mới trong <1s mà không cần refetch danh sách phiếu.
+  const jobs = useMemo(() => {
+    const khMap = new Map<string, any>()
+    for (const c of customers) if (c?.id) khMap.set(c.id, c)
+    const uMap = new Map<string, any>()
+    for (const u of users) if (u?.id) uMap.set(u.id, u)
+    const khoMap = new Map<string, any>()
+    for (const k of inventory) if (k?.ma_hang) khoMap.set(k.ma_hang, k)
+
+    return rawJobs.map(j => {
+      const kh = j.soct_khach_hang ?? (j.id_khach_hang ? khMap.get(j.id_khach_hang) : null)
+      const u1 = j.soct_users ?? (j.ktv_id ? uMap.get(j.ktv_id) : null)
+      const u2 = j.ktv2 ?? (j.ktv2_id ? uMap.get(j.ktv2_id) : null)
+      const vts = (j.soct_chi_tiet_vat_tu || []).map(v => {
+        if (v.soct_kho_hang) return v
+        const inv = v.ma_hang ? khoMap.get(v.ma_hang) : null
+        return inv ? { ...v, soct_kho_hang: { ten_hang: inv.ten_hang } } : v
+      })
+      return {
+        ...j,
+        soct_khach_hang: kh ? { ten_khach_hang: kh.ten_khach_hang, dia_chi: kh.dia_chi, model: kh.model, vi_tri_dat_may: kh.vi_tri_dat_may } : null,
+        soct_users: u1 ? { full_name: u1.full_name } : null,
+        ktv2: u2 ? { full_name: u2.full_name } : null,
+        soct_chi_tiet_vat_tu: vts,
+      }
+    })
+  }, [rawJobs, customers, users, inventory])
+
+  // Chống đua ghi đè: mỗi lần nạp tăng seq; chỉ response MỚI NHẤT được setRawJobs (tránh lần tải nền
   // về muộn đè kết quả tìm số phiếu/vật tư -> hết cảnh "phải tìm 2 lần").
   const jobsSeq = useRef(0)
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true)
     const my = ++jobsSeq.current
     try {
-      const data = await listJobs({ tuNgay, denNgay, q, report, vatTu })
+      const data = await listJobs({ tuNgay, denNgay, q, report, vatTu, compact: true })
       if (my !== jobsSeq.current) return
-      setJobs(data)
+      setRawJobs(data)
     } catch (e: any) {
       if (my !== jobsSeq.current) return
       if (e?.message !== 'UNAUTH') notify('error', e?.message || 'Lỗi tải danh sách')
@@ -79,29 +109,18 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
   // Đổi bộ lọc server -> debounce nạp lại dữ liệu.
   useEffect(() => { const t = setTimeout(() => load(), 300); return () => clearTimeout(t) }, [load])
 
-  // Ngày mai / hôm qua theo giờ VN — tính TƯƠI mỗi render (KHÔNG memo []): nếu không, trang mở
-  // xuyên nửa đêm sẽ "đóng băng" ngày cũ -> banner phiếu tương lai hiểu nhầm hôm nay là tương lai.
-  // (Chuỗi ổn định theo ngày nên useCallback/effect phụ thuộc nó không chạy thừa.)
+  // Ngày mai theo giờ VN — tính TƯƠI mỗi render (KHÔNG memo []).
   const tomorrow = new Date(Date.parse(todayVN() + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10)
-  const yesterday = new Date(Date.parse(todayVN() + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10)
-  // Phiếu đặt trước (ngày mai trở đi, chưa hoàn thành) — độc lập bộ lọc ngày để luôn nhắc.
-  const loadFuture = useCallback(() => {
-    listJobs({ tuNgay: tomorrow, ket_qua: 'Chờ nhận,Đã nhận,Đang làm,Chưa hoàn thành' }).then(setFutureJobs).catch(() => {})
-  }, [tomorrow])
-  // LƯỚI AN TOÀN: phiếu TỒN từ ngày trước (ngay <= hôm qua) CHƯA được cuốn -> cron có thể đã lỡ chạy.
-  // Chỉ các trạng thái cron cuốn (Chờ nhận / Đã nhận / Chưa hoàn thành; bỏ 'Đang làm'). Chỉ admin/tech_admin.
-  const loadOverdue = useCallback(() => {
-    if (!canAdminTools) return
-    listJobs({ denNgay: yesterday, ket_qua: 'Chờ nhận,Đã nhận,Chưa hoàn thành' }).then(setOverdueJobs).catch(() => {})
-  }, [yesterday, canAdminTools])
-  useEffect(() => { loadFuture() }, [loadFuture])
-  useEffect(() => { loadOverdue() }, [loadOverdue])
+  // Dùng chung futureJobs + unfinishedPastJobs từ AlertsProvider (đã nghe JOBS_TOPIC) -> bỏ 2 call trùng.
+  // LƯỚI AN TOÀN: chỉ các trạng thái cron cuốn (Chờ nhận / Đã nhận / Chưa hoàn thành; bỏ 'Đang làm').
+  const overdueJobs = useMemo(
+    () => (unfinishedPastJobs || []).filter((j: any) => ['Chờ nhận', 'Đã nhận', 'Chưa hoàn thành'].includes(j.ket_qua)),
+    [unfinishedPastJobs],
+  )
 
   // Poll DỰ PHÒNG 120s (giảm egress — gói Free): broadcast JOBS vẫn tức thì cho thay đổi phiếu;
-  // poll chỉ là lưới an toàn khi WS "chết ngầm". Nới 60s→120s cắt ~½ số lần refetch toàn bộ phiếu
-  // (payload nặng, kèm embed). Hệ quả: thay đổi LỠ MẤT broadcast (gồm sửa tên khách — Giao việc không
-  // nghe KHACH) hiện trong ≤120s thay vì ≤60s — chấp nhận được.
-  useRealtimeRefetch(JOBS_TOPIC, JOBS_EVENT, () => { load(true); loadFuture(); loadOverdue() }, true, 120000)
+  // tên khách/hàng tự cập nhật <1s qua SharedDataProvider nhờ ?compact=1 + ghép lúc render.
+  useRealtimeRefetch(JOBS_TOPIC, JOBS_EVENT, () => { load(true) }, true, 120000)
 
   const loaiOptions = dmOptions('loai_cong_viec', LOAI_CV_FALLBACK)
 
@@ -246,7 +265,7 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
       const j = await res.json()
       if (!res.ok) throw new Error(j.error || 'Lỗi')
       notify('success', `Đã cuốn ${j.cuon ?? 0} phiếu.`)
-      load(true); loadFuture(); loadOverdue()
+      load(true); refetchAlerts()
     } catch (e: any) { notify('error', e?.message || 'Lỗi cuốn ngày') }
     finally { setBusyTool(false) }
   }
@@ -377,7 +396,7 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
   return (
     <div className="space-y-4">
       {/* Nhắc làm tiếp (phiếu Chưa hoàn thành đến hẹn) */}
-      <LamTiepBanner showNotification={notify} onCreated={() => { load(true); loadFuture() }} />
+      <LamTiepBanner showNotification={notify} onCreated={() => { load(true); refetchAlerts() }} />
 
       <StatRow>
         <StatCard label="Tổng việc" value={stats.total.toLocaleString('vi-VN')} sub={`trên ${jobs.length.toLocaleString('vi-VN')} tất cả`} tone="blue" icon={ClipboardList} />

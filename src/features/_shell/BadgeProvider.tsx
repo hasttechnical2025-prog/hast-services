@@ -1,9 +1,9 @@
 'use client'
-import { createContext, useContext, useState, useCallback, useEffect } from 'react'
+import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useSession } from './SessionProvider'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
-import { JOBS_TOPIC, CSKH_TOPIC, THUECPC_TOPIC } from '@/lib/realtime'
+import { JOBS_TOPIC, CSKH_TOPIC, BAOTRI_TOPIC, GIAMDINH_TOPIC } from '@/lib/realtime'
 import { useAlerts } from './AlertsProvider'
 
 // Badge đếm trên sidebar v2 — gom TỔNG các badge NỘI BỘ của tab con/cháu ra sidebar để gây chú ý.
@@ -25,10 +25,12 @@ export function BadgeProvider({ children }: { children: React.ReactNode }) {
   const alerts = useAlerts()
   const pathname = usePathname()
   const [counts, setCounts] = useState<Record<string, number>>({})
+  const lastFetchRef = useRef(0)
   const setKey = (k: string, n: number) => setCounts(c => (c[k] === n ? c : { ...c, [k]: n }))
 
   const refetch = useCallback(() => {
     if (!user) return
+    lastFetchRef.current = Date.now()
     // ── Sổ công tác ──
     if (subVisible('cong_viec', 'hoan_phieu')) {
       fetch('/api/admin/phieu-cung?count=1').then(r => r.ok ? r.json() : { count: 0 }).then(j => setKey('cong_viec.hoan_phieu', j.count ?? 0)).catch(() => {})
@@ -58,8 +60,11 @@ export function BadgeProvider({ children }: { children: React.ReactNode }) {
   }, [user, subVisible])
 
   useEffect(() => { refetch() }, [refetch])
-  useEffect(() => { refetch() }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
-  useRealtimeRefetch([JOBS_TOPIC, CSKH_TOPIC, THUECPC_TOPIC], 'changed', refetch, !!user, 180000)
+  // Đổi menu nhanh trong vòng 45s KHÔNG bắn lại 5 API count (vì đã có realtime theo đúng topic).
+  useEffect(() => {
+    if (Date.now() - lastFetchRef.current >= 45_000) refetch()
+  }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
+  useRealtimeRefetch([JOBS_TOPIC, CSKH_TOPIC, BAOTRI_TOPIC, GIAMDINH_TOPIC], 'changed', refetch, !!user, 300000, undefined, 60000)
 
   // Badge Thuê/CPC + Kanban: ĐỌC LẠI từ chuông (AlertsProvider) thay vì fetch riêng — chuông đã tải
   // counter/muc-sap-het/kanban rồi, dùng chung 1 nguồn (hết trùng, hết bắn lại mỗi lần đổi tab).
