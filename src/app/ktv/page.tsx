@@ -818,34 +818,6 @@ export default function KtvMobileWeb() {
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      {currentKtv.can_tra_kho && (
-                        <>
-                          <button onClick={() => setCuaToiView("tracuu")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                            <span className="text-2xl">🔍</span>
-                            <div className="flex-1">
-                              <div className="font-semibold text-slate-800 text-sm">Tra cứu hàng hóa</div>
-                              <div className="text-xs text-slate-500">Tìm mã, tên, model, mã tương đương &amp; tồn kho (có chụp tem)</div>
-                            </div>
-                            <ChevronRight className="w-5 h-5 text-slate-300" />
-                          </button>
-                          <button onClick={() => setCuaToiView("bbgd")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                            <span className="text-2xl">📋</span>
-                            <div className="flex-1">
-                              <div className="font-semibold text-slate-800 text-sm">Lập BBGĐ máy thuê</div>
-                              <div className="text-xs text-slate-500">Giám định máy thuê/CPC về kho (chụp tem serial hoặc nhập tay)</div>
-                            </div>
-                            <ChevronRight className="w-5 h-5 text-slate-300" />
-                          </button>
-                        </>
-                      )}
-                      <button onClick={() => setCuaToiView("quet")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                        <span className="text-2xl">📷</span>
-                        <div className="flex-1">
-                          <div className="font-semibold text-slate-800 text-sm">Quét sổ bảo trì</div>
-                          <div className="text-xs text-slate-500">Quét QR trên sổ tại khách để báo đã bảo trì xong</div>
-                        </div>
-                        <ChevronRight className="w-5 h-5 text-slate-300" />
-                      </button>
                       <button onClick={() => setCuaToiView("nghi")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
                         <span className="text-2xl">🌴</span>
                         <div className="flex-1">
@@ -862,6 +834,34 @@ export default function KtvMobileWeb() {
                         </div>
                         <ChevronRight className="w-5 h-5 text-slate-300" />
                       </button>
+                      <button onClick={() => setCuaToiView("quet")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                        <span className="text-2xl">📷</span>
+                        <div className="flex-1">
+                          <div className="font-semibold text-slate-800 text-sm">Quét sổ bảo trì</div>
+                          <div className="text-xs text-slate-500">Quét QR trên sổ tại khách để báo đã bảo trì xong</div>
+                        </div>
+                        <ChevronRight className="w-5 h-5 text-slate-300" />
+                      </button>
+                      {currentKtv.can_tra_kho && (
+                        <>
+                          <button onClick={() => setCuaToiView("bbgd")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                            <span className="text-2xl">📋</span>
+                            <div className="flex-1">
+                              <div className="font-semibold text-slate-800 text-sm">Lập biên bản giám định máy thuê</div>
+                              <div className="text-xs text-slate-500">Giám định máy thuê/CPC về kho</div>
+                            </div>
+                            <ChevronRight className="w-5 h-5 text-slate-300" />
+                          </button>
+                          <button onClick={() => setCuaToiView("tracuu")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                            <span className="text-2xl">🔍</span>
+                            <div className="flex-1">
+                              <div className="font-semibold text-slate-800 text-sm">Tra cứu hàng hóa</div>
+                              <div className="text-xs text-slate-500">Tìm mã, tên, model, mã tương đương &amp; tồn kho</div>
+                            </div>
+                            <ChevronRight className="w-5 h-5 text-slate-300" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   )
                 ) : ktvTab === "jobs" ? (
