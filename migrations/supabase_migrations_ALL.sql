@@ -1606,3 +1606,7 @@ CREATE TABLE IF NOT EXISTS public.soct_cskh_log (
 CREATE INDEX IF NOT EXISTS idx_cskh_log_cum ON public.soct_cskh_log (ma_khach_cum);
 CREATE INDEX IF NOT EXISTS idx_cskh_log_tn  ON public.soct_cskh_log (tiem_nang_id);
 CREATE INDEX IF NOT EXISTS idx_cskh_log_hen ON public.soct_cskh_log (ngay_hen);
+
+-- Migration 114: Công tắc phân quyền Tra cứu hàng hóa & Lập BBGĐ máy thuê cho KTV trên /ktv
+ALTER TABLE public.soct_users
+  ADD COLUMN IF NOT EXISTS can_tra_kho BOOLEAN NOT NULL DEFAULT false;

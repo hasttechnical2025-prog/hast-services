@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     const onlyKtv = searchParams.get('ktv') === 'true'
 
     const columns = session.role === 'admin'
-      ? 'id, full_name, role, username, telegram_id, is_active, kd_quan_ly, ma_cham_cong'
+      ? 'id, full_name, role, username, telegram_id, is_active, kd_quan_ly, ma_cham_cong, can_tra_kho'
       : 'id, full_name, role'
 
     let query = supabaseAdmin.from('soct_users').select(columns)
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json()
-    const { full_name, role, username, password, telegram_id, kd_quan_ly, ma_cham_cong } = body
+    const { full_name, role, username, password, telegram_id, kd_quan_ly, ma_cham_cong, can_tra_kho } = body
 
     if (!full_name || !role || !username || !password) {
       return NextResponse.json({ error: 'Thiếu thông tin bắt buộc' }, { status: 400 })
@@ -65,8 +65,9 @@ export async function POST(request: Request) {
         telegram_id: telegram_id || null,
         kd_quan_ly: role === 'kinh_doanh' ? !!kd_quan_ly : false,   // cờ chỉ có ý nghĩa với kinh_doanh
         ma_cham_cong: role === 'ktv' ? (String(ma_cham_cong || '').trim().toUpperCase() || null) : null, // mã nối chấm công, chỉ KTV
+        can_tra_kho: role === 'ktv' ? !!can_tra_kho : false,        // quyền tra kho + lập BBGĐ máy thuê trên /ktv
       })
-      .select('id, full_name, role, username, telegram_id, kd_quan_ly, ma_cham_cong')
+      .select('id, full_name, role, username, telegram_id, kd_quan_ly, ma_cham_cong, can_tra_kho')
       .single()
 
     if (error) {
@@ -93,7 +94,7 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json()
-    const { id, full_name, role, username, password, telegram_id, is_active, kd_quan_ly, ma_cham_cong } = body
+    const { id, full_name, role, username, password, telegram_id, is_active, kd_quan_ly, ma_cham_cong, can_tra_kho } = body
 
     if (!id) {
       return NextResponse.json({ error: 'Thiếu ID nhân viên' }, { status: 400 })
@@ -136,6 +137,10 @@ export async function PUT(request: Request) {
     if (ma_cham_cong !== undefined || role !== undefined) {
       updates.ma_cham_cong = (willBeRole === 'ktv') ? (String(ma_cham_cong || '').trim().toUpperCase() || null) : null
     }
+    // Quyền Tra kho & Lập BBGĐ máy thuê trên /ktv — chỉ KTV; role khác -> false.
+    if (can_tra_kho !== undefined || role !== undefined) {
+      updates.can_tra_kho = (willBeRole === 'ktv') ? !!can_tra_kho : false
+    }
 
     // Nếu có mật khẩu mới, băm mật khẩu
     if (password && password.trim() !== '') {
@@ -146,7 +151,7 @@ export async function PUT(request: Request) {
       .from('soct_users')
       .update(updates)
       .eq('id', id)
-      .select('id, full_name, role, username, telegram_id, is_active, kd_quan_ly, ma_cham_cong')
+      .select('id, full_name, role, username, telegram_id, is_active, kd_quan_ly, ma_cham_cong, can_tra_kho')
       .single()
 
     if (error) {

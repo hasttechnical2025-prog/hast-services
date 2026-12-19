@@ -22,7 +22,7 @@ export function UserManagementTool({ users, onUpdateSuccess, showNotification }:
   const col = useColView('users', USER_COLS)
   const paged = usePaged(users)
   const { confirm, confirmNode } = useConfirm()
-  const [formData, setFormData] = useState({ id: "", full_name: "", username: "", password: "", role: "ktv", telegram_id: "", kd_quan_ly: false, ma_cham_cong: "" })
+  const [formData, setFormData] = useState({ id: "", full_name: "", username: "", password: "", role: "ktv", telegram_id: "", kd_quan_ly: false, ma_cham_cong: "", can_tra_kho: false })
   const [isEditing, setIsEditing] = useState(false)
   const [loading, setLoading] = useState(false)
 
@@ -31,7 +31,7 @@ export function UserManagementTool({ users, onUpdateSuccess, showNotification }:
 
   const [formOpen, setFormOpen] = useState(false)
   const resetForm = () => {
-    setFormData({ id: "", full_name: "", username: "", password: "", role: "ktv", telegram_id: "", kd_quan_ly: false, ma_cham_cong: "" })
+    setFormData({ id: "", full_name: "", username: "", password: "", role: "ktv", telegram_id: "", kd_quan_ly: false, ma_cham_cong: "", can_tra_kho: false })
     setIsEditing(false)
   }
   const openAdd = () => { resetForm(); setFormOpen(true) }
@@ -77,7 +77,7 @@ export function UserManagementTool({ users, onUpdateSuccess, showNotification }:
   }
 
   const handleEdit = (user: any) => {
-    setFormData({ id: user.id, full_name: user.full_name, username: user.username || "", password: "", role: user.role, telegram_id: user.telegram_id || "", kd_quan_ly: !!user.kd_quan_ly, ma_cham_cong: user.ma_cham_cong || "" })
+    setFormData({ id: user.id, full_name: user.full_name, username: user.username || "", password: "", role: user.role, telegram_id: user.telegram_id || "", kd_quan_ly: !!user.kd_quan_ly, ma_cham_cong: user.ma_cham_cong || "", can_tra_kho: !!user.can_tra_kho })
     setIsEditing(true)
     setFormOpen(true)
   }
@@ -144,6 +144,9 @@ export function UserManagementTool({ users, onUpdateSuccess, showNotification }:
                   {u.role === 'ktv' && (u.ma_cham_cong
                     ? <span className="ml-1 px-1.5 py-0.5 rounded t3 font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100" title="Mã chấm công">{u.ma_cham_cong}</span>
                     : <span className="ml-1 px-1.5 py-0.5 rounded t3 font-semibold bg-amber-50 text-amber-700 border border-amber-200" title="Chưa gắn mã chấm công">Chưa có mã CC</span>)}
+                  {u.role === 'ktv' && u.can_tra_kho && (
+                    <span className="ml-1 px-1.5 py-0.5 rounded t3 font-semibold bg-sky-50 text-sky-700 border border-sky-200" title="Được tra cứu hàng hóa & lập BBGĐ máy thuê trên /ktv">Kho/BBGĐ</span>
+                  )}
                 </td>}
                 {col.show('telegram') && <td className="px-4 py-2 text-center">
                   {u.role === 'ktv'
@@ -241,10 +244,19 @@ export function UserManagementTool({ users, onUpdateSuccess, showNotification }:
                 )}
               </div>
               {formData.role === 'ktv' && (
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-600">Mã chấm công</label>
-                  <Input value={formData.ma_cham_cong} onChange={(e) => setFormData({ ...formData, ma_cham_cong: e.target.value })} placeholder="VD: ST001" className="bg-white h-9 font-mono uppercase" />
-                  <p className="text-[11px] text-slate-400">Mã nhân viên bên app Chấm công (ST001…) để tự chấm P khi nghỉ phép được duyệt. Bỏ trống nếu chưa có.</p>
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-600">Mã chấm công</label>
+                    <Input value={formData.ma_cham_cong} onChange={(e) => setFormData({ ...formData, ma_cham_cong: e.target.value })} placeholder="VD: ST001" className="bg-white h-9 font-mono uppercase" />
+                    <p className="text-[11px] text-slate-400">Mã nhân viên bên app Chấm công (ST001…) để tự chấm P khi nghỉ phép được duyệt. Bỏ trống nếu chưa có.</p>
+                  </div>
+                  <label className="flex items-start gap-2 cursor-pointer select-none pt-0.5">
+                    <input type="checkbox" checked={formData.can_tra_kho} onChange={(e) => setFormData({ ...formData, can_tra_kho: e.target.checked })} className="w-4 h-4 mt-0.5 accent-blue-600 shrink-0" />
+                    <div>
+                      <span className="text-sm text-slate-700 font-medium">Tra cứu hàng hóa &amp; Lập BBGĐ máy thuê</span>
+                      <p className="text-[11px] text-slate-400">Bật để KTV thấy 2 chức năng này trong mục &quot;Của tôi&quot; trên app /ktv.</p>
+                    </div>
+                  </label>
                 </div>
               )}
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">

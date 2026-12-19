@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     // Tìm KTV theo username
     const { data, error } = await supabaseAdmin
       .from('soct_users')
-      .select('id, full_name, role, telegram_id, password, is_active')
+      .select('id, full_name, role, telegram_id, password, is_active, can_tra_kho')
       .eq('username', username)
       .eq('role', 'ktv')
       .single()
@@ -70,6 +70,7 @@ export async function POST(request: Request) {
         full_name: data.full_name,
         role: data.role,
         telegram_id: data.telegram_id,
+        can_tra_kho: !!data.can_tra_kho,
         telegram_link_token,
       },
     })

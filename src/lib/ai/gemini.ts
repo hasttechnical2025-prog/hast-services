@@ -59,3 +59,18 @@ export async function geminiText(system: string, user: string): Promise<string> 
   })
   return extractText(j)
 }
+
+// Đọc ảnh (Gemini Vision — dùng cho KTV chụp tem linh kiện / tem serial máy).
+export async function geminiVisionText(base64: string, mimeType: string, prompt: string): Promise<string> {
+  const j = await callGemini({
+    contents: [{
+      role: 'user',
+      parts: [
+        { inlineData: { mimeType, data: base64 } },
+        { text: prompt },
+      ],
+    }],
+    generationConfig: { temperature: 0 },
+  })
+  return extractText(j)
+}
