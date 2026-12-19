@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Camera, Loader2, Package, Search, X, AlertTriangle, RefreshCw } from 'lucide-react'
+import { Camera, Image as ImageIcon, Loader2, Package, Search, X, AlertTriangle, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { compressImageForUpload } from '@/lib/image-resize'
@@ -27,7 +27,8 @@ export default function KtvTraCuuHang({
   const [searched, setSearched] = useState(false)
   const [loading, setLoading] = useState(false)
   const [scanning, setScanning] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const cameraRef = useRef<HTMLInputElement>(null)
+  const galleryRef = useRef<HTMLInputElement>(null)
   const seqRef = useRef(0)
   const notifyRef = useRef(notify)
   useEffect(() => { notifyRef.current = notify })
@@ -116,42 +117,59 @@ export default function KtvTraCuuHang({
           </p>
         </div>
 
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <Input
-              value={query}
-              onChange={(e) => updateQuery(e.target.value)}
-              placeholder="Nhập mã, tên, model, mã tương đương..."
-              className="h-10 pl-8 pr-8 text-sm bg-white"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => updateQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-                aria-label="Xóa từ khóa"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
+            value={query}
+            onChange={(e) => updateQuery(e.target.value)}
+            placeholder="Nhập mã, tên, model, mã tương đương..."
+            className="h-10 pl-8 pr-8 text-sm bg-white"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => updateQuery('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+              aria-label="Xóa từ khóa"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
           <Button
             type="button"
             variant="outline"
-            onClick={() => fileRef.current?.click()}
+            onClick={() => cameraRef.current?.click()}
             disabled={scanning}
-            className="h-10 px-3 shrink-0 gap-1.5 border-slate-300"
-            title="Chụp ảnh tem linh kiện"
+            className="h-9 gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50"
           >
-            {scanning ? <Loader2 className="w-4 h-4 animate-spin text-blue-600" /> : <Camera className="w-4 h-4 text-blue-600" />}
-            <span className="text-xs font-semibold">Tem</span>
+            {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+            <span className="text-xs font-semibold">Chụp ảnh tem</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => galleryRef.current?.click()}
+            disabled={scanning}
+            className="h-9 gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            <ImageIcon className="w-4 h-4 text-slate-600" />
+            <span className="text-xs font-semibold">Chọn ảnh có sẵn</span>
           </Button>
           <input
-            ref={fileRef}
+            ref={cameraRef}
             type="file"
             accept="image/*"
             capture="environment"
+            onChange={handlePhoto}
+            className="hidden"
+          />
+          <input
+            ref={galleryRef}
+            type="file"
+            accept="image/*"
             onChange={handlePhoto}
             className="hidden"
           />

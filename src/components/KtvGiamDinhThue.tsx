@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Camera, CheckCircle2, Loader2, Save } from 'lucide-react'
+import { AlertTriangle, Camera, CheckCircle2, Image as ImageIcon, Loader2, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
@@ -105,7 +105,8 @@ export default function KtvGiamDinhThue({
   const [saving, setSaving] = useState(false)
   const [savedBanner, setSavedBanner] = useState<string | null>(null)
   const [serialWarn, setSerialWarn] = useState<{ serial: string; count: number; latest: { created_at: string; khach_hang: string; ktv: string } | null } | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const cameraRef = useRef<HTMLInputElement>(null)
+  const galleryRef = useRef<HTMLInputElement>(null)
 
   // Nạp danh sách gợi ý khách hàng & NVKD 1 lần khi mở form
   useEffect(() => {
@@ -273,30 +274,49 @@ export default function KtvGiamDinhThue({
         </div>
       )}
 
-      {/* Nút chụp ảnh tem serial AI */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex items-center justify-between gap-3 shadow-2xs">
-        <div className="min-w-0">
+      {/* Nút chụp ảnh / chọn ảnh tem serial AI */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5 shadow-2xs">
+        <div>
           <h3 className="font-bold text-slate-800 text-sm">Biên bản giám định máy thuê</h3>
-          <p className="text-[11px] text-slate-500 mt-0.5">Chụp tem serial để điền nhanh Model / Serial / Mã máy, hoặc nhập trực tiếp bên dưới.</p>
+          <p className="text-[11px] text-slate-500 mt-0.5">Chụp hoặc chọn ảnh tem serial để điền nhanh Model / Serial / Mã máy, hoặc nhập trực tiếp bên dưới.</p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => fileRef.current?.click()}
-          disabled={scanning}
-          className="h-9 px-3 shrink-0 gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50"
-        >
-          {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
-          <span className="text-xs font-semibold">{scanning ? 'Đang đọc...' : 'Chụp tem'}</span>
-        </Button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={handleScanSerial}
-          className="hidden"
-        />
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => cameraRef.current?.click()}
+            disabled={scanning}
+            className="h-9 gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50"
+          >
+            {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+            <span className="text-xs font-semibold">{scanning ? 'Đang đọc...' : 'Chụp tem serial'}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => galleryRef.current?.click()}
+            disabled={scanning}
+            className="h-9 gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            <ImageIcon className="w-4 h-4 text-slate-600" />
+            <span className="text-xs font-semibold">Chọn ảnh có sẵn</span>
+          </Button>
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleScanSerial}
+            className="hidden"
+          />
+          <input
+            ref={galleryRef}
+            type="file"
+            accept="image/*"
+            onChange={handleScanSerial}
+            className="hidden"
+          />
+        </div>
       </div>
 
       {/* Khối thông tin chung */}
