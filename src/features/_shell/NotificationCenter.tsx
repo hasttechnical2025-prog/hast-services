@@ -147,14 +147,30 @@ export function NotificationCenter() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-amber-50 text-amber-800"><tr><th className="px-2.5 py-1.5 font-medium">Mã / tên</th><th className="px-2 py-1.5 font-medium text-center">Tồn</th><th className="px-2 py-1.5 font-medium text-center">Ngưỡng</th><th className="px-2 py-1.5 font-medium text-center">Chờ về</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {a.canhBaoTonList.map((m: any) => (
-                <tr key={m.ma_hang}>
-                  <td className="px-2.5 py-1.5"><span className="font-mono font-semibold text-slate-700">{m.ma_hang}</span><div className="text-slate-500" title={m.ten_hang}>{m.ten_hang}{m.hang ? ` [${m.hang}]` : ''}{m.model ? ` · ${m.model}` : ''}</div></td>
-                  <td className="px-2 py-1.5 text-center font-semibold text-amber-700">{m.ton_kho}</td>
-                  <td className="px-2 py-1.5 text-center">{m.nguong_dat}</td>
-                  <td className="px-2 py-1.5 text-center">{m.cho_ve > 0 ? m.cho_ve : '—'}</td>
-                </tr>
-              ))}
+              {a.canhBaoTonList.map((m: any) => {
+                const mem = Array.isArray(m.members) ? m.members : []
+                const memTip = mem.length > 0
+                  ? `Tồn gộp nhóm tương đương: ${mem.map((x: any) => `${x.ma_hang} (${x.ton_kho})`).join(', ')}`
+                  : undefined
+                return (
+                  <tr key={m.ma_hang}>
+                    <td className="px-2.5 py-1.5">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className="font-mono font-semibold text-slate-700">{m.ma_hang}</span>
+                        {mem.length > 0 && (
+                          <span className="text-[10px] font-mono text-blue-600 cursor-help" title={memTip}>
+                            ≡ +{mem.length}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-slate-500" title={m.ten_hang}>{m.ten_hang}{m.hang ? ` [${m.hang}]` : ''}{m.model ? ` · ${m.model}` : ''}</div>
+                    </td>
+                    <td className="px-2 py-1.5 text-center font-semibold text-amber-700" title={memTip}>{m.ton_kho}</td>
+                    <td className="px-2 py-1.5 text-center">{m.nguong_dat}</td>
+                    <td className="px-2 py-1.5 text-center">{m.cho_ve > 0 ? m.cho_ve : '—'}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

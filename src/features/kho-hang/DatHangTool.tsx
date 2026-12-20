@@ -205,15 +205,18 @@ export function DatHangTool({
     const g = groupByMa.get(item.ma_hang)
     if (g) {
       const nguong = g.nguong_dat != null ? Number(g.nguong_dat) : null
+      const tonNhom = Number(g.ton_kho) || 0
+      const choVeNhom = Number(g.cho_ve) || 0
       if (nguong != null && nguong > 0) {
-        const tonNhom = Number(g.ton_kho) || 0
         if (tonNhom < nguong && g.ma_hang === item.ma_hang) {
-          return { isUnder: true, nguong, thieu: Math.max(1, nguong - tonNhom), tonNhom, rep: g.ma_hang }
+          const thieu = Math.max(1, nguong - tonNhom)
+          const canDat = Math.max(0, nguong - tonNhom - choVeNhom)
+          return { isUnder: true, nguong, thieu, canDat, tonNhom, choVeNhom, rep: g.ma_hang }
         }
       }
-      return { isUnder: false, nguong, thieu: 0, tonNhom: Number(g.ton_kho) || 0, rep: g.ma_hang }
+      return { isUnder: false, nguong, thieu: 0, canDat: 0, tonNhom, choVeNhom, rep: g.ma_hang }
     }
-    return { isUnder: false, nguong: null as number | null, thieu: 0, tonNhom: 0, rep: '' }
+    return { isUnder: false, nguong: null as number | null, thieu: 0, canDat: 0, tonNhom: 0, choVeNhom: 0, rep: '' }
   }, [groupByMa])
 
   const underWarnItems = useMemo(
@@ -645,20 +648,25 @@ export function DatHangTool({
   }
 
   const handleAddAllUnderWarnToCart = () => {
-    const targets = sortedLeftInventory.filter(item => getUnderWarnInfo(item).isUnder)
-    if (targets.length === 0) return
+    const allUnder = sortedLeftInventory.filter(item => getUnderWarnInfo(item).isUnder)
+    const targets = allUnder.filter(item => getUnderWarnInfo(item).canDat > 0)
+    if (targets.length === 0) {
+      showNotification('success', 'Các mặt hàng dưới ngưỡng hiện đều đã đủ số lượng chờ về.')
+      return
+    }
+    const skipped = allUnder.length - targets.length
     setActiveLines(prev => {
       const copy = [...prev]
       for (const it of targets) {
-        const info = getUnderWarnInfo(it)
-        const qty = info.thieu || 1
+        const qty = getUnderWarnInfo(it).canDat
         const idx = copy.findIndex(l => l.ma_hang === it.ma_hang)
         if (idx >= 0) copy[idx] = { ...copy[idx], sl_dat: String((Number(copy[idx].sl_dat) || 0) + qty) }
         else copy.push({ ma_hang: it.ma_hang, sl_dat: String(qty) })
       }
       return copy
     })
-    showNotification('success', `Đã nhặt ${targets.length} món dưới ngưỡng vào giỏ hàng.`)
+    const skipNote = skipped > 0 ? ` (bỏ qua ${skipped} món đã đủ hàng chờ về)` : ''
+    showNotification('success', `Đã nhặt ${targets.length} món cần đặt thêm vào giỏ hàng${skipNote}.`)
   }
 
   const draftCount = useMemo(() => orders.filter(o => !o.da_dat).length, [orders])
@@ -830,7 +838,7 @@ export function DatHangTool({
                     const isOut = ton <= 0
                     const { pendingQty, draftQty, tooltip } = getPendingInfo(item.ma_hang)
                     const underInfo = getUnderWarnInfo(item)
-                    const effectiveQty = tempQty ? parseInt(tempQty, 10) : (underInfo.isUnder ? underInfo.thieu : 0)
+                    const effectiveQty = tempQty ? parseInt(tempQty, 10) : (underInfo.isUnder ? underInfo.canDat : 0)
                     const giu = committed[item.ma_hang] || 0
                     const kd = ton - giu
                     const g = groupByMa.get(item.ma_hang)
@@ -843,7 +851,7 @@ export function DatHangTool({
                             {underInfo.isUnder && (
                               <span
                                 className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded t3 font-normal bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap"
-                                title={`Tồn${underInfo.tonNhom !== ton ? ' (gộp nhóm tương đương)' : ''}: ${underInfo.tonNhom} / Ngưỡng: ${underInfo.nguong} → Cần đặt bù tối thiểu ${underInfo.thieu}`}
+                                title={`Tồn${underInfo.tonNhom !== ton ? ' (gộp nhóm tương đương)' : ''}: ${underInfo.tonNhom} / Ngưỡng: ${underInfo.nguong}${underInfo.choVeNhom > 0 ? ` · Chờ về: ${underInfo.choVeNhom}` : ''} → Cần đặt thêm: ${underInfo.canDat}`}
                               >
                                 <Bell className="w-2.5 h-2.5" /> Thiếu {underInfo.thieu}
                               </span>
@@ -895,8 +903,8 @@ export function DatHangTool({
                           <Input
                             type="text"
                             inputMode="numeric"
-                            placeholder={underInfo.isUnder && underInfo.thieu > 0 ? `Thiếu ${underInfo.thieu}` : 'SL'}
-                            className={`h-7 text-xs bg-white text-center w-full min-w-[60px] ${underInfo.isUnder && !tempQty ? 'placeholder:text-rose-500 border-rose-300' : ''}`}
+                            placeholder={underInfo.isUnder ? (underInfo.canDat > 0 ? `Đặt ${underInfo.canDat}` : 'Đủ chờ') : 'SL'}
+                            className={`h-7 text-xs bg-white text-center w-full min-w-[60px] ${underInfo.isUnder && underInfo.canDat > 0 && !tempQty ? 'placeholder:text-rose-500 border-rose-300' : ''}`}
                             value={tempQty}
                             onChange={e => {
                               const val = e.target.value.replace(/\D/g, '')
@@ -911,9 +919,9 @@ export function DatHangTool({
                             disabled={effectiveQty <= 0}
                             aria-label={`Nhặt ${item.ma_hang} vào giỏ`}
                             className={`h-7 w-7 rounded-md text-white disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed inline-flex items-center justify-center transition ${
-                              underInfo.isUnder ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700'
+                              underInfo.isUnder && underInfo.canDat > 0 ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700'
                             }`}
-                            title={effectiveQty > 0 ? (tempQty ? `Nhặt ${effectiveQty} vào giỏ` : `Nhặt số lượng thiếu (${effectiveQty}) vào giỏ`) : 'Nhập SL để nhặt'}
+                            title={effectiveQty > 0 ? (tempQty ? `Nhặt ${effectiveQty} vào giỏ` : `Nhặt số cần đặt thêm (${effectiveQty}) vào giỏ`) : (underInfo.isUnder ? 'Đã đủ hàng chờ về — gõ SL nếu vẫn muốn đặt thêm' : 'Nhập SL để nhặt')}
                           >
                             <Plus className="w-4 h-4" />
                           </button>

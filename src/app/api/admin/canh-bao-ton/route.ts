@@ -50,6 +50,44 @@ interface AlertMember {
   ngung_su_dung: boolean
 }
 
+// Xây đồ thị nhóm tương đương (thành phần liên thông của ma_thay_the, hỗ trợ nhiều mã cách nhau dấu phẩy).
+function buildEquivGroups(rows: Array<{ ma_hang: string; ma_thay_the?: string | null }>) {
+  const canonicalByUpper = new Map<string, string>()
+  const parent = new Map<string, string>()
+  for (const r of rows) {
+    if (!r?.ma_hang) continue
+    canonicalByUpper.set(String(r.ma_hang).trim().toUpperCase(), r.ma_hang)
+    parent.set(r.ma_hang, r.ma_hang)
+  }
+  const ufFind = (x: string): string => {
+    let r = x
+    while ((parent.get(r) ?? r) !== r) r = parent.get(r)!
+    let c = x
+    while ((parent.get(c) ?? c) !== c) { const nx = parent.get(c)!; parent.set(c, r); c = nx }
+    return r
+  }
+  const ufUnion = (a: string, b: string) => { const ra = ufFind(a), rb = ufFind(b); if (ra !== rb) parent.set(ra, rb) }
+  for (const r of rows) {
+    if (!r?.ma_hang) continue
+    const tokens = String(r.ma_thay_the || '')
+      .split(',')
+      .map(t => t.trim().toUpperCase())
+      .filter(Boolean)
+    for (const tok of tokens) {
+      const target = canonicalByUpper.get(tok)
+      if (target && target !== r.ma_hang) ufUnion(r.ma_hang, target)
+    }
+  }
+  const membersByRoot = new Map<string, string[]>()
+  for (const ma of parent.keys()) {
+    const root = ufFind(ma)
+    const arr = membersByRoot.get(root)
+    if (arr) arr.push(ma)
+    else membersByRoot.set(root, [ma])
+  }
+  return { canonicalByUpper, ufFind, membersByRoot }
+}
+
 const KHO_COLS = 'ma_hang, ten_hang, model, hang, ton_kho, nguong_dat, ngung_su_dung, ma_thay_the'
 const notNgung = (k: KhoAlertRow) => !k.ngung_su_dung && String(k.ngung_su_dung).toLowerCase() !== 'true'
 
@@ -146,41 +184,11 @@ export async function GET(request: Request) {
     const allKho = await selectAll<KhoAlertRow>((from, to) => supabaseAdmin
       .from('soct_kho_hang').select(KHO_COLS).range(from, to))
     const info = new Map<string, KhoAlertRow>()
-    const canonicalByUpper = new Map<string, string>()
     for (const r of (allKho || [])) {
       if (!r?.ma_hang) continue
       info.set(r.ma_hang, r)
-      canonicalByUpper.set(String(r.ma_hang).trim().toUpperCase(), r.ma_hang)
     }
-    // Nhóm tương đương = THÀNH PHẦN LIÊN THÔNG của đồ thị ma_thay_the (hỗ trợ nhiều mã cách nhau dấu phẩy),
-    // coi liên kết VÔ HƯỚNG -> bắt được cả chuỗi A→B→C LẪN liên kết 2 CHIỀU / VÒNG. Union-Find.
-    const parent = new Map<string, string>()
-    const ufFind = (x: string): string => {
-      let r = x
-      while ((parent.get(r) ?? r) !== r) r = parent.get(r)!
-      let c = x
-      while ((parent.get(c) ?? c) !== c) { const nx = parent.get(c)!; parent.set(c, r); c = nx }
-      return r
-    }
-    const ufUnion = (a: string, b: string) => { const ra = ufFind(a), rb = ufFind(b); if (ra !== rb) parent.set(ra, rb) }
-    for (const ma of info.keys()) parent.set(ma, ma)
-    for (const [ma, r] of info) {
-      const tokens = String(r?.ma_thay_the || '')
-        .split(',')
-        .map(t => t.trim().toUpperCase())
-        .filter(Boolean)
-      for (const tok of tokens) {
-        const target = canonicalByUpper.get(tok)
-        if (target && target !== ma) ufUnion(ma, target)
-      }
-    }
-    // Gom MỌI mã theo gốc union-find -> thành viên đầy đủ của từng nhóm.
-    const membersByRoot = new Map<string, string[]>()
-    for (const ma of info.keys()) {
-      const r = ufFind(ma)
-      if (!membersByRoot.has(r)) membersByRoot.set(r, [])
-      membersByRoot.get(r)!.push(ma)
-    }
+    const { ufFind, membersByRoot } = buildEquivGroups(allKho || [])
     // Đại diện nhóm (đặt hàng + gắn badge): ưu tiên mã CÒN DÙNG, rồi TỒN cao nhất, rồi mã lớn nhất.
     const pickRep = (members: string[]): string => {
       let best = members[0], bs: [number, number, string] = [-1, -1, '']
@@ -226,8 +234,9 @@ export async function GET(request: Request) {
   }
 }
 
-// PUT { items: [{ ma_hang, nguong_dat }] }: lưu ngưỡng đặt lại hàng (từng mặt hàng). nguong_dat rỗng/null
-// = xóa ngưỡng (không cảnh báo). Chỉ ghi cột nguong_dat, không đụng các cột khác của kho.
+// PUT { items: [{ ma_hang, nguong_dat }] }: lưu ngưỡng đặt lại hàng (từng mặt hàng / đại diện nhóm).
+// nguong_dat rỗng/null = xóa ngưỡng (không cảnh báo). Khi mã thuộc nhóm tương đương (ma_thay_the),
+// đồng thời xóa nguong_dat trên các mã phụ khác cùng nhóm để tránh ngưỡng cũ của mã phụ kéo ngược MAX(nguong_dat).
 export async function PUT(request: Request) {
   try {
     const session = await requireTab('kho_hang', 'kho_hang.thong_ke')
@@ -236,15 +245,49 @@ export async function PUT(request: Request) {
     const { items } = await request.json()
     if (!Array.isArray(items) || items.length === 0) return NextResponse.json({ error: 'Không có dòng nào để lưu' }, { status: 400 })
 
-    let saved = 0
+    // Tải đồ thị mã tương đương nhẹ (chỉ 2 cột) để đồng bộ sạch ngưỡng trong nhóm.
+    const equivRows = await selectAll<{ ma_hang: string; ma_thay_the?: string | null }>((from, to) => supabaseAdmin
+      .from('soct_kho_hang')
+      .select('ma_hang, ma_thay_the')
+      .range(from, to))
+    const { canonicalByUpper, ufFind, membersByRoot } = buildEquivGroups(equivRows || [])
+
+    // Validate trước và gom các mã được gửi lên rõ ràng (last-write-wins).
+    const parsed: Array<{ ma_hang: string; value: number | null }> = []
+    const explicitSet = new Set<string>()
     for (const it of items) {
-      const ma_hang = String(it.ma_hang || '').trim()
-      if (!ma_hang) continue
+      const raw = String(it?.ma_hang || '').trim()
+      if (!raw) continue
+      const canonical = canonicalByUpper.get(raw.toUpperCase()) || raw
       const v = it.nguong_dat === '' || it.nguong_dat == null ? null : Number(it.nguong_dat)
-      if (v != null && (!Number.isFinite(v) || v < 0)) return NextResponse.json({ error: `Ngưỡng không hợp lệ (${ma_hang})` }, { status: 400 })
-      const { error } = await supabaseAdmin.from('soct_kho_hang').update({ nguong_dat: v }).eq('ma_hang', ma_hang)
+      if (v != null && (!Number.isFinite(v) || v < 0)) return NextResponse.json({ error: `Ngưỡng không hợp lệ (${canonical})` }, { status: 400 })
+      parsed.push({ ma_hang: canonical, value: v })
+      explicitSet.add(canonical)
+    }
+
+    let saved = 0
+    const siblingsToClear = new Set<string>()
+    for (const { ma_hang, value } of parsed) {
+      const { error } = await supabaseAdmin.from('soct_kho_hang').update({ nguong_dat: value }).eq('ma_hang', ma_hang)
       if (error) throw error
       saved++
+      if (canonicalByUpper.has(ma_hang.toUpperCase())) {
+        const root = ufFind(ma_hang)
+        for (const mem of (membersByRoot.get(root) || [])) {
+          if (mem !== ma_hang && !explicitSet.has(mem)) siblingsToClear.add(mem)
+        }
+      }
+    }
+
+    // Xóa nguong_dat ở các mã phụ cùng nhóm tương đương để ngưỡng nhóm chỉ giữ 1 nguồn sự thật.
+    if (siblingsToClear.size > 0) {
+      for (const batch of chunkArray([...siblingsToClear], 150)) {
+        const { error } = await supabaseAdmin
+          .from('soct_kho_hang')
+          .update({ nguong_dat: null })
+          .in('ma_hang', batch)
+        if (error) throw error
+      }
     }
 
     await logAudit(session, 'Lưu ngưỡng cảnh báo tồn kho', `${saved} mặt hàng`)
