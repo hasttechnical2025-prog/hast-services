@@ -321,8 +321,6 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
           sub={stats.unbilledTotal > 0 ? `${fmtMoney(stats.unbilledTotal)} đ` : 'chưa có giá'}
           icon={Wallet}
           tone="amber"
-          active={billFilter === 'unbilled'}
-          onClick={() => setBillFilter('unbilled')}
         />
         <StatCard
           label="Đã lên hóa đơn"
@@ -330,8 +328,6 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
           sub={`${fmtMoney(stats.billedTotal)} đ`}
           icon={CheckCircle2}
           tone="emerald"
-          active={billFilter === 'billed'}
-          onClick={() => setBillFilter('billed')}
         />
         <StatCard
           label="Tổng kỳ HĐBT"
@@ -339,8 +335,6 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
           sub="tự loại trừ MF miễn phí"
           icon={ClipboardCheck}
           tone="blue"
-          active={billFilter === 'all'}
-          onClick={() => setBillFilter('all')}
         />
       </StatRow>
 

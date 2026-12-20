@@ -731,8 +731,6 @@ export function GiamDinhTool({
             sub="tổng cần theo dõi"
             tone="amber"
             icon={Clock}
-            active={gdFilters.trangThai === 'cho_thay' && gdFilters.baoGia === ''}
-            onClick={() => setGdFilters((prev) => ({ ...prev, trangThai: 'cho_thay', baoGia: '' }))}
           />
           <StatCard
             label="Chưa báo giá"
@@ -740,8 +738,6 @@ export function GiamDinhTool({
             sub="trong số chờ thay"
             tone="indigo"
             icon={ClipboardCheck}
-            active={gdFilters.trangThai === 'cho_thay' && gdFilters.baoGia === 'chua'}
-            onClick={() => setGdFilters((prev) => ({ ...prev, trangThai: 'cho_thay', baoGia: 'chua' }))}
           />
           <StatCard
             label="Đã báo giá"
@@ -749,8 +745,6 @@ export function GiamDinhTool({
             sub="chờ khách duyệt/thay"
             tone="blue"
             icon={Wallet}
-            active={gdFilters.trangThai === 'cho_thay' && gdFilters.baoGia === 'co'}
-            onClick={() => setGdFilters((prev) => ({ ...prev, trangThai: 'cho_thay', baoGia: 'co' }))}
           />
           <StatCard
             label="Đã thay"
@@ -758,8 +752,6 @@ export function GiamDinhTool({
             sub="tổng đã xử lý xong"
             tone="emerald"
             icon={CheckCircle2}
-            active={gdFilters.trangThai === 'da_thay' && gdFilters.baoGia === ''}
-            onClick={() => setGdFilters((prev) => ({ ...prev, trangThai: 'da_thay', baoGia: '' }))}
           />
         </StatRow>
 

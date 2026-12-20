@@ -1602,8 +1602,6 @@ export function BaoTriTool({
                   sub={`${contractStats.hieuLucMay} máy (${contractStats.hieuLuc} HĐ)`}
                   icon={ClipboardCheck}
                   tone="blue"
-                  active={hdStatusFilter === 'hieu_luc'}
-                  onClick={() => setHdStatusFilter('hieu_luc')}
                 />
                 <StatCard
                   label="Sắp / đã hết hạn"
@@ -1611,17 +1609,13 @@ export function BaoTriTool({
                   sub="trong 30 ngày"
                   icon={Clock}
                   tone={contractStats.sapHet > 0 ? 'amber' : 'emerald'}
-                  active={hdStatusFilter === 'sap_het_han'}
-                  onClick={() => setHdStatusFilter(s => (s === 'sap_het_han' ? 'hieu_luc' : 'sap_het_han'))}
                 />
                 <StatCard
                   label="Có tạm hoãn / dừng"
                   value={contractStats.coTamHoan}
                   sub="cụm hoặc máy lẻ"
                   icon={PauseCircle}
-                  tone={contractStats.coTamHoan > 0 ? 'slate' : 'slate'}
-                  active={hdStatusFilter === 'tam_hoan'}
-                  onClick={() => setHdStatusFilter(s => (s === 'tam_hoan' ? 'hieu_luc' : 'tam_hoan'))}
+                  tone="slate"
                 />
                 <StatCard
                   label="Chờ số HĐDV"
