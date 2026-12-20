@@ -26,7 +26,7 @@ function ModalSortIcon({ active, asc }: { active: boolean; asc: boolean }) {
   return asc ? <ChevronUp className="w-3 h-3 text-blue-600 inline" /> : <ChevronDown className="w-3 h-3 text-blue-600 inline" />
 }
 
-// ==================== MODAL 1: ĐỐI CHIẾU KỲ VẮT NĂM & IN SỔ (GỘP CẢ HĐBT + MF CÙNG CỤM/KỲ) ====================
+// ==================== MODAL 1: ĐỐI CHIẾU KỲ VẮT NĂM & IN SỔ (GỘP TOÀN BỘ HĐBT + MF CÙNG KHÁCH CỤM) ====================
 export function HdbtDoiChieuModal({
   contracts,
   onClose,
@@ -37,15 +37,36 @@ export function HdbtDoiChieuModal({
   showNotification: Notify
 }) {
   const primary = contracts.find(c => c.loai_hd === 'HĐBT') || contracts[0]
-  const months = useMemo(
-    () => (primary ? monthsInRange(primary.ngay_bat_dau, primary.ngay_ket_thuc) : []),
-    [primary]
-  )
+  const uniquePeriods = useMemo(() => {
+    const map = new Map<string, { ngayBatDau: string; ngayKetThuc: string; months: string[] }>()
+    for (const c of contracts) {
+      const k = `${c.ngay_bat_dau}|${c.ngay_ket_thuc}`
+      if (!map.has(k)) {
+        map.set(k, {
+          ngayBatDau: c.ngay_bat_dau,
+          ngayKetThuc: c.ngay_ket_thuc,
+          months: monthsInRange(c.ngay_bat_dau, c.ngay_ket_thuc),
+        })
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => a.ngayBatDau.localeCompare(b.ngayBatDau) || a.ngayKetThuc.localeCompare(b.ngayKetThuc)
+    )
+  }, [contracts])
+  const hasMultiplePeriods = uniquePeriods.length > 1
+
+  const months = useMemo(() => {
+    const set = new Set<string>()
+    for (const p of uniquePeriods) {
+      for (const m of p.months) set.add(m)
+    }
+    return Array.from(set).sort()
+  }, [uniquePeriods])
   const [records, setRecords] = useState<BaoTriRecord[]>([])
   const [loading, setLoading] = useState(() => months.length > 0)
   const [printing, setPrinting] = useState(false)
   const [loaiFilter, setLoaiFilter] = useState<'all' | 'HĐBT' | 'MF'>('all')
-  const [sortField, setSortField] = useState<'ma_may' | 'loai_hd' | 'model' | 'lich' | 'theo_hd' | 'da_lam' | 'thieu'>('ma_may')
+  const [sortField, setSortField] = useState<'ma_may' | 'loai_hd' | 'ky' | 'model' | 'lich' | 'theo_hd' | 'da_lam' | 'thieu'>('ma_may')
   const [sortAsc, setSortAsc] = useState(true)
 
   const handleSort = (f: typeof sortField) => {
@@ -91,8 +112,12 @@ export function HdbtDoiChieuModal({
     : null
 
   const allRows = useMemo(() => {
-    const list = contracts.flatMap(hd =>
-      (hd.soct_hdbt_may || []).map(it => {
+    const list = contracts.flatMap(hd => {
+      const ownMonths = monthsInRange(hd.ngay_bat_dau, hd.ngay_ket_thuc)
+      const kyShort = ownMonths.length
+        ? `${fmtThangShort(ownMonths[0])}–${fmtThangShort(ownMonths[ownMonths.length - 1])}`
+        : `${fmtDate(hd.ngay_bat_dau)} → ${fmtDate(hd.ngay_ket_thuc)}`
+      return (hd.soct_hdbt_may || []).map(it => {
         const kh = unwrapKhach(it)
         const byYm = recMap.get(String(it.ma_may || '').toLowerCase()) || new Map<string, BaoTriRecord>()
         const dc = doiChieuKy(
@@ -106,15 +131,17 @@ export function HdbtDoiChieuModal({
             tam_hoan_cum_tu_thang: hd.tam_hoan_tu_thang,
             tam_hoan_cum_den_thang: hd.tam_hoan_den_thang,
           },
-          months,
+          ownMonths,
           new Set(byYm.keys()),
           nowYm
         )
-        return { hd, it, kh, byYm, ...dc }
+        const cellByYm = new Map<string, string>()
+        ownMonths.forEach((ym, i) => cellByYm.set(ym, dc.cells[i] ?? ''))
+        return { hd, it, kh, byYm, kyShort, cellByYm, ...dc }
       })
-    )
+    })
     return list
-  }, [contracts, months, recMap, nowYm])
+  }, [contracts, recMap, nowYm])
 
   const hdbtCount = useMemo(() => allRows.filter(r => r.hd.loai_hd === 'HĐBT').length, [allRows])
   const mfCount = useMemo(() => allRows.filter(r => r.hd.loai_hd === 'MF').length, [allRows])
@@ -126,6 +153,7 @@ export function HdbtDoiChieuModal({
       let cmp = 0
       if (sortField === 'ma_may') cmp = String(a.it.ma_may).localeCompare(String(b.it.ma_may), 'vi', { numeric: true })
       else if (sortField === 'loai_hd') cmp = a.hd.loai_hd.localeCompare(b.hd.loai_hd, 'vi')
+      else if (sortField === 'ky') cmp = a.hd.ngay_bat_dau.localeCompare(b.hd.ngay_bat_dau) || a.hd.ngay_ket_thuc.localeCompare(b.hd.ngay_ket_thuc)
       else if (sortField === 'model') cmp = String(a.kh?.model || '').localeCompare(String(b.kh?.model || ''), 'vi', { numeric: true })
       else if (sortField === 'lich') cmp = moTaLichBaoTri(a.it.thang_bao_tri).localeCompare(moTaLichBaoTri(b.it.thang_bao_tri), 'vi')
       else if (sortField === 'theo_hd') cmp = a.theo_hd - b.theo_hd
@@ -159,6 +187,7 @@ export function HdbtDoiChieuModal({
     const headers = [
       'Mã máy',
       'Loại HĐ',
+      'Kỳ HĐ',
       'Khách hàng / Điểm máy',
       'Model',
       'Lịch bảo trì',
@@ -187,10 +216,11 @@ export function HdbtDoiChieuModal({
       return [
         r.it.ma_may,
         r.hd.loai_hd,
+        `${fmtDate(r.hd.ngay_bat_dau)} → ${fmtDate(r.hd.ngay_ket_thuc)}`,
         r.kh?.ten_khach_hang || tenKhach,
         r.kh?.model || '',
         moTaLichBaoTri(r.it.thang_bao_tri),
-        ...r.cells,
+        ...months.map(ym => (r.cellByYm.has(ym) ? r.cellByYm.get(ym) ?? '' : '')),
         r.theo_hd,
         r.da_lam,
         r.thieu,
@@ -219,12 +249,15 @@ export function HdbtDoiChieuModal({
     if (!mays.length) return
     setPrinting(true)
     try {
-      const res = await printSoTheoDoiBatch(mays, window.location.origin, {
-        hdTu: primary.ngay_bat_dau,
-        hdDen: primary.ngay_ket_thuc,
-      })
+      // Không truyền override để mỗi máy in ĐÚNG thời hạn hợp đồng của chính nó (kể cả khi cụm có nhiều kỳ)
+      const res = await printSoTheoDoiBatch(mays, window.location.origin)
       if (!res.ok) showNotification('error', res.err || 'Không in được sổ')
-      else showNotification('success', `Đã dựng ${res.n} sổ kỳ ${fmtDate(primary.ngay_bat_dau)} → ${fmtDate(primary.ngay_ket_thuc)}.`)
+      else {
+        const periodNote = hasMultiplePeriods
+          ? `theo đúng kỳ HĐ từng máy (${uniquePeriods.length} kỳ)`
+          : `kỳ ${fmtDate(primary.ngay_bat_dau)} → ${fmtDate(primary.ngay_ket_thuc)}`
+        showNotification('success', `Đã dựng ${res.n} sổ ${periodNote}.`)
+      }
     } finally {
       setPrinting(false)
     }
@@ -236,14 +269,14 @@ export function HdbtDoiChieuModal({
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-bold text-slate-800">{tenKhach}</h3>
+              <h3 className="text-base font-semibold text-slate-800">{tenKhach}</h3>
               {hdbtCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-blue-50 text-blue-700 border-blue-200">
+                <span className="px-2 py-0.5 rounded-full text-xs font-normal border bg-blue-50 text-blue-700 border-blue-200">
                   HĐBT ({hdbtCount})
                 </span>
               )}
               {mfCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-violet-50 text-violet-700 border-violet-200">
+                <span className="px-2 py-0.5 rounded-full text-xs font-normal border bg-violet-50 text-violet-700 border-violet-200">
                   MF ({mfCount})
                 </span>
               )}
@@ -252,9 +285,20 @@ export function HdbtDoiChieuModal({
               )}
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
-              Kỳ hợp đồng: <b className="text-slate-700">{fmtDate(primary.ngay_bat_dau)} → {fmtDate(primary.ngay_ket_thuc)}</b> ({months.length} tháng)
+              {hasMultiplePeriods ? (
+                <>
+                  {uniquePeriods.length} kỳ hợp đồng:{' '}
+                  <span className="font-mono text-slate-700">
+                    {uniquePeriods.map(p => `${fmtDate(p.ngayBatDau)} → ${fmtDate(p.ngayKetThuc)}`).join(' · ')}
+                  </span>
+                </>
+              ) : (
+                <>
+                  Kỳ hợp đồng: <span className="font-mono text-slate-700">{fmtDate(primary.ngay_bat_dau)} → {fmtDate(primary.ngay_ket_thuc)}</span> ({months.length} tháng)
+                </>
+              )}
               {pausedHdList.map(c => (
-                <span key={c.id} className="ml-2 text-amber-700 font-semibold">
+                <span key={c.id} className="ml-2 text-amber-700">
                   · Tạm hoãn {c.loai_hd}: {fmtThang(c.tam_hoan_tu_thang)}{c.tam_hoan_den_thang ? ` → ${fmtThang(c.tam_hoan_den_thang)}` : ' → hết kỳ'}
                 </span>
               ))}
@@ -303,15 +347,15 @@ export function HdbtDoiChieuModal({
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs">
-            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">Theo HĐ: {totals.theo_hd} lượt</span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">Đã làm: {totals.da_lam} lượt</span>
-            <span className={`px-2.5 py-0.5 rounded-full font-semibold ${totals.thieu > 0 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-400'}`}>Thiếu: {totals.thieu} lượt</span>
-            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold">Còn lại: {totals.con_lai} lượt</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-normal">Theo HĐ: {totals.theo_hd} lượt</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-normal">Đã làm: {totals.da_lam} lượt</span>
+            <span className={`px-2.5 py-0.5 rounded-full font-normal ${totals.thieu > 0 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-400'}`}>Thiếu: {totals.thieu} lượt</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-normal">Còn lại: {totals.con_lai} lượt</span>
           </div>
 
           <div className="border border-slate-200 rounded-lg overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 text-slate-500 font-semibold uppercase border-b border-slate-200 select-none">
+              <thead className="bg-slate-50 text-slate-500 font-medium uppercase border-b border-slate-200 select-none">
                 <tr>
                   <th onClick={() => handleSort('ma_may')} className={`px-2.5 py-2.5 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'ma_may' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
                     Mã máy <ModalSortIcon active={sortField === 'ma_may'} asc={sortAsc} />
@@ -319,6 +363,11 @@ export function HdbtDoiChieuModal({
                   <th onClick={() => handleSort('loai_hd')} className={`px-2 py-2.5 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'loai_hd' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
                     Loại <ModalSortIcon active={sortField === 'loai_hd'} asc={sortAsc} />
                   </th>
+                  {hasMultiplePeriods && (
+                    <th onClick={() => handleSort('ky')} className={`px-2 py-2.5 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'ky' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                      Kỳ HĐ <ModalSortIcon active={sortField === 'ky'} asc={sortAsc} />
+                    </th>
+                  )}
                   <th onClick={() => handleSort('model')} className={`px-2.5 py-2.5 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'model' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
                     Model <ModalSortIcon active={sortField === 'model'} asc={sortAsc} />
                   </th>
@@ -342,51 +391,63 @@ export function HdbtDoiChieuModal({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
-                  <tr><td colSpan={months.length + 8} className="py-8 text-center text-slate-400">Đang tải dữ liệu bảo trì…</td></tr>
+                  <tr><td colSpan={months.length + (hasMultiplePeriods ? 9 : 8)} className="py-8 text-center text-slate-400">Đang tải dữ liệu bảo trì…</td></tr>
                 ) : rows.length === 0 ? (
-                  <tr><td colSpan={months.length + 8} className="py-8 text-center text-slate-400">Chưa có máy nào trong kỳ hợp đồng này.</td></tr>
+                  <tr><td colSpan={months.length + (hasMultiplePeriods ? 9 : 8)} className="py-8 text-center text-slate-400">Chưa có máy nào trong kỳ hợp đồng này.</td></tr>
                 ) : rows.map(r => (
                   <tr key={`${r.hd.id}-${r.it.id}`} className="hover:bg-slate-50">
-                    <td className="px-2.5 py-2 font-mono font-semibold text-slate-800 whitespace-nowrap">{r.it.ma_may}</td>
+                    <td className="px-2.5 py-2 font-mono font-normal text-slate-800 whitespace-nowrap">{r.it.ma_may}</td>
                     <td className="px-2 py-2 whitespace-nowrap">
-                      <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${r.hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                      <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-normal border ${r.hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
                         {r.hd.loai_hd}
                       </span>
                     </td>
+                    {hasMultiplePeriods && (
+                      <td
+                        className="px-2 py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap"
+                        title={`${fmtDate(r.hd.ngay_bat_dau)} → ${fmtDate(r.hd.ngay_ket_thuc)}`}
+                      >
+                        {r.kyShort}
+                      </td>
+                    )}
                     <td className="px-2.5 py-2 whitespace-nowrap text-slate-500">{r.kh?.model || '—'}</td>
                     <td className="px-2 py-2 whitespace-nowrap text-slate-500">{moTaLichBaoTri(r.it.thang_bao_tri)}</td>
-                    {r.cells.map((cell, idx) => {
-                      const ym = months[idx]
+                    {months.map(ym => {
+                      const inOwnPeriod = r.cellByYm.has(ym)
+                      const cell = inOwnPeriod ? (r.cellByYm.get(ym) ?? '') : ''
                       const rec = r.byYm.get(ym)
-                      const tip = rec
-                        ? `Bảo trì ${fmtDate(rec.ngay)}${rec.counter != null ? ` · Counter: ${Number(rec.counter).toLocaleString('vi-VN')}` : ''}`
-                        : cell === CELL_NGUNG ? 'Tạm dừng / Hoãn' : cell === CELL_CHUA_CO ? 'Chưa lắp máy' : undefined
+                      const tip = !inOwnPeriod
+                        ? `Ngoài kỳ HĐ của máy này (${fmtDate(r.hd.ngay_bat_dau)} → ${fmtDate(r.hd.ngay_ket_thuc)})`
+                        : rec
+                          ? `Bảo trì ${fmtDate(rec.ngay)}${rec.counter != null ? ` · Counter: ${Number(rec.counter).toLocaleString('vi-VN')}` : ''}`
+                          : cell === CELL_NGUNG ? 'Tạm dừng / Hoãn' : cell === CELL_CHUA_CO ? 'Chưa lắp máy' : undefined
                       return (
                         <td
                           key={ym}
                           title={tip}
-                          className={`px-1 py-2 text-center font-bold ${
-                            cell === CELL_DA_LAM ? 'text-emerald-600'
-                              : cell === CELL_THIEU ? 'text-amber-600'
-                                : cell === CELL_CHUA_TOI ? 'text-slate-300'
-                                  : cell === CELL_NGUNG ? 'text-slate-500 bg-slate-100/70'
-                                    : 'text-slate-400'
+                          className={`px-1 py-2 text-center font-medium ${
+                            !inOwnPeriod ? 'text-slate-200 bg-slate-50/50'
+                              : cell === CELL_DA_LAM ? 'text-emerald-600'
+                                : cell === CELL_THIEU ? 'text-amber-600'
+                                  : cell === CELL_CHUA_TOI ? 'text-slate-300'
+                                    : cell === CELL_NGUNG ? 'text-slate-500 bg-slate-100/70'
+                                      : 'text-slate-400'
                           }`}
                         >
-                          {cell}
+                          {inOwnPeriod ? cell : '·'}
                         </td>
                       )
                     })}
-                    <td className="px-1.5 py-2 text-center font-medium">{r.theo_hd}</td>
-                    <td className="px-1.5 py-2 text-center font-semibold text-emerald-700">{r.da_lam}</td>
-                    <td className={`px-1.5 py-2 text-center font-semibold ${r.thieu > 0 ? 'text-amber-700' : 'text-slate-300'}`}>{r.thieu}</td>
+                    <td className="px-1.5 py-2 text-center font-normal">{r.theo_hd}</td>
+                    <td className="px-1.5 py-2 text-center font-normal text-emerald-700">{r.da_lam}</td>
+                    <td className={`px-1.5 py-2 text-center font-normal ${r.thieu > 0 ? 'text-amber-700' : 'text-slate-300'}`}>{r.thieu}</td>
                     <td className="px-2.5 py-2 text-slate-500 min-w-[200px] max-w-[300px]">
                       <div className="flex flex-wrap items-center gap-1">
                         {r.it.bat_dau_tu_thang && (
-                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-semibold whitespace-nowrap">Lắp {fmtThang(r.it.bat_dau_tu_thang)}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-normal whitespace-nowrap">Lắp {fmtThang(r.it.bat_dau_tu_thang)}</span>
                         )}
                         {r.it.tam_dung_tu_thang && (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold whitespace-nowrap">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-normal whitespace-nowrap">
                             Dừng {fmtThang(r.it.tam_dung_tu_thang)}{r.it.tam_dung_den_thang ? `→${fmtThang(r.it.tam_dung_den_thang)}` : ''}
                           </span>
                         )}

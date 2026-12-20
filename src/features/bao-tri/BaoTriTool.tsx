@@ -137,9 +137,10 @@ export function BaoTriTool({
   const [traRes, setTraRes] = useState<TraResState | null>(null)
   const [traLoading, setTraLoading] = useState(false)
 
-  // Modal Hợp đồng & Đối chiếu (hỗ trợ gộp cả HĐBT + MF cùng cụm/kỳ)
+  // Modal Hợp đồng & Đối chiếu (hỗ trợ gộp toàn bộ HĐBT + MF cùng khách cụm)
   const [dcModalContracts, setDcModalContracts] = useState<HdbtContract[] | null>(null)
   const [editModal, setEditModal] = useState<{ mode: 'create' | 'edit' | 'renew'; hd?: HdbtContract | null } | null>(null)
+  const [pickerContracts, setPickerContracts] = useState<{ tenKhach: string; contracts: HdbtContract[] } | null>(null)
 
   // Bộ lọc từng tab con
   const [daSearch, setDaSearch] = useState('')
@@ -755,18 +756,30 @@ export function BaoTriTool({
     return { hieuLuc, hieuLucMay, sapHet, coTamHoan, choSo }
   }, [contracts])
 
+  interface HdbtPeriodSummary {
+    key: string
+    ngayBatDau: string
+    ngayKetThuc: string
+    monthsCount: number
+    loaiList: string[]
+  }
+
   interface HdbtGroup {
     key: string
     contracts: HdbtContract[]
     primary: HdbtContract
+    hdbtContracts: HdbtContract[]
+    mfContracts: HdbtContract[]
     hdbtContract: HdbtContract | null
     mfContract: HdbtContract | null
     tenKhach: string
     maKhachCum: string | null
     loaiLabel: string
     soHddv: string
-    ngayBatDau: string
-    ngayKetThuc: string
+    periods: HdbtPeriodSummary[]
+    minNgayBatDau: string
+    minNgayKetThuc: string
+    maxNgayKetThuc: string
     trangThai: 'hieu_luc' | 'ket_thuc'
     hdbtCount: number
     mfCount: number
@@ -779,35 +792,70 @@ export function BaoTriTool({
   const buildGroups = useCallback((list: HdbtContract[]): HdbtGroup[] => {
     const map = new Map<string, HdbtContract[]>()
     for (const hd of list) {
-      const k = `${(hd.ma_khach_cum || getContractName(hd)).trim().toLowerCase()}|${hd.ngay_bat_dau}|${hd.ngay_ket_thuc}|${hd.trang_thai}`
+      // Gom hoàn toàn theo Khách cụm (tách riêng Đang hiệu lực vs Đã kết thúc)
+      const k = `${(hd.ma_khach_cum || getContractName(hd)).trim().toLowerCase()}|${hd.trang_thai}`
       if (!map.has(k)) map.set(k, [])
       map.get(k)!.push(hd)
     }
     const groups: HdbtGroup[] = []
     for (const [key, items] of map.entries()) {
-      const sorted = [...items].sort((a, b) => (a.loai_hd === 'HĐBT' ? -1 : b.loai_hd === 'HĐBT' ? 1 : 0))
+      const sorted = [...items].sort((a, b) => {
+        if (a.loai_hd !== b.loai_hd) return a.loai_hd === 'HĐBT' ? -1 : 1
+        return a.ngay_bat_dau.localeCompare(b.ngay_bat_dau) || a.ngay_ket_thuc.localeCompare(b.ngay_ket_thuc)
+      })
       const primary = sorted[0]
-      const hdbtContract = sorted.find(c => c.loai_hd === 'HĐBT') || null
-      const mfContract = sorted.find(c => c.loai_hd === 'MF') || null
-      const hdbtCount = sorted.filter(c => c.loai_hd === 'HĐBT').reduce((s, c) => s + (c.soct_hdbt_may?.length || 0), 0)
-      const mfCount = sorted.filter(c => c.loai_hd === 'MF').reduce((s, c) => s + (c.soct_hdbt_may?.length || 0), 0)
+      const hdbtContracts = sorted.filter(c => c.loai_hd === 'HĐBT')
+      const mfContracts = sorted.filter(c => c.loai_hd === 'MF')
+      const hdbtContract = hdbtContracts[0] || null
+      const mfContract = mfContracts[0] || null
+      const hdbtCount = hdbtContracts.reduce((s, c) => s + (c.soct_hdbt_may?.length || 0), 0)
+      const mfCount = mfContracts.reduce((s, c) => s + (c.soct_hdbt_may?.length || 0), 0)
       const totalMays = hdbtCount + mfCount
       const stoppedCount = sorted.reduce((s, c) => s + (c.soct_hdbt_may || []).filter(m => !!m.tam_dung_tu_thang).length, 0)
       const loaiLabel = hdbtContract && mfContract ? 'HĐBT + MF' : primary.loai_hd
       const soHddv = Array.from(new Set(sorted.map(c => c.so_hddv).filter(Boolean))).join(', ')
       const pausedHd = sorted.find(c => !!c.tam_hoan_tu_thang) || null
+
+      const periodMap = new Map<string, HdbtPeriodSummary>()
+      for (const c of sorted) {
+        const pk = `${c.ngay_bat_dau}|${c.ngay_ket_thuc}`
+        const existing = periodMap.get(pk)
+        if (existing) {
+          if (!existing.loaiList.includes(c.loai_hd)) existing.loaiList.push(c.loai_hd)
+        } else {
+          periodMap.set(pk, {
+            key: pk,
+            ngayBatDau: c.ngay_bat_dau,
+            ngayKetThuc: c.ngay_ket_thuc,
+            monthsCount: monthsInRange(c.ngay_bat_dau, c.ngay_ket_thuc).length,
+            loaiList: [c.loai_hd],
+          })
+        }
+      }
+      const periods = Array.from(periodMap.values()).sort(
+        (a, b) => a.ngayBatDau.localeCompare(b.ngayBatDau) || a.ngayKetThuc.localeCompare(b.ngayKetThuc)
+      )
+      const minNgayBatDau = sorted.map(c => c.ngay_bat_dau).sort()[0] || primary.ngay_bat_dau
+      const endDates = sorted.map(c => c.ngay_ket_thuc).sort()
+      const minNgayKetThuc = endDates[0] || primary.ngay_ket_thuc
+      const maxNgayKetThuc = endDates[endDates.length - 1] || primary.ngay_ket_thuc
+
       groups.push({
         key,
         contracts: sorted,
         primary,
+        hdbtContracts,
+        mfContracts,
         hdbtContract,
         mfContract,
         tenKhach: getContractName(primary),
         maKhachCum: primary.ma_khach_cum || null,
         loaiLabel,
         soHddv,
-        ngayBatDau: primary.ngay_bat_dau,
-        ngayKetThuc: primary.ngay_ket_thuc,
+        periods,
+        minNgayBatDau,
+        minNgayKetThuc,
+        maxNgayKetThuc,
         trangThai: primary.trang_thai,
         hdbtCount,
         mfCount,
@@ -839,7 +887,7 @@ export function BaoTriTool({
       if (hdStatusFilter === 'ket_thuc' && g.trangThai !== 'ket_thuc') return false
       if (hdStatusFilter === 'sap_het_han') {
         if (g.trangThai !== 'hieu_luc') return false
-        if (!g.ngayKetThuc || new Date(g.ngayKetThuc) > lim30) return false
+        if (!g.minNgayKetThuc || new Date(g.minNgayKetThuc) > lim30) return false
       }
       if (hdStatusFilter === 'tam_hoan') {
         const hasPause = !!g.tamHoanTu || g.stoppedCount > 0
@@ -859,9 +907,9 @@ export function BaoTriTool({
       if (hdSortField === 'khach') cmp = a.tenKhach.localeCompare(b.tenKhach, 'vi', { numeric: true })
       else if (hdSortField === 'loai') cmp = a.loaiLabel.localeCompare(b.loaiLabel, 'vi')
       else if (hdSortField === 'so_hddv') cmp = (a.soHddv || 'zzz').localeCompare(b.soHddv || 'zzz', 'vi', { numeric: true })
-      else if (hdSortField === 'ky') cmp = a.ngayKetThuc.localeCompare(b.ngayKetThuc) || a.ngayBatDau.localeCompare(b.ngayBatDau)
+      else if (hdSortField === 'ky') cmp = a.minNgayKetThuc.localeCompare(b.minNgayKetThuc) || a.minNgayBatDau.localeCompare(b.minNgayBatDau)
       else if (hdSortField === 'so_may') cmp = a.totalMays - b.totalMays
-      else if (hdSortField === 'trang_thai') cmp = a.trangThai.localeCompare(b.trangThai) || a.ngayKetThuc.localeCompare(b.ngayKetThuc)
+      else if (hdSortField === 'trang_thai') cmp = a.trangThai.localeCompare(b.trangThai) || a.minNgayKetThuc.localeCompare(b.minNgayKetThuc)
       if (cmp === 0) cmp = a.tenKhach.localeCompare(b.tenKhach, 'vi', { numeric: true })
       return hdSortAsc ? cmp : -cmp
     })
@@ -875,18 +923,18 @@ export function BaoTriTool({
   }
 
   const exportHopDongExcel = async () => {
-    const headers = ['Khách cụm', 'Mã cụm', 'Loại HĐ', 'Số HĐDV', 'Từ ngày', 'Đến ngày', 'Tổng máy', 'Máy HĐBT', 'Máy MF', 'Máy tạm dừng', 'Tạm hoãn cả HĐ', 'Trạng thái']
+    const headers = ['Khách cụm', 'Mã cụm', 'Loại HĐ', 'Số HĐDV', 'Kỳ hợp đồng', 'Tổng máy', 'Máy HĐBT', 'Máy MF', 'Máy tạm dừng', 'Tạm hoãn cả HĐ', 'Trạng thái']
     const rows = filteredGroups.map(g => {
       const hoan = g.tamHoanTu
         ? `${fmtThang(g.tamHoanTu)}${g.tamHoanDen ? `→${fmtThang(g.tamHoanDen)}` : '→∞'}`
         : ''
+      const kyStr = g.periods.map(p => `${fmtDate(p.ngayBatDau)} → ${fmtDate(p.ngayKetThuc)}`).join('; ')
       return [
         g.tenKhach,
         g.maKhachCum || '',
         g.loaiLabel,
         g.soHddv,
-        fmtDate(g.ngayBatDau),
-        fmtDate(g.ngayKetThuc),
+        kyStr,
         g.totalMays,
         g.hdbtCount,
         g.mfCount,
@@ -1368,7 +1416,7 @@ export function BaoTriTool({
               }
             >
               <table className="w-full text-left text-sm text-slate-600">
-                <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase border-b border-slate-200 select-none">
+                <thead className="bg-slate-50 text-slate-500 text-xs font-medium uppercase border-b border-slate-200 select-none">
                   <tr>
                     {col.show('ma_may') && (
                       <th onClick={() => handleDaSort('ma_may')} className={`px-4 py-3 cursor-pointer hover:bg-slate-100 ${daSortField === 'ma_may' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
@@ -1408,7 +1456,7 @@ export function BaoTriTool({
                     return (
                       <tr key={r.id} className={hasErr ? 'bg-red-50 hover:bg-red-100' : 'hover:bg-slate-50'}>
                         {col.show('ma_may') && (
-                          <td className="px-4 py-3 font-mono font-medium text-slate-700">
+                          <td className="px-4 py-3 font-mono font-normal text-slate-700">
                             {r.ma_may}
                             {errs.includes('trung') && <span className="ml-1.5 font-sans text-xs text-amber-600">· trùng</span>}
                           </td>
@@ -1417,16 +1465,16 @@ export function BaoTriTool({
                           <td className="px-4 py-3">
                             {kh ? (
                               <div>
-                                <div className="font-medium text-slate-800">{kh.ten_khach_hang}</div>
+                                <div className="font-normal text-slate-800">{kh.ten_khach_hang}</div>
                                 {kh.soct_khach_cum?.ten_khach_hang && <div className="text-xs text-slate-400">Cụm: {kh.soct_khach_cum.ten_khach_hang}</div>}
                               </div>
-                            ) : <span className="text-red-600 font-medium">Không khớp khách hàng</span>}
+                            ) : <span className="text-red-600 font-normal">Không khớp khách hàng</span>}
                           </td>
                         )}
                         {col.show('model') && <td className="px-4 py-3 text-slate-500">{kh?.model || '—'}</td>}
                         {col.show('counter') && (
                           <td
-                            className={`px-4 py-3 text-right font-mono ${errs.includes('counter') ? 'text-red-600 font-semibold' : 'text-slate-600'}`}
+                            className={`px-4 py-3 text-right font-mono ${errs.includes('counter') ? 'text-red-600 font-medium' : 'text-slate-600'}`}
                             title={errs.includes('counter') ? `Thấp hơn kỳ trước (${prev != null ? prev.toLocaleString('vi-VN') : '—'})` : undefined}
                           >
                             {r.counter != null ? Number(r.counter).toLocaleString('vi-VN') : <span className="text-slate-300">—</span>}
@@ -1518,25 +1566,25 @@ export function BaoTriTool({
                       </td></tr>
                     ) : pagedChua.pageItems.map(r => (
                       <tr key={r.key} className={`hover:bg-slate-50 ${r.pauseBadge ? 'bg-slate-50/60' : ''}`}>
-                        <td className="px-4 py-3 font-mono font-medium text-slate-700 whitespace-nowrap">{r.ma_may}</td>
+                        <td className="px-4 py-3 font-mono font-normal text-slate-700 whitespace-nowrap">{r.ma_may}</td>
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-800">{r.ten_khach}</div>
+                          <div className="font-normal text-slate-800">{r.ten_khach}</div>
                           {r.ten_cum && r.ten_cum !== r.ten_khach && <div className="text-xs text-slate-400">Cụm: {r.ten_cum}</div>}
                         </td>
                         <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{r.model || '—'}</td>
                         <td className="px-4 py-3 text-slate-500 whitespace-nowrap text-xs">{r.lich}</td>
                         <td className="px-4 py-3 text-xs">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            {r.so_hddv && <span className="font-mono font-medium text-slate-700">{r.so_hddv}</span>}
+                            {r.so_hddv && <span className="font-mono font-normal text-slate-700">{r.so_hddv}</span>}
                             <span className="text-slate-400">{r.ky}</span>
                             {r.pauseBadge && (
-                              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">{r.pauseBadge}</span>
+                              <span className="px-2 py-0.5 rounded-full text-[11px] font-normal bg-amber-50 text-amber-700 border border-amber-200">{r.pauseBadge}</span>
                             )}
                           </div>
                           {r.pausedReason && <div className="text-[11px] text-slate-500 mt-0.5">{r.pausedReason}</div>}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${r.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                          <span className={`px-2 py-0.5 rounded-full text-xs font-normal border ${r.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
                             {r.loai_hd}
                           </span>
                         </td>
@@ -1590,7 +1638,7 @@ export function BaoTriTool({
 
               <ListFrame
                 paged={filteredGroups.length > 0 ? pagedHd : undefined}
-                unit="khách / kỳ"
+                unit="khách cụm"
                 toolbar={
                   <div className="flex items-center gap-2 flex-wrap w-full">
                     <SearchInput value={hdSearch} onChange={setHdSearch} placeholder="Tìm khách cụm / số HĐ / mã máy…" className="w-full sm:w-64" />
@@ -1631,7 +1679,7 @@ export function BaoTriTool({
                 }
               >
                 <table className="w-full text-left text-xs text-slate-600">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold uppercase border-b border-slate-200 select-none">
+                  <thead className="bg-slate-50 text-slate-500 font-medium uppercase border-b border-slate-200 select-none">
                     <tr>
                       <th onClick={() => handleHdSort('khach')} className={`px-3 py-2.5 cursor-pointer hover:bg-slate-100 ${hdSortField === 'khach' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
                         <div className="flex items-center gap-1">Khách cụm <SortIcon active={hdSortField === 'khach'} asc={hdSortAsc} /></div>
@@ -1660,53 +1708,78 @@ export function BaoTriTool({
                     ) : filteredGroups.length === 0 ? (
                       <tr><td colSpan={7} className="py-8 text-center text-slate-400">Không có hợp đồng nào khớp bộ lọc.</td></tr>
                     ) : pagedHd.pageItems.map(g => {
-                      const st = hdbtStatus(g.ngayKetThuc)
-                      const ms = monthsInRange(g.ngayBatDau, g.ngayKetThuc)
+                      const st = hdbtStatus(g.minNgayKetThuc)
+                      const isSimplePair = g.contracts.length === 2 && g.hdbtContracts.length === 1 && g.mfContracts.length === 1
                       return (
                         <tr key={g.key} onClick={() => setDcModalContracts(g.contracts)} className="cursor-pointer hover:bg-blue-50/35">
                           <td className="px-3 py-2.5">
-                            <div className="font-semibold text-slate-800">{g.tenKhach}</div>
+                            <div className="font-normal text-slate-800">{g.tenKhach}</div>
                             {g.maKhachCum && <div className="text-[11px] text-slate-400 font-mono">Cụm {g.maKhachCum}</div>}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             <div className="flex items-center gap-1 flex-wrap">
                               {g.hdbtContract && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-blue-50 text-blue-700 border-blue-200">HĐBT</span>
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-normal border bg-blue-50 text-blue-700 border-blue-200">HĐBT</span>
                               )}
                               {g.mfContract && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-violet-50 text-violet-700 border-violet-200">MF</span>
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-normal border bg-violet-50 text-violet-700 border-violet-200">MF</span>
                               )}
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 font-mono whitespace-nowrap">
+                          <td className="px-3 py-2.5 font-mono font-normal whitespace-nowrap text-slate-700">
                             {g.soHddv || <span className="font-sans italic text-slate-400">{g.hdbtContract ? 'Chờ số HĐ' : 'Miễn phí'}</span>}
                           </td>
-                          <td className="px-3 py-2.5 font-mono whitespace-nowrap">
-                            <div className="font-semibold text-slate-700">{fmtDate(g.ngayBatDau)} → {fmtDate(g.ngayKetThuc)}</div>
-                            <div className="text-[11px] text-slate-400 font-sans">{ms.length} tháng</div>
+                          <td className="px-3 py-2.5 font-mono font-normal whitespace-nowrap">
+                            {g.periods.length === 1 ? (
+                              <>
+                                <div className="text-slate-700">{fmtDate(g.periods[0].ngayBatDau)} → {fmtDate(g.periods[0].ngayKetThuc)}</div>
+                                <div className="text-[11px] text-slate-400 font-sans">{g.periods[0].monthsCount} tháng</div>
+                              </>
+                            ) : (
+                              <div className="space-y-0.5">
+                                {g.periods.slice(0, 3).map(p => (
+                                  <div key={p.key} className="text-slate-700">
+                                    {fmtDate(p.ngayBatDau)} → {fmtDate(p.ngayKetThuc)}
+                                    {g.hdbtContract && g.mfContract && (
+                                      <span className="ml-1.5 font-sans text-[10px] text-slate-400">({p.loaiList.join('+')})</span>
+                                    )}
+                                  </div>
+                                ))}
+                                {g.periods.length > 3 && (
+                                  <div className="text-[11px] text-slate-400 font-sans">+{g.periods.length - 3} kỳ khác</div>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
                             <div>
-                              <span className="font-bold text-slate-800">{g.totalMays}</span>
+                              <span className="font-normal text-slate-800">{g.totalMays}</span>
                               {g.stoppedCount > 0 && (
-                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold" title={`${g.stoppedCount} máy có tạm dừng lẻ`}>
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-normal" title={`${g.stoppedCount} máy có tạm dừng lẻ`}>
                                   {g.stoppedCount} dừng
                                 </span>
                               )}
                             </div>
-                            {g.hdbtCount > 0 && g.mfCount > 0 && (
+                            {g.hdbtCount > 0 && g.mfCount > 0 ? (
                               <div className="text-[10.5px] text-slate-400">{g.hdbtCount} HĐBT · {g.mfCount} MF</div>
-                            )}
+                            ) : g.contracts.length > 1 ? (
+                              <div className="text-[10.5px] text-slate-400">{g.contracts.length} kỳ {g.primary.loai_hd}</div>
+                            ) : null}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {g.trangThai === 'ket_thuc' ? (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">Đã kết thúc</span>
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-normal bg-slate-100 text-slate-500 border border-slate-200">Đã kết thúc</span>
                               ) : st ? (
-                                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${st.cls}`} title={`Hết hạn ${st.label}`}>{st.note}</span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[11px] font-normal border ${st.cls}`}
+                                  title={g.periods.length > 1 ? `Hết hạn sớm nhất: ${st.label}` : `Hết hạn ${st.label}`}
+                                >
+                                  {st.note}
+                                </span>
                               ) : null}
                               {g.tamHoanTu && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-normal bg-amber-50 text-amber-700 border border-amber-200">
                                   Hoãn {fmtThang(g.tamHoanTu)}{g.tamHoanDen ? `→${fmtThang(g.tamHoanDen)}` : ''}
                                 </span>
                               )}
@@ -1714,13 +1787,13 @@ export function BaoTriTool({
                           </td>
                           <td className="px-3 py-2.5 text-center whitespace-nowrap" onClick={e => e.stopPropagation()}>
                             <div className="inline-flex items-center gap-1.5">
-                              <Button size="sm" onClick={() => setDcModalContracts(g.contracts)} className="h-7 px-2.5 text-[11px]">
+                              <Button size="sm" onClick={() => setDcModalContracts(g.contracts)} className="h-7 px-2.5 text-[11px] font-normal">
                                 Đối chiếu &amp; In sổ
                               </Button>
                               {isAdmin && (
                                 g.contracts.length === 1 ? (
                                   <>
-                                    <Button size="sm" variant="outline" onClick={() => setEditModal({ mode: 'edit', hd: g.primary })} className="h-7 px-2.5 text-[11px]">
+                                    <Button size="sm" variant="outline" onClick={() => setEditModal({ mode: 'edit', hd: g.primary })} className="h-7 px-2.5 text-[11px] font-normal">
                                       Sửa HĐ
                                     </Button>
                                     {g.trangThai === 'hieu_luc' && (
@@ -1728,37 +1801,42 @@ export function BaoTriTool({
                                         size="sm"
                                         variant="outline"
                                         onClick={() => setEditModal({ mode: 'renew', hd: g.primary })}
-                                        className="h-7 px-2.5 text-[11px] border-amber-300 text-amber-700 hover:bg-amber-50"
+                                        className="h-7 px-2.5 text-[11px] font-normal border-amber-300 text-amber-700 hover:bg-amber-50"
                                         title="Nhân bản danh sách máy sang kỳ HĐ tiếp theo"
                                       >
                                         Tái ký
                                       </Button>
                                     )}
                                   </>
-                                ) : (
+                                ) : isSimplePair ? (
                                   <>
-                                    {g.hdbtContract && (
-                                      <Button size="sm" variant="outline" onClick={() => setEditModal({ mode: 'edit', hd: g.hdbtContract })} className="h-7 px-2 text-[11px]">
-                                        Sửa HĐBT
-                                      </Button>
-                                    )}
-                                    {g.mfContract && (
-                                      <Button size="sm" variant="outline" onClick={() => setEditModal({ mode: 'edit', hd: g.mfContract })} className="h-7 px-2 text-[11px] border-violet-200 text-violet-700 hover:bg-violet-50">
-                                        Sửa MF
-                                      </Button>
-                                    )}
+                                    <Button size="sm" variant="outline" onClick={() => setEditModal({ mode: 'edit', hd: g.hdbtContract })} className="h-7 px-2 text-[11px] font-normal">
+                                      Sửa HĐBT
+                                    </Button>
+                                    <Button size="sm" variant="outline" onClick={() => setEditModal({ mode: 'edit', hd: g.mfContract })} className="h-7 px-2 text-[11px] font-normal border-violet-200 text-violet-700 hover:bg-violet-50">
+                                      Sửa MF
+                                    </Button>
                                     {g.trangThai === 'hieu_luc' && g.hdbtContract && (
                                       <Button
                                         size="sm"
                                         variant="outline"
                                         onClick={() => setEditModal({ mode: 'renew', hd: g.hdbtContract })}
-                                        className="h-7 px-2 text-[11px] border-amber-300 text-amber-700 hover:bg-amber-50"
+                                        className="h-7 px-2 text-[11px] font-normal border-amber-300 text-amber-700 hover:bg-amber-50"
                                         title="Tái ký hợp đồng HĐBT sang kỳ tiếp theo"
                                       >
                                         Tái ký
                                       </Button>
                                     )}
                                   </>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setPickerContracts({ tenKhach: g.tenKhach, contracts: g.contracts })}
+                                    className="h-7 px-2.5 text-[11px] font-normal"
+                                  >
+                                    Sửa HĐ ({g.contracts.length})
+                                  </Button>
                                 )
                               )}
                             </div>
@@ -1820,18 +1898,18 @@ export function BaoTriTool({
                     const st = hdbtStatus(r.c.ngay_het_han_hdbt || null)
                     return (
                       <tr key={r.c.id} className="hover:bg-slate-50">
-                        <td className="px-3 py-2 font-mono font-semibold text-slate-700 whitespace-nowrap">{r.c.ma_may}</td>
-                        <td className="px-3 py-2 font-medium text-slate-800">{r.c.ten_khach_hang}</td>
+                        <td className="px-3 py-2 font-mono font-normal text-slate-700 whitespace-nowrap">{r.c.ma_may}</td>
+                        <td className="px-3 py-2 font-normal text-slate-800">{r.c.ten_khach_hang}</td>
                         <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{r.c.model || '—'}</td>
                         <td className="px-3 py-2 whitespace-nowrap">
-                          {st ? <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${st.cls}`}>{st.label}</span> : '—'}
+                          {st ? <span className={`px-2 py-0.5 rounded-full text-[11px] font-normal border ${st.cls}`}>{st.label}</span> : '—'}
                         </td>
                         {r.cells.map((cell, i) => (
-                          <td key={i} className={`px-1 py-2 text-center font-bold ${cell === CELL_DA_LAM ? 'text-emerald-600' : cell === CELL_THIEU ? 'text-amber-600' : cell === CELL_CHUA_TOI ? 'text-slate-300' : 'text-slate-400'}`}>{cell}</td>
+                          <td key={i} className={`px-1 py-2 text-center font-medium ${cell === CELL_DA_LAM ? 'text-emerald-600' : cell === CELL_THIEU ? 'text-amber-600' : cell === CELL_CHUA_TOI ? 'text-slate-300' : 'text-slate-400'}`}>{cell}</td>
                         ))}
                         <td className="px-2 py-2 text-center">{r.theo_hd}</td>
-                        <td className="px-2 py-2 text-center font-semibold text-emerald-700">{r.da_lam}</td>
-                        <td className={`px-2 py-2 text-center font-semibold ${r.thieu > 0 ? 'text-amber-700' : 'text-slate-300'}`}>{r.thieu}</td>
+                        <td className="px-2 py-2 text-center font-normal text-emerald-700">{r.da_lam}</td>
+                        <td className={`px-2 py-2 text-center font-normal ${r.thieu > 0 ? 'text-amber-700' : 'text-slate-300'}`}>{r.thieu}</td>
                       </tr>
                     )
                   })}
@@ -1849,6 +1927,56 @@ export function BaoTriTool({
           onClose={() => setDcModalContracts(null)}
           showNotification={showNotification}
         />
+      )}
+
+      {pickerContracts && isAdmin && (
+        <div className="fixed inset-0 bg-slate-900/50 z-[78] flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-800">Chọn hợp đồng cần sửa — {pickerContracts.tenKhach}</h3>
+              <button onClick={() => setPickerContracts(null)} className="text-slate-400 hover:text-slate-600">✕</button>
+            </div>
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+              {pickerContracts.contracts.map(hd => (
+                <div key={hd.id} className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] border ${hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                        {hd.loai_hd}
+                      </span>
+                      <span className="font-mono text-slate-700">{fmtDate(hd.ngay_bat_dau)} → {fmtDate(hd.ngay_ket_thuc)}</span>
+                      <span className="text-slate-400">({hd.soct_hdbt_may?.length || 0} máy)</span>
+                    </div>
+                    {hd.so_hddv && <div className="font-mono text-[11px] text-slate-400 mt-0.5">HĐ {hd.so_hddv}</div>}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => { setPickerContracts(null); setEditModal({ mode: 'edit', hd }) }}
+                      className="h-7 px-2.5 text-[11px] font-normal"
+                    >
+                      Sửa HĐ
+                    </Button>
+                    {hd.trang_thai === 'hieu_luc' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => { setPickerContracts(null); setEditModal({ mode: 'renew', hd }) }}
+                        className="h-7 px-2.5 text-[11px] font-normal border-amber-300 text-amber-700 hover:bg-amber-50"
+                      >
+                        Tái ký
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end pt-1">
+              <Button variant="outline" onClick={() => setPickerContracts(null)} className="h-8 px-4 text-xs">Đóng</Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {editModal && isAdmin && (
