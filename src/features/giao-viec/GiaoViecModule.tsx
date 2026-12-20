@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ClipboardList, CheckCircle2, Clock, Wallet, RefreshCw, Plus, Pencil, Trash2, MapPin, Send, Hand, Hash, FileDown, CalendarArrowDown, CopyX, Boxes, ChevronLeft, AlertTriangle, Bell } from 'lucide-react'
+import { ClipboardList, CheckCircle2, Clock, Wallet, RefreshCw, Plus, Pencil, Trash2, MapPin, Send, Hand, Hash, FileDown, CalendarArrowDown, Boxes, ChevronLeft, AlertTriangle, Bell } from 'lucide-react'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { fmtThoiLuong } from '@/lib/thoi-gian'
 import { phieuTaoChip, buoiGio, PHIEU_TAO_TONE } from '@/lib/phieu-tao'
@@ -15,7 +15,7 @@ import {
   StatCard, StatRow, DataTable, type Column, type ColumnFilter, Card,
   DateText, fmtMoney, fmtDate, DateRangeField, SearchInput, ClearFilters,
 } from '@/ui'
-import { listJobs, deleteJob, dedupeInfo, dedupeRun } from './api'
+import { listJobs, deleteJob } from './api'
 import { JobFormModal } from './JobForm'
 import { LoaiViecCell } from './LoaiViecCell'
 import { ChungTuButton } from './ChungTuButton'
@@ -178,10 +178,11 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
   const anyFilterActive = !!(q || report || vatTu || tuNgay !== today || denNgay !== today || Object.values(colFilters).some(Boolean))
   const clearAll = () => { setTuNgay(today); setDenNgay(today); setQ(''); setReport(''); setVatTu(''); setColFilters({}) }
 
+  const isHdLockedJob = (j: Job) => ['Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán'].includes(j.trang_thai_hd || '') || !!j.so_hoa_don
   const canEditJob = (j: Job) => ['Chờ nhận', 'Đã nhận'].includes(j.ket_qua) || role === 'admin'
-  // Xóa: tech_admin CHỈ xóa phiếu CHƯA động tay (Chờ nhận/Đã nhận). Đã vào việc (Đang làm /
-  // Chưa hoàn thành / Hoàn thành) = CHỈ admin — khớp (và không lỏng hơn) luật Sửa. Enforce cả server.
-  const canDeleteJob = (j: Job) => role === 'admin' || (canDelete && ['Chờ nhận', 'Đã nhận'].includes(j.ket_qua ?? 'Chờ nhận'))
+  // Xóa: chặn mọi phiếu đã vào luồng hóa đơn (kể cả admin — phải Thu hồi HĐ ở Kanban trước).
+  // tech_admin chỉ xóa phiếu chưa động tay (Chờ nhận/Đã nhận). Enforce cả server.
+  const canDeleteJob = (j: Job) => !isHdLockedJob(j) && (role === 'admin' || (canDelete && ['Chờ nhận', 'Đã nhận'].includes(j.ket_qua ?? 'Chờ nhận')))
   const openCreate = () => { setEditing(null); setFormOpen(true) }
   const openEdit = (j: Job) => {
     if (!canEditJob(j)) { notify('error', 'KTV đã bắt đầu việc — không thể sửa phiếu này.'); return }
@@ -267,25 +268,6 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
       notify('success', `Đã cuốn ${j.cuon ?? 0} phiếu.`)
       load(true); refetchAlerts()
     } catch (e: any) { notify('error', e?.message || 'Lỗi cuốn ngày') }
-    finally { setBusyTool(false) }
-  }
-
-  // Xóa phiếu trùng (admin) — giữ 1 phiếu/số phiếu (bản sớm nhất).
-  const xoaTrung = async () => {
-    setBusyTool(true)
-    try {
-      const info = await dedupeInfo()
-      if (info.extras === 0) { notify('success', 'Không có phiếu trùng số phiếu. 👍'); return }
-      const items = info.list.map(x => x.extras > 1 ? `${x.report} (×${x.extras})` : x.report)
-      const shown = items.slice(0, 20).join(', ')
-      const more = items.length > 20 ? ` …và ${items.length - 20} số phiếu nữa` : ''
-      const dsDong = items.length ? `\nSố phiếu trùng: ${shown}${more}` : ''
-      const ok = await confirm(`Tìm thấy ${info.groups} số phiếu trùng → sẽ xóa ${info.extras} phiếu thừa (giữ bản tạo sớm nhất; vật tư phiếu thừa bị xóa theo).${dsDong}\nKhông thể hoàn tác.`, { confirmLabel: `Xóa ${info.extras} phiếu thừa`, danger: true })
-      if (!ok) return
-      const r = await dedupeRun()
-      notify('success', `Đã xóa ${r.removed} phiếu trùng (${r.groups} số phiếu).`)
-      load(true)
-    } catch (e: any) { notify('error', e?.message || 'Lỗi dọn phiếu trùng') }
     finally { setBusyTool(false) }
   }
 
@@ -384,11 +366,9 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
     },
   ]
 
-  const fieldCls = 'h-9 px-2.5 text-xs rounded-md border border-slate-200 bg-white outline-none focus:border-blue-500'
-  // Hệ nút 3 cấp: ① chính (nền đặc) · ② phụ (viền trung tính) · ③ cảnh báo (viền đỏ) — cùng cỡ h-9/text-xs/font-medium
   const btnPrimary = 'h-9 px-4 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium flex items-center gap-1.5 shadow-xs disabled:opacity-50'
   const btnOutline = 'h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-medium flex items-center gap-1.5 shadow-2xs hover:bg-slate-50 hover:border-slate-400 disabled:opacity-50'
-  const btnDanger = 'h-9 px-3 rounded-md border border-red-300 bg-white text-red-600 text-xs font-medium flex items-center gap-1.5 shadow-2xs hover:bg-red-50 disabled:opacity-50'
+  const isGlobalSearch = !!(q.trim() || report.trim() || vatTu.trim())
 
   const daXemFuture = tuNgay === tomorrow && denNgay === ''
   const ganNhat = futureJobs.length ? futureJobs.reduce((m, j) => (m && m <= j.ngay ? m : j.ngay), futureJobs[0].ngay) : ''
@@ -402,7 +382,7 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
         <StatCard label="Tổng việc" value={stats.total.toLocaleString('vi-VN')} sub={`trên ${jobs.length.toLocaleString('vi-VN')} tất cả`} tone="blue" icon={ClipboardList} />
         <StatCard label="Hoàn thành" value={stats.done.toLocaleString('vi-VN')} sub={stats.total ? `${Math.round(stats.done / stats.total * 100)}% khối lượng` : '—'} tone="emerald" icon={CheckCircle2} />
         <StatCard label="Đang làm / Chờ" value={(stats.doing + stats.waiting).toLocaleString('vi-VN')} sub={`${stats.unassigned.toLocaleString('vi-VN')} chưa giao`} tone="amber" icon={Clock} />
-        <StatCard label="Phát sinh tiền" value={`${fmtMoney(stats.revenue)} đ`} sub={`có HĐ: ${fmtMoney(stats.revenueHD)} đ`} tone="indigo" icon={Wallet} />
+        <StatCard label="Phát sinh (trước VAT)" value={`${fmtMoney(stats.revenue)} đ`} sub={`có HĐ: ${fmtMoney(stats.revenueHD)} đ`} tone="indigo" icon={Wallet} />
       </StatRow>
 
       {/* LƯỚI AN TOÀN: phiếu tồn từ ngày trước chưa cuốn (phòng khi Vercel cron lỡ không chạy) */}
@@ -430,10 +410,17 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
         <div className="p-3 border-b border-slate-100 space-y-2.5">
           {/* Dòng 1 — 3 bộ lọc SERVER */}
           <div className="flex flex-wrap items-center gap-2">
-            <DateRangeField from={tuNgay} to={denNgay} onFrom={setTuNgay} onTo={setDenNgay} />
+            <div className={isGlobalSearch ? 'opacity-55 transition-opacity' : ''} title={isGlobalSearch ? 'Đang tìm toàn bộ thời gian (bỏ qua khoảng ngày)' : undefined}>
+              <DateRangeField from={tuNgay} to={denNgay} onFrom={setTuNgay} onTo={setDenNgay} />
+            </div>
             <SearchInput value={q} onChange={setQ} placeholder="Tìm mã máy, tên khách hàng…" className="w-60" />
             <SearchInput value={report} onChange={setReport} placeholder="Số phiếu…" icon={Hash} className="w-44" />
             <SearchInput value={vatTu} onChange={setVatTu} placeholder="Mã / tên vật tư…" icon={Boxes} className="w-48" />
+            {isGlobalSearch && (
+              <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-medium whitespace-nowrap">
+                Đang tìm toàn bộ thời gian
+              </span>
+            )}
             <ClearFilters show={anyFilterActive} onClear={clearAll} />
             <span className="t2 text-slate-400 ml-auto">{visibleRows.length}/{jobs.length} việc</span>
           </div>
@@ -442,7 +429,6 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
             <div className="flex flex-wrap items-center gap-2">
               <button onClick={exportExcel} className={btnOutline}><FileDown className="w-3.5 h-3.5" /> Xuất DS giao việc</button>
               {canAdminTools && <button onClick={cuonNgay} disabled={busyTool} className={btnOutline}><CalendarArrowDown className="w-3.5 h-3.5" /> Cuốn ngày</button>}
-              {isAdmin && <button onClick={xoaTrung} disabled={busyTool} className={btnDanger}><CopyX className="w-3.5 h-3.5" /> Xóa phiếu trùng</button>}
               <button onClick={() => load()} className={btnOutline}><RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Tải lại</button>
             </div>
             {canCreate

@@ -1,6 +1,6 @@
 // Kiểu dữ liệu Giao việc (port từ admin/page.tsx). Giữ đúng field API cũ.
 
-export type VatTuRow = { ma_hang: string; so_luong: string; don_gia: string; vat: string; hoa_don: boolean }
+export type VatTuRow = { id?: string; ma_hang: string; so_luong: string; don_gia: string; vat: string; hoa_don: boolean; da_tra?: boolean }
 
 export type JobForm = {
   ngay: string
@@ -36,6 +36,7 @@ export type Job = {
   ghi_chu: string | null
   mien_phi: boolean
   trang_thai_hd: string | null
+  so_hoa_don?: string | null
   ktv_id: string | null
   ktv2_id: string | null
   nguon_nhan: string | null
@@ -51,10 +52,13 @@ export type Job = {
   soct_chi_tiet_vat_tu?: { id: string; ma_hang: string; so_luong: number; don_gia: number; vat: number; thanh_tien?: number; hoa_don: boolean; da_tra: boolean; ten_hang_hd?: string | null; soct_kho_hang?: { ten_hang?: string } | null }[]
 }
 
-// Tiền phát sinh của 1 phiếu (bỏ vật tư đã trả kho; cộng VAT khi có HĐ). Khớp jobTien ở admin.
+// Tiền phát sinh của 1 phiếu — thống nhất TRƯỚC VAT (bỏ vật tư đã trả kho), khớp màn Công nợ.
 export function jobTien(job: Job): { tong: number; coHD: boolean } {
   const vt = (job.soct_chi_tiet_vat_tu || []).filter(v => !v.da_tra)
-  const tong = vt.reduce((s, v) => s + (Number(v.thanh_tien) || 0) + (v.hoa_don ? (Number(v.thanh_tien) || 0) * (Number(v.vat) || 0) / 100 : 0), 0)
+  const tong = vt.reduce((s, v) => {
+    const tt = v.thanh_tien != null ? Number(v.thanh_tien) : (Number(v.so_luong) || 0) * (Number(v.don_gia) || 0)
+    return s + (Number.isFinite(tt) ? tt : 0)
+  }, 0)
   return { tong: Math.round(tong), coHD: vt.some(v => v.hoa_don) }
 }
 

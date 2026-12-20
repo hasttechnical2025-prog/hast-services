@@ -15,17 +15,32 @@ export async function POST(request: Request) {
     if (!id) return NextResponse.json({ error: 'Thiếu ID dòng vật tư' }, { status: 400 })
     const want = !!da_tra
 
-    // Lấy dòng vật tư + trạng thái phiếu cha
+    // Lấy dòng vật tư + trạng thái phiếu cha (kèm trạng thái hóa đơn để chặn trả kho hàng đã xuất HĐ)
     const { data: line, error: e1 } = await supabaseAdmin
       .from('soct_chi_tiet_vat_tu')
-      .select('id, ma_hang, so_luong, da_tra, soct_cong_viec ( ket_qua )')
+      .select('id, ma_hang, so_luong, da_tra, hoa_don, soct_cong_viec ( ket_qua, trang_thai_hd, so_hoa_don, minvoice_luc )')
       .eq('id', id)
       .single()
     if (e1 || !line) return NextResponse.json({ error: 'Không tìm thấy dòng vật tư' }, { status: 404 })
 
-    const ketQua = (line as any).soct_cong_viec?.ket_qua
+    const job = (line as {
+      soct_cong_viec?: { ket_qua?: string; trang_thai_hd?: string | null; so_hoa_don?: string | null; minvoice_luc?: string | null } | null
+    }).soct_cong_viec
+    const ketQua = job?.ket_qua
     if (ketQua !== 'Hoàn thành') {
       return NextResponse.json({ error: 'Chỉ trả vật tư trên phiếu đã Hoàn thành. Phiếu chưa hoàn thành thì sửa/xóa vật tư trực tiếp.' }, { status: 400 })
+    }
+    const hdLockedStates = ['Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán']
+    const isInvoiced =
+      !!line.hoa_don ||
+      hdLockedStates.includes(job?.trang_thai_hd || '') ||
+      !!job?.so_hoa_don ||
+      !!job?.minvoice_luc
+    if (want && isInvoiced) {
+      return NextResponse.json(
+        { error: 'Hàng hóa đã xuất / đã vào luồng hóa đơn — không thể trả về kho. Vui lòng Thu hồi HĐ ở Kanban trước nếu cần xử lý lại.' },
+        { status: 409 }
+      )
     }
     if (!!line.da_tra === want) {
       return NextResponse.json({ data: line, message: 'Không đổi' })

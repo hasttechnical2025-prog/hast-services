@@ -1,7 +1,8 @@
 import { cn } from '@/lib/utils'
 import type { LucideIcon } from 'lucide-react'
 
-// Thẻ KPI — mẫu StatCards nhân rộng toàn app (xem memory ui-direction).
+// Dải KPI ngang siêu gọn (Phương án A) — dùng chung toàn app (~42px, giảm >50% chiều cao so với card cũ)
+// để dành tối đa không gian cho danh sách dữ liệu bên dưới.
 export type StatTone = 'blue' | 'amber' | 'indigo' | 'emerald' | 'rose' | 'slate'
 
 const TINT: Record<StatTone, { num: string; ic: string }> = {
@@ -22,21 +23,35 @@ export function StatCard({ label, value, sub, tone = 'blue', icon: Icon }: {
 }) {
   const t = TINT[tone]
   return (
-    <div className="bg-white p-3 rounded-lg border border-slate-200/80 flex items-center justify-between shadow-xs">
-      <div className="min-w-0">
-        <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide truncate">{label}</div>
-        <div className={cn('text-xl font-bold tracking-tight mt-0.5', t.num)}>{value}</div>
-        {sub && <div className="text-[10px] text-slate-400 truncate">{sub}</div>}
-      </div>
+    <div className="flex-1 min-w-[165px] px-3 py-2 flex items-center gap-2.5">
       {Icon && (
-        <div className={cn('w-8 h-8 rounded-md flex items-center justify-center shrink-0', t.ic)}>
-          <Icon className="w-4 h-4" />
+        <div className={cn('w-7 h-7 rounded-md flex items-center justify-center shrink-0', t.ic)}>
+          <Icon className="w-3.5 h-3.5" />
         </div>
       )}
+      <div className="min-w-0 flex-1">
+        <div className="text-[10.5px] font-medium text-slate-500 uppercase tracking-wide truncate leading-tight">
+          {label}
+        </div>
+        <div className="flex items-baseline gap-1.5 mt-0.5 min-w-0">
+          <span className={cn('text-base font-bold tracking-tight leading-none whitespace-nowrap', t.num)}>
+            {value}
+          </span>
+          {sub && (
+            <span className="text-[11px] text-slate-400 truncate leading-tight" title={sub}>
+              · {sub}
+            </span>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
 
 export function StatRow({ children }: { children: React.ReactNode }) {
-  return <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">{children}</div>
+  return (
+    <div className="bg-white rounded-lg border border-slate-200/80 shadow-xs flex flex-wrap sm:flex-nowrap divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 overflow-hidden">
+      {children}
+    </div>
+  )
 }

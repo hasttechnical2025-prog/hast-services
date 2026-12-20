@@ -9,6 +9,7 @@ import { clampTapISO, clampPhut } from '@/lib/thoi-gian'
 import { sendTelegramMessage, editTelegramMessageText } from '@/lib/telegram'
 import { laLoaiPhucVuCSKH, syncCskhFromPhieu } from '@/lib/cskh'
 import { normReport } from '@/lib/report'
+import { ensureVatTuSnapshot } from '@/lib/vat-tu-snapshot'
 
 // Giao mực / Thay vật tư BẮT BUỘC có Số phiếu + ít nhất 1 vật tư (loại khác thì không).
 // Chặn ở server để gọi API trực tiếp cũng không lọt. Trả chuỗi lỗi hoặc null.
@@ -572,6 +573,10 @@ export async function POST(request: Request) {
           await supabaseAdmin.from('soct_cong_viec').delete().eq('id', data.id)
           return NextResponse.json({ error: 'Lỗi lưu vật tư — đã hủy tạo phiếu, vui lòng thử lại.' }, { status: 500 })
         }
+        // Nếu phiếu đi thẳng vào Kanban Cột 1 (tick HĐ lúc tạo mới) -> chụp bản gốc vat_tu_goc luôn.
+        if (!mien_phi && hasHD) {
+          await ensureVatTuSnapshot([data.id])
+        }
       }
     }
 
@@ -651,8 +656,12 @@ export async function PUT(request: Request) {
       }
       const { data: cur } = await supabaseAdmin.from('soct_cong_viec').select('ket_qua, trang_thai_hd, ktv_id, ktv2_id, so_hoa_don, id_khach_hang, ma_may, loai_cong_viec, report, ghi_chu, ngay, km, mien_phi, minvoice_luc').eq('id', id).single()
       if (!cur) return NextResponse.json({ error: 'Không tìm thấy công việc' }, { status: 404 })
-      // Vật tư hiện tại — để phát hiện "chạm hóa đơn" (Lớp ①) + ghi diff audit (Lớp ③). Phiếu vài dòng, nhẹ.
-      const { data: curVT } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').select('ma_hang, so_luong, don_gia, vat, hoa_don').eq('id_cong_viec', id)
+      // Vật tư hiện tại — để phát hiện "chạm hóa đơn" (Lớp ①), cập nhật bảo toàn id/da_tra/ten_hang_hd/don_vi_tinh,
+      // và ghi diff audit (Lớp ③).
+      const { data: curVT } = await supabaseAdmin
+        .from('soct_chi_tiet_vat_tu')
+        .select('id, ma_hang, so_luong, don_gia, vat, hoa_don, da_tra, ten_hang_hd, don_vi_tinh, thu_tu')
+        .eq('id_cong_viec', id)
       // Admin sửa được mọi trạng thái; tech_admin/staff chỉ sửa khi phiếu chưa bắt đầu
       // (Chờ nhận / Đã nhận) — sau khi KTV bấm Đang làm thì không cho sửa nữa
       const preWork = ['Chờ nhận', 'Đã nhận'].includes(cur.ket_qua)
@@ -663,6 +672,9 @@ export async function PUT(request: Request) {
       const { ngay, ma_may, id_khach_hang, loai_cong_viec, km, so_luong, vat_tu } = body
       if (!id_khach_hang || !loai_cong_viec) {
         return NextResponse.json({ error: 'Thiếu thông tin bắt buộc' }, { status: 400 })
+      }
+      if (String(loai_cong_viec).trim() === 'Khác' && !String(ghi_chu || '').trim()) {
+        return NextResponse.json({ error: 'Loại việc "Khác" bắt buộc nhập Ghi chú để nêu rõ công việc cụ thể.' }, { status: 400 })
       }
       const loiVTedit = loiThieuVatTu(loai_cong_viec, report, vat_tu)
       if (loiVTedit) return NextResponse.json({ error: loiVTedit }, { status: 400 })
@@ -689,20 +701,49 @@ export async function PUT(request: Request) {
       const HD_LOCK_STATES = ['Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán']
       const hdLocked = HD_LOCK_STATES.includes(cur.trang_thai_hd) || !!cur.minvoice_luc
 
-      // Diff vật tư + miễn phí giữa payload và DB (dùng cho CẢ guard lẫn audit Lớp ③).
+      // Chỉ so sánh & đồng bộ các dòng ACTIVE (da_tra = false). Dòng đã trả về kho (da_tra = true)
+      // LUÔN ĐƯỢC BẢO TOÀN, không bao giờ bị xóa/chèn lại khi sửa phiếu.
+      type CurVtRow = {
+        id: string; ma_hang: string; so_luong: number; don_gia: number; vat: number
+        hoa_don: boolean; da_tra: boolean; ten_hang_hd: string | null; don_vi_tinh: string | null; thu_tu: number | null
+      }
+      const activeCurVT = ((curVT || []) as CurVtRow[]).filter(v => !v.da_tra)
+      const activeCurById = new Map<string, CurVtRow>(activeCurVT.map(v => [v.id, v]))
+      const incomingActiveVT = (Array.isArray(vat_tu) ? vat_tu : [])
+        .filter((v: any) => !v?.da_tra && v?.ma_hang && Number(v.so_luong) > 0)
+
+      // Diff vật tư + miễn phí giữa payload và DB (dùng cho cả guard Lớp ①, bảo toàn dòng, và audit Lớp ③).
       const upMa = (s: any) => String(s || '').trim().toUpperCase()
-      const curVTmap = new Map<string, any>(); for (const v of (curVT || [])) curVTmap.set(upMa(v.ma_hang), v)
-      const newVTmap = new Map<string, any>()
-      for (const v of (Array.isArray(vat_tu) ? vat_tu : [])) if (v?.ma_hang && Number(v.so_luong) > 0) newVTmap.set(upMa(v.ma_hang), v)
       const vtDiffs: string[] = []
-      for (const ma of curVTmap.keys()) if (!newVTmap.has(ma)) vtDiffs.push(`xóa dòng ${ma}`)
-      for (const ma of newVTmap.keys()) if (!curVTmap.has(ma)) vtDiffs.push(`thêm dòng ${ma}`)
-      for (const [ma, nv] of newVTmap) {
-        const cv = curVTmap.get(ma); if (!cv) continue
-        if (!!nv.hoa_don !== !!cv.hoa_don) vtDiffs.push(`${nv.hoa_don ? 'tick' : 'bỏ tick'} HĐ: ${ma}`)
-        else if ((parseInt(nv.so_luong, 10) || 0) !== (Number(cv.so_luong) || 0)
-          || (parseFloat(nv.don_gia) || 0) !== (Number(cv.don_gia) || 0)
-          || (parseFloat(nv.vat) || 0) !== (Number(cv.vat) || 0)) vtDiffs.push(`đổi SL/đơn giá ${ma}`)
+      const keptCurIds = new Set<string>()
+      const matchedIncoming = incomingActiveVT.map((nv: any, idx: number) => {
+        const byId = nv.id && activeCurById.has(String(nv.id)) ? activeCurById.get(String(nv.id)) : undefined
+        // Fallback cho caller cũ không gửi id: khớp theo ma_hang chưa được dùng
+        const curMatch = byId ?? activeCurVT.find(cv => !keptCurIds.has(cv.id) && upMa(cv.ma_hang) === upMa(nv.ma_hang))
+        if (curMatch) keptCurIds.add(curMatch.id)
+        return { nv, curMatch, idx }
+      })
+      for (const cv of activeCurVT) {
+        if (!keptCurIds.has(cv.id)) vtDiffs.push(`xóa dòng ${cv.ma_hang}`)
+      }
+      for (const { nv, curMatch } of matchedIncoming) {
+        const ma = String(nv.ma_hang).trim()
+        if (!curMatch) {
+          vtDiffs.push(`thêm dòng ${ma}`)
+          continue
+        }
+        const slNew = parseInt(nv.so_luong, 10) || 0
+        const dgNew = parseFloat(nv.don_gia) || 0
+        const vatNew = parseFloat(nv.vat) || 0
+        if (upMa(ma) !== upMa(curMatch.ma_hang)) vtDiffs.push(`đổi mã ${curMatch.ma_hang} → ${ma}`)
+        if (!!nv.hoa_don !== !!curMatch.hoa_don) vtDiffs.push(`${nv.hoa_don ? 'tick' : 'bỏ tick'} HĐ: ${ma}`)
+        else if (
+          slNew !== (Number(curMatch.so_luong) || 0) ||
+          Math.abs(dgNew - (Number(curMatch.don_gia) || 0)) > 1e-6 ||
+          Math.abs(vatNew - (Number(curMatch.vat) || 0)) > 1e-6
+        ) {
+          vtDiffs.push(`đổi SL/đơn giá ${ma}`)
+        }
       }
       const mienPhiChanged = (!!mien_phi) !== (!!cur.mien_phi)
       const touchesHD = vtDiffs.length > 0 || mienPhiChanged
@@ -716,10 +757,7 @@ export async function PUT(request: Request) {
       }
 
       // Đồng bộ trạng thái hóa đơn với cờ hoa_don của vật tư — CHỈ khi CHƯA khóa HĐ.
-      // Phiếu ĐÃ khóa HĐ (và không chạm hóa đơn, đã qua guard): GIỮ NGUYÊN trạng thái — KHÔNG reset ngầm;
-      // chỉ nút "Thu hồi HĐ" ở Kanban mới được đưa phiếu rời luồng. ⚠️ Vẫn giữ 'Đã thanh toán' khi còn
-      // tick (bug 2026-11-05 [[sua-phieu-cu-reset-trangthai]]); nhánh bỏ-tick nay đã bị guard chặn.
-      const hasHD = Array.isArray(vat_tu) && vat_tu.some((v: any) => v.hoa_don && v.ma_hang && Number(v.so_luong) > 0)
+      const hasHD = incomingActiveVT.some((v: any) => v.hoa_don)
       const baseHd = cur.trang_thai_hd === 'Miễn phí' ? 'Chưa hóa đơn' : cur.trang_thai_hd
       const nextTrangThaiHd = hdLocked
         ? cur.trang_thai_hd
@@ -730,7 +768,6 @@ export async function PUT(request: Request) {
             : (['Chờ xuất HĐ', 'Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán'].includes(baseHd) ? 'Chưa hóa đơn' : (baseHd || 'Chưa hóa đơn')))
 
       // Về 'Chưa hóa đơn' = KHỞI ĐỘNG LẠI vòng hóa đơn -> reset số HĐ/ngày xuất/người lập cho sạch.
-      // (Khi hdLocked, nextTrangThaiHd = trạng thái cũ -> resetHd luôn false -> không đụng số HĐ/hd_thu.)
       const resetHd = nextTrangThaiHd === 'Chưa hóa đơn'
       const resetHdFields = resetHd ? { so_hoa_don: null, ngay_xuat_hd: null, nguoi_xuat_hd: null } : {}
       const kmResolved = await resolveKm(loai_cong_viec, ghi_chu, km, id_khach_hang, true)
@@ -760,25 +797,62 @@ export async function PUT(request: Request) {
       if (upErr) throw upErr
 
       // Bỏ HĐ (về 'Chưa hóa đơn') mà phiếu từng có số HĐ thật -> xóa bản ghi thu tiền cũ theo số HĐ đó
-      // (khởi động lại vòng hóa đơn sạch). Phiếu pre-1/8/2026 vốn so_hoa_don = NULL nên câu này bỏ qua.
       if (resetHd && cur.so_hoa_don) {
         await supabaseAdmin.from('soct_hd_thu').delete().eq('so_hoa_don', cur.so_hoa_don)
       }
 
-      // Thay toàn bộ vật tư của phiếu
-      await supabaseAdmin.from('soct_chi_tiet_vat_tu').delete().eq('id_cong_viec', id)
-      if (Array.isArray(vat_tu) && vat_tu.length > 0) {
-        const valid = vat_tu.filter((v: any) => v.ma_hang && v.so_luong > 0)
-        if (valid.length > 0) {
-          const inserts = valid.map((v: any, idx: number) => {
-            const sl = parseInt(v.so_luong, 10) || 0
-            const dg = parseFloat(v.don_gia) || 0
-            return { id_cong_viec: id, ma_hang: v.ma_hang, so_luong: sl, don_gia: dg, vat: parseFloat(v.vat) || 0, thanh_tien: dg * sl, hoa_don: !!v.hoa_don, thu_tu: idx } // thu_tu = thứ tự form khi sửa
-          })
-          const { error: vtErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').insert(inserts)
+      // CHỈ cập nhật bảng vật tư khi thực sự có thay đổi (vtDiffs.length > 0).
+      // Cập nhật tại chỗ theo id (giữ nguyên ten_hang_hd, don_vi_tinh, id khớp vat_tu_goc) và
+      // TUYỆT ĐỐI KHÔNG ĐỤNG các dòng đã trả kho (da_tra = true) -> hết lỗi mất da_tra / trừ oan kho!
+      if (vtDiffs.length > 0) {
+        const toDeleteIds = activeCurVT.filter(cv => !keptCurIds.has(cv.id)).map(cv => cv.id)
+        if (toDeleteIds.length > 0) {
+          const { error: delErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').delete().in('id', toDeleteIds)
+          if (delErr) {
+            console.error('Lỗi xóa dòng vật tư khi sửa phiếu:', delErr)
+            return NextResponse.json({ error: 'Lỗi cập nhật vật tư — vui lòng thử lại.' }, { status: 500 })
+          }
+        }
+        const toInsert: Record<string, unknown>[] = []
+        for (const { nv, curMatch, idx } of matchedIncoming) {
+          const sl = parseInt(nv.so_luong, 10) || 0
+          const dg = parseFloat(nv.don_gia) || 0
+          const vat = parseFloat(nv.vat) || 0
+          if (curMatch) {
+            const { error: uErr } = await supabaseAdmin
+              .from('soct_chi_tiet_vat_tu')
+              .update({
+                ma_hang: nv.ma_hang,
+                so_luong: sl,
+                don_gia: dg,
+                vat,
+                thanh_tien: dg * sl,
+                hoa_don: !!nv.hoa_don,
+                thu_tu: idx,
+              })
+              .eq('id', curMatch.id)
+            if (uErr) {
+              console.error('Lỗi cập nhật dòng vật tư:', uErr)
+              return NextResponse.json({ error: 'Lỗi lưu vật tư khi sửa phiếu — vui lòng kiểm tra lại và lưu lại.' }, { status: 500 })
+            }
+          } else {
+            toInsert.push({
+              id_cong_viec: id,
+              ma_hang: nv.ma_hang,
+              so_luong: sl,
+              don_gia: dg,
+              vat,
+              thanh_tien: dg * sl,
+              hoa_don: !!nv.hoa_don,
+              thu_tu: idx,
+            })
+          }
+        }
+        if (toInsert.length > 0) {
+          const { error: vtErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').insert(toInsert)
           if (vtErr) {
-            console.error('Lỗi cập nhật vật tư:', vtErr)
-            return NextResponse.json({ error: 'Lỗi lưu vật tư khi sửa phiếu — vui lòng kiểm tra lại danh sách vật tư và lưu lại.' }, { status: 500 })
+            console.error('Lỗi thêm dòng vật tư khi sửa phiếu:', vtErr)
+            return NextResponse.json({ error: 'Lỗi lưu vật tư khi sửa phiếu — vui lòng kiểm tra lại và lưu lại.' }, { status: 500 })
           }
         }
       }
@@ -808,9 +882,8 @@ export async function PUT(request: Request) {
       if (preWork && (ktvChanged || msgChanged)) await syncGroupJobMessage(id)
 
       await broadcastJobsChanged()
-      // Phiếu đã vào giai đoạn làm/hoàn thành: thay vật tư = trigger điều chỉnh kho → báo refetch tồn.
-      // Phiếu tiền-xử lý (preWork): vật tư chỉ là "đang giữ" (committed), không đụng tồn → bỏ qua.
-      if (!preWork) await broadcastKhoChanged()
+      // Chỉ báo refetch kho khi phiếu đã vào làm/hoàn thành VÀ vật tư thực sự thay đổi.
+      if (!preWork && vtDiffs.length > 0) await broadcastKhoChanged()
       // Lớp ③ — audit ghi SỐ PHIẾU + diff thay đổi nhạy cảm (chống "em chả làm gì cả").
       const auditDiffs: string[] = []
       if (nextTrangThaiHd !== cur.trang_thai_hd) auditDiffs.push(`trạng thái HĐ: ${cur.trang_thai_hd || '—'} → ${nextTrangThaiHd}`)
@@ -1194,29 +1267,32 @@ export async function DELETE(request: Request) {
 
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
-    const all = searchParams.get('all') === '1'
-
-    // Xóa TOÀN BỘ phiếu (chỉ admin) — dùng khi cần import lại từ đầu
-    if (all) {
-      if (session.role !== 'admin') {
-        return NextResponse.json({ error: 'Chỉ admin được xóa toàn bộ phiếu' }, { status: 403 })
-      }
-      const { error } = await supabaseAdmin.from('soct_cong_viec').delete().not('id', 'is', null)
-      if (error) throw error
-      await broadcastJobsChanged()
-      await logAudit(session, 'Xóa TOÀN BỘ phiếu công việc', '')
-      return NextResponse.json({ success: true })
-    }
-
     if (!id) {
       return NextResponse.json({ error: 'Thiếu ID công việc' }, { status: 400 })
     }
 
+    const { data: cur } = await supabaseAdmin
+      .from('soct_cong_viec')
+      .select('ket_qua, trang_thai_hd, so_hoa_don, minvoice_luc, report')
+      .eq('id', id)
+      .single()
+    if (!cur) {
+      return NextResponse.json({ error: 'Không tìm thấy công việc' }, { status: 404 })
+    }
+
+    // CHẶN XÓA PHIẾU ĐÃ VÀO LUỒNG HÓA ĐƠN (áp cho MỌI role, kể cả admin) — chống xóa nhầm hóa đơn đã xuất.
+    const HD_LOCK_STATES = ['Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán']
+    if (HD_LOCK_STATES.includes(cur.trang_thai_hd || '') || cur.so_hoa_don || cur.minvoice_luc) {
+      return NextResponse.json(
+        { error: `Phiếu ${cur.report || ''} đã vào luồng hóa đơn (${cur.so_hoa_don ? `HĐ ${cur.so_hoa_don}` : cur.trang_thai_hd}). Vui lòng "Thu hồi HĐ" ở Kanban trước khi xóa.` },
+        { status: 409 }
+      )
+    }
+
     // Phiếu ĐÃ VÀO VIỆC (Đang làm / Chưa hoàn thành / Hoàn thành): CHỈ admin được xóa.
-    // tech_admin chỉ xóa phiếu CHƯA động tay (Chờ nhận / Đã nhận) — khớp luật Sửa, tránh "xóa bất tử".
+    // tech_admin chỉ xóa phiếu CHƯA động tay (Chờ nhận / Đã nhận) — khớp luật Sửa.
     if (session.role !== 'admin') {
-      const { data: cur } = await supabaseAdmin.from('soct_cong_viec').select('ket_qua').eq('id', id).single()
-      const k = cur?.ket_qua ?? 'Chờ nhận' // NULL = dữ liệu cũ dạng Chờ nhận
+      const k = cur.ket_qua ?? 'Chờ nhận'
       if (!['Chờ nhận', 'Đã nhận'].includes(k)) {
         return NextResponse.json({ error: 'Phiếu đã vào việc (Đang làm / Chưa hoàn thành / Hoàn thành) — chỉ admin được xóa.' }, { status: 403 })
       }
@@ -1230,7 +1306,7 @@ export async function DELETE(request: Request) {
     if (error) throw error
 
     await broadcastJobsChanged()
-    await logAudit(session, 'Xóa công việc', `id ${id}`)
+    await logAudit(session, 'Xóa công việc', `phiếu ${cur.report || id}`)
 
     return NextResponse.json({ success: true })
   } catch (error: any) {

@@ -40,7 +40,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
       loai_cong_viec: editingJob.loai_cong_viec || '', km: editingJob.km || 0, so_luong: editingJob.so_luong || 1,
       ktv_id: editingJob.ktv_id || '', ktv2_id: editingJob.ktv2_id || '', report: editingJob.report || '',
       ghi_chu: note, phuong_tien: pt || ptMacDinh(ptList), mien_phi: !!editingJob.mien_phi,
-      vat_tu: (editingJob.soct_chi_tiet_vat_tu || []).map(v => ({ ma_hang: v.ma_hang, so_luong: String(v.so_luong), don_gia: String(v.don_gia ?? ''), vat: String(v.vat ?? '8'), hoa_don: !!v.hoa_don })),
+      vat_tu: (editingJob.soct_chi_tiet_vat_tu || []).map(v => ({ id: v.id, ma_hang: v.ma_hang, so_luong: String(v.so_luong), don_gia: String(v.don_gia ?? ''), vat: String(v.vat ?? '8'), hoa_don: !!v.hoa_don, da_tra: !!v.da_tra })),
       ten_khach_hang_moi: '', dia_chi_moi: '', model_moi: '', vi_tri_dat_may_moi: '',
     }
   })
@@ -148,7 +148,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   const rmVt = (i: number) => setForm(prev => ({ ...prev, vat_tu: prev.vat_tu.filter((_, idx) => idx !== i) }))
   const unknownMa = () => {
     const seen = new Set<string>(); const out: string[] = []
-    for (const v of form.vat_tu) { const ma = String(v.ma_hang || '').trim(); if (!ma || seen.has(ma)) continue; seen.add(ma); if (!inventory.find(i => i.ma_hang === ma)) out.push(ma) }
+    for (const v of form.vat_tu) { if (v.da_tra) continue; const ma = String(v.ma_hang || '').trim(); if (!ma || seen.has(ma)) continue; seen.add(ma); if (!inventory.find(i => i.ma_hang === ma)) out.push(ma) }
     return out
   }
 
@@ -278,6 +278,11 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
         </div>
 
         {editing && !canEdit && <div className="mx-5 mt-3 px-3 py-2 rounded-md bg-amber-50 border border-amber-200 t2 text-amber-800">KTV đã bắt đầu việc — chỉ admin mới sửa được phiếu này.</div>}
+        {editing && (['Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán'].includes(editingJob?.trang_thai_hd || '') || !!editingJob?.so_hoa_don) && (
+          <div className="mx-5 mt-3 px-3 py-2 rounded-md bg-blue-50 border border-blue-200 t2 text-blue-800">
+            Phiếu đã vào luồng hóa đơn ({editingJob?.so_hoa_don ? `HĐ ${editingJob.so_hoa_don}` : editingJob?.trang_thai_hd}) — chỉ sửa được thông tin chung (ngày, KTV, KM, ghi chú); vật tư và MF đã khóa.
+          </div>
+        )}
 
         <div className="p-6 space-y-6">
           {/* Nhập từ PDF (chỉ tạo mới) */}
@@ -404,7 +409,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
               <button type="button" onClick={() => set('mien_phi', false)} className={`px-3 h-9 text-sm transition ${!form.mien_phi ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>Có phí</button>
               <button type="button" onClick={() => set('mien_phi', true)} className={`px-3 h-9 text-sm transition border-l border-slate-300 ${form.mien_phi ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>Miễn phí (MF)</button>
             </div>
-            {form.mien_phi && <span className="text-xs text-emerald-600">Kế toán sẽ thấy badge <b>MF</b> trên Kanban.</span>}
+            {form.mien_phi && <span className="text-xs text-emerald-600">Phiếu <b>MF</b> không vào Công nợ / Kanban — chỉ theo dõi ở Sổ công tác.</span>}
           </div>
 
           {/* Vật tư */}
@@ -416,17 +421,29 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
             <div className="p-4 space-y-3 bg-white">
               {form.vat_tu.length === 0 ? <p className="text-sm text-slate-400 italic text-center py-2">Chưa có vật tư nào được chọn.</p> : form.vat_tu.map((vt, index) => {
                 const selectedItem = inventory.find(i => i.ma_hang === vt.ma_hang)
+                if (vt.da_tra) {
+                  return (
+                    <div key={vt.id || index} className="bg-slate-50 px-3 py-2 rounded-md border border-slate-200 flex items-center justify-between gap-2 text-xs text-slate-500">
+                      <div className="min-w-0 truncate">
+                        <span className="font-mono font-semibold line-through">{vt.ma_hang}</span>
+                        {selectedItem?.ten_hang && <span className="ml-1.5 line-through">{selectedItem.ten_hang}</span>}
+                        <span className="ml-2">· SL: {vt.so_luong}</span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold shrink-0">↩ Đã trả kho (khóa)</span>
+                    </div>
+                  )
+                }
                 const sl = parseInt(vt.so_luong) || 0
                 const dg = parseFloat(vt.don_gia) || 0
                 const thanhTien = dg * sl
                 return (
-                  <div key={index} className="bg-slate-50 p-3 rounded-md border border-slate-100 space-y-2">
+                  <div key={vt.id || index} className="bg-slate-50 p-3 rounded-md border border-slate-100 space-y-2">
                     <div className="flex gap-2 items-end">
                       <div className="flex-1 min-w-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Mã hàng hóa (Kho)</label><MaterialCombobox inventory={inventory} value={vt.ma_hang} onChange={v => setVt(index, 'ma_hang', v)} committed={committed} /></div>
                       <div className="w-16 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">SL</label><input type="number" min={1} className="w-full h-9 px-2 text-sm rounded-md border border-slate-200 bg-white outline-none focus:border-blue-500" value={vt.so_luong} onChange={e => setVt(index, 'so_luong', e.target.value)} /></div>
-                      <div className="w-28 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Đơn giá</label><MoneyInput value={vt.don_gia} onChange={v => setVt(index, 'don_gia', v)} /></div>
+                      <div className="w-32 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Đơn giá</label><MoneyInput value={vt.don_gia} maxDecimals={5} onChange={v => setVt(index, 'don_gia', v)} /></div>
                       <div className="w-20 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">VAT %</label><input type="number" min={0} step="0.1" placeholder="0" className="w-full h-9 px-2 text-sm rounded-md border border-slate-200 bg-white outline-none focus:border-blue-500" value={vt.vat} onChange={e => setVt(index, 'vat', e.target.value)} /></div>
-                      <div className="w-32 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Thành tiền</label><div className="h-9 flex items-center justify-end px-2 rounded-md border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700 whitespace-nowrap overflow-hidden">{thanhTien.toLocaleString('vi-VN')} đ</div></div>
+                      <div className="w-32 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Thành tiền</label><div className="h-9 flex items-center justify-end px-2 rounded-md border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700 whitespace-nowrap overflow-hidden">{Math.round(thanhTien).toLocaleString('vi-VN')} đ</div></div>
                       <label className="shrink-0 flex items-center gap-1.5 h-9 cursor-pointer select-none"><input type="checkbox" checked={vt.hoa_don} onChange={e => setVt(index, 'hoa_don', e.target.checked)} className="w-4 h-4 accent-blue-600" /><span className="text-xs font-medium text-slate-600">HĐ</span></label>
                       <button type="button" onClick={() => rmVt(index)} className="text-slate-400 hover:text-red-500 p-2 shrink-0 h-9 flex items-center"><Trash2 className="w-4 h-4" /></button>
                     </div>
