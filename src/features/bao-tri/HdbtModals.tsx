@@ -738,7 +738,7 @@ export function HdbtEditModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-5 space-y-1">
-              <label className="font-semibold text-slate-600">Khách cụm</label>
+              <label className="block font-medium text-slate-600">Khách cụm</label>
               <select
                 value={maCum}
                 onChange={e => handleSelectCluster(e.target.value)}
@@ -753,7 +753,7 @@ export function HdbtEditModal({
               </select>
             </div>
             <div className="sm:col-span-2 space-y-1">
-              <label className="font-semibold text-slate-600">Loại HĐ *</label>
+              <label className="block font-medium text-slate-600">Loại HĐ *</label>
               <select
                 value={loaiHd}
                 onChange={e => setLoaiHd(e.target.value as 'HĐBT' | 'MF')}
@@ -764,53 +764,53 @@ export function HdbtEditModal({
               </select>
             </div>
             <div className="sm:col-span-3 space-y-1">
-              <label className="font-semibold text-slate-600">Số HĐDV <span className="font-normal text-slate-400">(trống = chờ số)</span></label>
+              <label className="block font-medium text-slate-600">Số HĐDV <span className="t3 font-normal text-slate-400">(trống = chờ số)</span></label>
               <Input value={soHddv} onChange={e => setSoHddv(e.target.value)} placeholder="VD: 125/2026/HĐBT" className="h-9 bg-white font-mono text-xs" />
             </div>
             <div className="sm:col-span-2 space-y-1">
-              <label className="font-semibold text-slate-600">Ngày ký HĐ</label>
-              <DateField value={ngayKy} onChange={setNgayKy} heightClass="h-9" placeholder="Tùy chọn" />
+              <label className="block font-medium text-slate-600">Ngày ký HĐ</label>
+              <DateField value={ngayKy} onChange={setNgayKy} heightClass="h-9" className="w-full" placeholder="Tùy chọn" />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3 items-start">
             <div className="sm:col-span-3 space-y-1">
-              <label className="font-semibold text-slate-700">Kỳ HĐ từ ngày *</label>
-              <DateField value={ngayBatDau} onChange={setNgayBatDau} heightClass="h-9" />
+              <label className="flex items-center h-4 leading-4 font-medium text-slate-700">Kỳ HĐ từ ngày *</label>
+              <DateField value={ngayBatDau} onChange={setNgayBatDau} heightClass="h-9" className="w-full" />
             </div>
             <div className="sm:col-span-3 space-y-1">
-              <label className="font-semibold text-slate-700">Đến hết ngày *</label>
-              <DateField value={ngayKetThuc} onChange={setNgayKetThuc} heightClass="h-9" />
+              <label className="flex items-center h-4 leading-4 font-medium text-slate-700">Đến hết ngày *</label>
+              <DateField value={ngayKetThuc} onChange={setNgayKetThuc} heightClass="h-9" className="w-full" />
               {periodMonths.length > 0 && (
-                <div className="text-[11px] text-blue-700 font-medium">
+                <div className="t3 text-blue-600 font-normal">
                   → {periodMonths.length} tháng ({fmtThang(periodMonths[0])} → {fmtThang(periodMonths[periodMonths.length - 1])})
                 </div>
               )}
             </div>
             <div className="sm:col-span-3 space-y-1">
-              <label className="font-semibold text-amber-700 flex items-center gap-1"><PauseCircle className="w-3.5 h-3.5" /> Tạm hoãn cả HĐ từ</label>
+              <label className="flex items-center gap-1 h-4 leading-4 font-medium text-amber-700"><PauseCircle className="w-3.5 h-3.5 shrink-0" /> Tạm hoãn cả HĐ từ</label>
               <MonthField value={tamHoanTu} onChange={setTamHoanTu} className="h-9 px-2.5 text-xs w-full" />
               {tamHoanTu && (
-                <button type="button" onClick={() => { setTamHoanTu(''); setTamHoanDen('') }} className="text-[11px] text-slate-400 hover:text-red-600">
+                <button type="button" onClick={() => { setTamHoanTu(''); setTamHoanDen('') }} className="t3 text-slate-400 hover:text-red-600">
                   ✕ Bỏ tạm hoãn cả HĐ
                 </button>
               )}
             </div>
             <div className="sm:col-span-3 space-y-1">
-              <label className="font-semibold text-amber-700">Tạm hoãn đến hết tháng</label>
+              <label className="flex items-center h-4 leading-4 font-medium text-amber-700">Tạm hoãn đến hết tháng</label>
               <MonthField value={tamHoanDen} onChange={setTamHoanDen} className="h-9 px-2.5 text-xs w-full" />
-              <div className="text-[11px] text-slate-400">{tamHoanTu ? 'Trống = hoãn tới hết kỳ' : 'Chỉ dùng khi cả cụm tạm nghỉ'}</div>
+              <div className="t3 text-slate-400 font-normal">{tamHoanTu ? 'Trống = hoãn tới hết kỳ' : 'Chỉ dùng khi cả cụm tạm nghỉ'}</div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
             <div className="sm:col-span-8 space-y-1">
-              <label className="font-semibold text-slate-600">Ghi chú hợp đồng</label>
+              <label className="block font-medium text-slate-600">Ghi chú hợp đồng</label>
               <Input value={ghiChu} onChange={e => setGhiChu(e.target.value)} placeholder="Ghi chú chung của kỳ hợp đồng (tùy chọn)…" className="h-9 bg-white text-xs" />
             </div>
             {mode === 'edit' && (
               <div className="sm:col-span-4 space-y-1">
-                <label className="font-semibold text-slate-600">Trạng thái kỳ HĐ</label>
+                <label className="block font-medium text-slate-600">Trạng thái kỳ HĐ</label>
                 <select
                   value={trangThai}
                   onChange={e => setTrangThai(e.target.value as 'hieu_luc' | 'ket_thuc')}
