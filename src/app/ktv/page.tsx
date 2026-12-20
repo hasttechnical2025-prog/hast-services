@@ -1526,7 +1526,7 @@ export default function KtvMobileWeb() {
           // Báo cáo sửa chữa: LUÔN gửi bản thô cho office với loại việc cần báo (best-effort). KTV không
           // chọn chip/ghi chú -> server tự điền "Sửa chữa. Máy hoạt động bình thường." (tránh vội quên).
           if (needBaoCao) {
-            try { await fetch('/api/ktv/bao-cao-khach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_cong_viec: jid, chips: bckChips, ghi_chu: bckNote }) }) } catch { /* không chặn Hoàn thành */ }
+            try { await fetch('/api/ktv/bao-cao-khach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_cong_viec: jid, chips: bckChips, ghi_chu: bckNote, ket_qua: 'Hoàn thành' }) }) } catch { /* không chặn Hoàn thành */ }
           }
           setFinishTarget(null); applyStatus(jid, 'Hoàn thành', phutNum)
         }
@@ -1595,7 +1595,7 @@ export default function KtvMobileWeb() {
           if (!chuaHtTarget.ngay_hen) { showNotification('error', 'Chọn ngày hẹn làm tiếp.'); return }
           const t = chuaHtTarget
           if (needBaoCao) {
-            try { await fetch('/api/ktv/bao-cao-khach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_cong_viec: t.jobId, chips: bckChips, ghi_chu: bckNote }) }) } catch { /* không chặn */ }
+            try { await fetch('/api/ktv/bao-cao-khach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_cong_viec: t.jobId, chips: bckChips, ghi_chu: bckNote, ket_qua: 'Chưa hoàn thành', ngay_hen: t.ngay_hen }) }) } catch { /* không chặn */ }
           }
           setChuaHtTarget(null); applyStatus(t.jobId, 'Chưa hoàn thành', phutNum, t.ngay_hen)
         }
@@ -1632,7 +1632,7 @@ export default function KtvMobileWeb() {
                 </div>
                 {needBaoCao && (
                   <div className="pt-2 border-t border-slate-100 space-y-2">
-                    <p className="text-xs font-semibold text-slate-600">Báo cáo sửa chữa <span className="font-normal text-slate-400">(gửi khách — bỏ trống = tự báo &quot;Máy hoạt động bình thường&quot;)</span></p>
+                    <p className="text-xs font-semibold text-slate-600">Báo cáo sửa chữa <span className="font-normal text-slate-400">(gửi khách — bỏ trống = tự báo &quot;Chưa hoàn thành — hẹn tiếp ngày đã chọn&quot;)</span></p>
                     <div className="flex flex-wrap gap-1.5">
                       {CHIPS.map(([k, l]) => (
                         <button key={k} type="button" onClick={() => toggleChip(k)}
