@@ -4,7 +4,7 @@ import { Users, Boxes, Package, Plus, PenSquare, Trash2, X, FileSpreadsheet, Che
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
-import { StatCard, StatRow, BoxLoading, usePaged, ListFrame, SearchInput } from '@/ui'
+import { StatCard, StatRow, BoxLoading, usePaged, ListFrame, SearchInput, normVi } from '@/ui'
 
 // Port NGUYÊN KhachCumTool + DoiChieuMinvoiceModal từ admin (y hệt). Gọi lại /api/admin/khach-cum,
 // /api/admin/doi-chieu-khach.
@@ -257,7 +257,12 @@ export function KhachCumTool({ customers, onUpdateSuccess, showNotification, cur
   }
   const togglePick = (id: string) => setPickIds(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])
 
-  const cumList = clusters.filter(c => !cumSearch.trim() || `${c.ma_khach_hang} ${c.ten_khach_hang}`.toLowerCase().includes(cumSearch.trim().toLowerCase()))
+  const cumList = clusters.filter(c => {
+    const tokens = normVi(cumSearch.trim()).split(/\s+/).filter(Boolean)
+    if (!tokens.length) return true
+    const hay = normVi(`${c.ma_khach_hang} ${c.ten_khach_hang} ${c.dia_chi || ''} ${c.ma_so_thue || ''}`)
+    return tokens.every(t => hay.includes(t))
+  })
   const [doiChieuOpen, setDoiChieuOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [sortField, setSortField] = useState<'ma' | 'ten' | 'dia_chi' | 'email' | 'so_may'>('ten')
@@ -279,7 +284,7 @@ export function KhachCumTool({ customers, onUpdateSuccess, showNotification, cur
     return arr
   }, [cumList, sortField, sortAsc])
   const paged = usePaged(sortedCumList)
-  const openCreate = () => { setNewMa(''); setNewTen(''); setNewDc(''); setNewMst(''); setNewEmail(''); setCreateOpen(true) }
+  const openCreate = () => { setNewMa(''); setNewTen(''); setNewDc(''); setNewMst(''); setNewQhns(''); setNewEmail(''); setCreateOpen(true) }
   const openEdit = (c: typeof clusters[number]) => { setSelMa(c.ma_khach_hang); setEdMa(c.ma_khach_hang); setEdTen(c.ten_khach_hang); setEdDc(c.dia_chi || ''); setEdMst(c.ma_so_thue || ''); setEdQhns(c.ma_qhns || ''); setEdEmail(c.email_ke_toan || ''); setPickIds([]); setMaySearch('') }
   const thCum = (f: typeof sortField, label: string, w: string) => (
     <th onClick={() => handleSort(f)} className={`px-3 py-2.5 text-left cursor-pointer select-none transition-colors hover:bg-slate-100 ${w} ${sortField === f ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>

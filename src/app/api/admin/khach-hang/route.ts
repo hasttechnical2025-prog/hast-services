@@ -4,6 +4,7 @@ import { getCoordinatesFromAddress, getDistanceFromOffice } from '@/lib/routing'
 import { requireRole } from '@/lib/session'
 import { getCauHinh } from '@/lib/config'
 import { broadcastKhachChanged } from '@/lib/realtime'
+import { logAudit } from '@/lib/audit'
 
 // Lấy danh sách khách hàng
 export async function GET() {
@@ -16,7 +17,7 @@ export async function GET() {
     // Lấy toàn bộ (khách hàng/máy có thể vượt 1000 dòng)
     const data = await selectAll((from, to) => supabaseAdmin
       .from('soct_khach_hang')
-      .select('id, ten_khach_hang, dia_chi, vi_tri_dat_may, km_mac_dinh, ma_may, serial, model, hang, loai_hd, ngay_het_han_hdbt, thang_bao_tri, bat_dau_tu_thang, tam_dung_tu_thang, tam_dung_den_thang, tam_hoan_cum_tu_thang, tam_hoan_cum_den_thang, ghi_chu_bao_tri, ma_so_thue, email_ke_toan, ma_khach_cum, soct_khach_cum ( ten_khach_hang, ma_so_thue, email_ke_toan )')
+      .select('id, ten_khach_hang, dia_chi, vi_tri_dat_may, km_mac_dinh, ma_may, serial, model, hang, loai_hd, so_hddv, ngay_ky_hddv, ngay_het_han_hdbt, thang_bao_tri, bat_dau_tu_thang, tam_dung_tu_thang, tam_dung_den_thang, tam_hoan_cum_tu_thang, tam_hoan_cum_den_thang, ghi_chu_bao_tri, ma_so_thue, email_ke_toan, ma_khach_cum, soct_khach_cum ( ten_khach_hang, ma_so_thue, email_ke_toan )')
       .order('ten_khach_hang')
       .range(from, to))
 
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json()
-    const { ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, hang, loai_hd, ngay_het_han_hdbt, thang_bao_tri, bat_dau_tu_thang, tam_dung_tu_thang, ghi_chu_bao_tri, ma_so_thue, email_ke_toan } = body
+    const { ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, hang, loai_hd, ngay_het_han_hdbt, thang_bao_tri, bat_dau_tu_thang, tam_dung_tu_thang, tam_dung_den_thang, ghi_chu_bao_tri, ma_so_thue, email_ke_toan, ma_khach_cum } = body
 
     if (!ten_khach_hang || !dia_chi) {
       return NextResponse.json({ error: 'Thiếu tên khách hàng hoặc địa chỉ' }, { status: 400 })
@@ -92,9 +93,11 @@ export async function POST(request: Request) {
         thang_bao_tri: thang_bao_tri || null,
         bat_dau_tu_thang: bat_dau_tu_thang || null,
         tam_dung_tu_thang: tam_dung_tu_thang || null,
+        tam_dung_den_thang: tam_dung_den_thang || null,
         ghi_chu_bao_tri: ghi_chu_bao_tri || null,
         ma_so_thue: ma_so_thue || null,
-        email_ke_toan: email_ke_toan || null
+        email_ke_toan: email_ke_toan || null,
+        ma_khach_cum: ma_khach_cum || null,
       })
       .select()
       .single()
@@ -106,6 +109,7 @@ export async function POST(request: Request) {
       throw error
     }
 
+    await logAudit(session, 'Thêm điểm máy', `${ma_may || '(chưa mã)'} — ${ten_khach_hang}`)
     await broadcastKhachChanged()
     return NextResponse.json({ data })
   } catch (error: any) {
@@ -128,7 +132,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Thiếu ID khách hàng' }, { status: 400 })
     }
 
-    const allowed = ['ten_khach_hang', 'ma_may', 'serial', 'dia_chi', 'vi_tri_dat_may', 'model', 'hang', 'km_mac_dinh', 'loai_hd', 'ngay_het_han_hdbt', 'thang_bao_tri', 'bat_dau_tu_thang', 'tam_dung_tu_thang', 'tam_dung_den_thang', 'ghi_chu_bao_tri', 'ma_so_thue', 'email_ke_toan']
+    const allowed = ['ten_khach_hang', 'ma_may', 'serial', 'dia_chi', 'vi_tri_dat_may', 'model', 'hang', 'km_mac_dinh', 'loai_hd', 'ngay_het_han_hdbt', 'thang_bao_tri', 'bat_dau_tu_thang', 'tam_dung_tu_thang', 'tam_dung_den_thang', 'ghi_chu_bao_tri', 'ma_so_thue', 'email_ke_toan', 'ma_khach_cum']
     const updates: any = {}
     for (const k of allowed) {
       if (body[k] === undefined) continue
@@ -162,6 +166,7 @@ export async function PUT(request: Request) {
       throw error
     }
 
+    await logAudit(session, 'Cập nhật điểm máy', `${data?.ma_may || '(chưa mã)'} — ${data?.ten_khach_hang || id}`)
     await broadcastKhachChanged()
     return NextResponse.json({ data })
   } catch (error: any) {

@@ -1,90 +1,81 @@
-"use client"
+'use client'
 
-import { useState, useEffect, useMemo, useCallback } from "react"
-import { Input } from "@/components/ui/input"
-import { Button } from "@/components/ui/button"
-import DateField from "@/components/DateField"
-import CollapsibleTools from "@/components/CollapsibleTools"
-import { usePaged, ListFrame, SearchInput } from "@/ui"
-import { Landmark, Send, X, RefreshCw, Save, ChevronUp, ChevronDown, Info, RotateCcw, AlertTriangle } from "lucide-react"
-import { demThangHieuLuc } from "@/lib/bao-tri"
+import { useState, useEffect, useMemo, useCallback } from 'react'
+import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
+import DateField from '@/components/DateField'
+import { usePaged, ListFrame, SearchInput, StatRow, StatCard, fmtDate, fmtMoney, fmtMoneyDec, parseDecMoney, normVi } from '@/ui'
+import { Send, X, RefreshCw, Save, ChevronUp, ChevronDown, SlidersHorizontal, ClipboardCheck, CheckCircle2, Wallet } from 'lucide-react'
+import { fmtThang } from '@/lib/bao-tri'
 
-type May = {
+interface PhiBtMay {
   id: string
+  id_khach_hang: string
+  ma_may: string
   ten_khach_hang: string
-  ma_may: string | null
-  model: string | null
-  loai_hd: string | null
-  ma_khach_cum: string | null
-  vi_tri_dat_may?: string | null
-  ngay_het_han_hdbt: string | null
-  so_hddv: string | null
-  ngay_ky_hddv: string | null
-  don_gia_bt: number | null
-  so_thang_bt: number | null
-  // Lịch bảo trì — dùng để TỰ SUY số tháng khi so_thang_bt = null.
+  model: string
+  vi_tri_dat_may: string
   thang_bao_tri?: string | null
   bat_dau_tu_thang?: string | null
   tam_dung_tu_thang?: string | null
   tam_dung_den_thang?: string | null
-  tam_hoan_cum_tu_thang?: string | null
-  tam_hoan_cum_den_thang?: string | null
-  soct_khach_cum?: { ma_khach_hang?: string; ten_khach_hang?: string } | null
+  ghi_chu_bao_tri?: string | null
+  don_gia_bt: number | null
+  so_thang_bt: number | null
+  thang_hieu_luc: number
+  da_lam: number
+  theo_hd: number
 }
-type Group = { so_hddv: string; mays: May[]; donGias: Set<number>; ngayKy: string | null; hetHan: string | null }
 
-const fmtVnd = (x: any) => (Math.round(Number(x) || 0)).toLocaleString('vi-VN')
-// Đơn giá phí BT chưa VAT có thể LẺ (vd 1.666.666,667 = 1.800.000 ÷ 1,08). Hiển thị tối đa 3 số lẻ.
-const fmtVndDec = (x: any) => { const n = Number(x); return Number.isFinite(n) ? n.toLocaleString('vi-VN', { maximumFractionDigits: 3 }) : '' }
-// Phân tích số người dùng gõ, cho phép thập phân (chấm hoặc phẩy) + ngăn nghìn.
-const parseDec = (s: string): number | null => {
-  let t = String(s).replace(/[^\d.,]/g, '')
-  if (!t) return null
-  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.')   // kiểu VN: chấm=nghìn, phẩy=lẻ
-  else { const p = t.split('.'); if (p.length > 2) t = p.join('') }  // nhiều dấu chấm = ngăn nghìn → bỏ
-  const n = Number(t)
-  return Number.isFinite(n) ? n : null
+interface PhiBtContract {
+  id: string
+  ma_khach_cum?: string | null
+  ten_khach: string
+  dia_chi: string
+  loai_hd: string
+  so_hddv: string
+  ngay_ky_hddv: string
+  ngay_bat_dau: string
+  ngay_ket_thuc: string
+  tam_hoan_tu_thang?: string | null
+  tam_hoan_den_thang?: string | null
+  ghi_chu: string
+  trang_thai: 'hieu_luc' | 'ket_thuc'
+  so_thang_ky: number
+  so_da_lam: number
+  so_theo_hd: number
+  so_thieu: number
+  billed: { report: string; thanh_tien: number; so_hoa_don: string | null; trang_thai_hd: string | null } | null
+  mays: PhiBtMay[]
 }
-// Kỳ phí BT = 12 tháng kể từ THÁNG KÝ HĐ. 'YYYY-MM' của ngày ký, '' nếu thiếu.
-const startKy = (m: May) => { const s = String(m.ngay_ky_hddv || '').slice(0, 7); return /^\d{4}-\d{2}$/.test(s) ? s : '' }
-// Số tháng TỰ SUY theo lịch (bắt đầu/tạm dừng) cho kỳ của HĐ. Thiếu ngày ký -> 12.
-const autoThangOf = (m: May) => { const sk = startKy(m); return sk ? demThangHieuLuc(m, sk) : 12 }
-// Số tháng tính phí/máy: so_thang_bt là SỐ -> ÉP TAY (chặn 0..12); NULL -> TỰ SUY theo lịch.
-const thangOf = (m: May) => {
-  if (m.so_thang_bt != null) { const t = Math.trunc(Number(m.so_thang_bt)); return Number.isFinite(t) ? Math.min(12, Math.max(0, t)) : 12 }
-  return autoThangOf(m)
-}
-// Thành tiền từng máy = đơn giá × số tháng / 12. ttExactOf giữ thập phân; ttOf làm tròn (hiển thị số nguyên).
-const ttExactOf = (m: May) => (Number(m.don_gia_bt) || 0) * thangOf(m) / 12
-const ttOf = (m: May) => Math.round(ttExactOf(m))
-// TỔNG phí BT của 1 HĐ = LÀM TRÒN tổng thành tiền chính xác từng máy (khớp office: Σ số lẻ rồi mới làm tròn,
-// không làm tròn từng máy rồi cộng — tránh lệch vài đồng khi đơn giá lẻ).
-const tongOf = (g: Group) => Math.round(g.mays.reduce((s, m) => s + ttExactOf(m), 0))
-const fmtDate = (s?: string | null) => { if (!s) return ''; const p = String(s).slice(0, 10).split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : '' }
-const digits = (s: string) => s.replace(/[^\d]/g, '')
-const sanitize = (s: string) => String(s || '').replace(/[^A-Za-z0-9]+/g, '').slice(0, 40)
 
-// Ô nhập đơn giá/máy/năm (chưa VAT) — CHO PHÉP THẬP PHÂN. Khi focus hiện số thô để gõ tự do (vd 1666666.667),
-// khi rời ô hiện định dạng nghìn + số lẻ. Không chặn phẩy/chấm như các ô số nguyên khác.
+const thangOf = (m: PhiBtMay) => {
+  if (m.so_thang_bt != null) {
+    const t = Math.trunc(Number(m.so_thang_bt))
+    return Number.isFinite(t) ? Math.min(24, Math.max(0, t)) : m.thang_hieu_luc
+  }
+  return m.thang_hieu_luc
+}
+const ttExactOf = (m: PhiBtMay) => (Number(m.don_gia_bt) || 0) * thangOf(m) / 12
+const tongOf = (c: PhiBtContract) => Math.round(c.mays.reduce((s, m) => s + ttExactOf(m), 0))
+
 function DonGiaInput({ value, onChange }: { value: number | null; onChange: (n: number | null) => void }) {
   const [editing, setEditing] = useState(false)
   const [raw, setRaw] = useState('')
   return (
     <Input
-      value={editing ? raw : (value != null ? fmtVndDec(value) : '')}
+      value={editing ? raw : (value != null ? fmtMoneyDec(value, 5) : '')}
       inputMode="decimal"
       placeholder="0"
-      title="Đơn giá/máy/năm (chưa VAT) — nhập được số lẻ, vd 1666666.667"
-      className="h-8 bg-white text-right"
+      title="Đơn giá/máy/năm (chưa VAT) — nhập được số lẻ tối đa 5 chữ số thập phân"
+      className="h-8 bg-white text-right text-xs font-mono"
       onFocus={() => { setRaw(value != null ? String(value) : ''); setEditing(true) }}
       onChange={e => setRaw(e.target.value.replace(/[^\d.,]/g, ''))}
-      onBlur={() => { setEditing(false); onChange(parseDec(raw)) }}
+      onBlur={() => { setEditing(false); onChange(parseDecMoney(raw)) }}
     />
   )
 }
 
-// Ô "Số tháng" (1 dòng, cao bằng các cột khác): để trống = TỰ TÍNH theo lịch (số xám = placeholder);
-// nhập số = ÉP TAY (số xanh + nút ↺ xóa về tự tính). Chỉ nhận số nguyên 0..12.
 function SoThangCell({ value, auto, onChange }: { value: number | null; auto: number; onChange: (n: number | null) => void }) {
   const manual = value != null
   return (
@@ -93,13 +84,17 @@ function SoThangCell({ value, auto, onChange }: { value: number | null; auto: nu
         value={manual ? String(value) : ''}
         placeholder={String(auto)}
         inputMode="numeric"
-        className={`h-8 bg-white text-center ${manual ? 'w-14 text-blue-600 font-semibold border-blue-300' : 'w-[72px] text-slate-400'}`}
-        title={manual ? 'Ép tay — bấm ↺ để về tự tính' : 'Trống = tự tính theo lịch; gõ số để ép tay (0..12)'}
-        onChange={e => { const d = e.target.value.replace(/[^\d]/g, ''); onChange(d ? Math.min(12, Number(d)) : null) }}
+        className={`h-8 bg-white text-center text-xs ${manual ? 'w-14 text-blue-600 font-semibold border-blue-300' : 'w-[68px] text-slate-400'}`}
+        title={manual ? 'Ép tay — bấm ↺ để về tự tính' : 'Trống = tự tính theo kỳ HĐ & lịch tạm dừng; gõ số để ép tay (0..24)'}
+        onChange={e => { const d = e.target.value.replace(/[^\d]/g, ''); onChange(d ? Math.min(24, Number(d)) : null) }}
       />
       {manual && (
-        <button type="button" onClick={() => onChange(null)} title="Về tự tính theo lịch"
-          className="h-7 w-7 shrink-0 flex items-center justify-center rounded-md border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-50 transition-colors">
+        <button
+          type="button"
+          onClick={() => onChange(null)}
+          title="Về tự tính theo kỳ HĐ"
+          className="h-7 w-7 shrink-0 flex items-center justify-center rounded-md border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-50"
+        >
           <RefreshCw className="w-3.5 h-3.5" />
         </button>
       )}
@@ -107,680 +102,562 @@ function SoThangCell({ value, auto, onChange }: { value: number | null; auto: nu
   )
 }
 
-export default function PhiBaoTriModule({ showNotification, v2Layout = false }: { showNotification: (t: 'success' | 'error', m: string) => void, v2Layout?: boolean }) {
-  const [rows, setRows] = useState<May[]>([])
-  const [billed, setBilled] = useState<Set<string>>(new Set())
-  const [billedInfo, setBilledInfo] = useState<Record<string, { thanh_tien: number; so_hoa_don: string | null; trang_thai_hd: string | null }>>({})
+export default function PhiBaoTriModule({ showNotification }: { showNotification: (t: 'success' | 'error', m: string) => void; v2Layout?: boolean }) {
+  const [contracts, setContracts] = useState<PhiBtContract[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
-  const [nam, setNam] = useState(String(new Date().getFullYear()))
-  const [bill, setBill] = useState<{ so_hddv: string; ten_dong: string; tien_to: string; soMay: number; donGia: number; khach: string; diaChi: string; lech: boolean; tong: number; kieu: 'theo_may' | 'gop' | 'moi_may' | 'tuy_chinh'; dvt: string; tcSl: string; tcDonGia: string; theoMayOk: boolean; thieuThang: number; rows: { ma_may: string; model: string; donGia: number; thang: number; tt: number }[] } | null>(null)
+  const [billFilter, setBillFilter] = useState<'unbilled' | 'billed' | 'all'>('unbilled')
+  const [sortField, setSortField] = useState<'khach' | 'so_hddv' | 'ky' | 'so_may' | 'thanh_tien'>('ky')
+  const [sortAsc, setSortAsc] = useState(true)
+
+  // Modal chỉnh giá / số HĐDV / số tháng (Office được phép)
+  const [editHd, setEditHd] = useState<{
+    id: string
+    ten_khach: string
+    ngay_bat_dau: string
+    ngay_ket_thuc: string
+    so_hddv: string
+    ngay_ky_hddv: string
+    mays: PhiBtMay[]
+  } | null>(null)
+  const [bulkPrice, setBulkPrice] = useState<number | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+
+  // Modal Đẩy Kanban (4 dạng dòng hóa đơn chuẩn)
+  const [billModal, setBillModal] = useState<{
+    hd: PhiBtContract
+    kieu: 'theo_may' | 'gop' | 'moi_may' | 'tuy_chinh'
+    ten_dong: string
+    tien_to: string
+    dvt: string
+    tcSl: string
+    tcDonGia: string
+    theoMayOk: boolean
+    tong: number
+    donGia: number
+    soMay: number
+  } | null>(null)
   const [pushing, setPushing] = useState(false)
-  const [dirty, setDirty] = useState<Set<string>>(new Set())
-  const [saving, setSaving] = useState(false)
-  // Hộp thoại "Đặt lại" cấu hình phí BT năm cũ (xóa trắng để office nhập lại).
-  const [resetDlg, setResetDlg] = useState<null | { so_hddv: boolean; ngay_ky: boolean; don_gia: boolean; so_thang: boolean; het_han: boolean; txt: string }>(null)
-  const [resetting, setResetting] = useState(false)
-  const [sortFieldGroup, setSortFieldGroup] = useState<string>("so_hddv")
-  const [sortAscGroup, setSortAscGroup] = useState<boolean>(true)
-  const [sortFieldMay, setSortFieldMay] = useState<string>("ngay_het_han")
-  const [sortAscMay, setSortAscMay] = useState<boolean>(true)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true)
     try {
-      const res = await fetch('/api/admin/phi-bao-tri'); const j = await res.json()
-      if (res.ok) { setRows(j.data || []); setBilled(new Set(j.billed || [])); setBilledInfo(j.billed_info || {}) }
-      else showNotification('error', j.error || 'Lỗi tải dữ liệu')
-    } catch { showNotification('error', 'Lỗi kết nối!') } finally { setLoading(false) }
-  }, [showNotification])
-  useEffect(() => { load() }, [load])
-
-  const khName = (m: May) => m.soct_khach_cum?.ten_khach_hang || m.ten_khach_hang || '—'
-  const setLocal = (id: string, field: keyof May, value: any) => {
-    setRows(rs => rs.map(r => r.id === id ? { ...r, [field]: value } : r))
-    setDirty(d => { const n = new Set(d); n.add(id); return n })
-  }
-
-  // LƯU HÀNG LOẠT các dòng đang sửa (nút "Lưu" tường minh).
-  const doSave = async () => {
-    if (dirty.size === 0) return
-    setSaving(true)
-    try {
-      const items = ([...dirty].map(id => rows.find(r => r.id === id)).filter(Boolean) as May[])
-        .map(r => ({ id: r.id, so_hddv: r.so_hddv, ngay_ky_hddv: r.ngay_ky_hddv, don_gia_bt: r.don_gia_bt, so_thang_bt: r.so_thang_bt }))
-      const res = await fetch('/api/admin/phi-bao-tri', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }) })
+      const res = await fetch('/api/admin/phi-bao-tri')
       const j = await res.json()
-      if (res.ok) { setDirty(new Set()); showNotification('success', `Đã lưu ${j.saved} dòng cấu hình.`) }
-      else showNotification('error', j.error || 'Lỗi lưu')
-    } catch { showNotification('error', 'Lỗi kết nối!') } finally { setSaving(false) }
-  }
+      if (!res.ok) throw new Error(j.error || 'Lỗi tải dữ liệu')
+      setContracts(j.data || [])
+    } catch (e: unknown) {
+      showNotification('error', e instanceof Error ? e.message : 'Lỗi kết nối!')
+    } finally {
+      setLoading(false)
+    }
+  }, [showNotification])
 
+  useEffect(() => {
+    const t = setTimeout(() => { void load(false) }, 0)
+    return () => clearTimeout(t)
+  }, [load])
+
+  const stats = useMemo(() => {
+    let unbilled = 0
+    let billedCount = 0
+    let unbilledTotal = 0
+    let billedTotal = 0
+    for (const c of contracts) {
+      if (c.billed) {
+        billedCount++
+        billedTotal += c.billed.thanh_tien
+      } else {
+        unbilled++
+        unbilledTotal += tongOf(c)
+      }
+    }
+    return { total: contracts.length, unbilled, billedCount, unbilledTotal, billedTotal }
+  }, [contracts])
 
   const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    const base = s ? rows.filter(m => `${khName(m)} ${m.ma_may || ''} ${m.model || ''} ${m.so_hddv || ''}`.toLowerCase().includes(s)) : rows
-    // Xếp: (1) SẮP HẾT HẠN HĐBT gần nhất lên đầu (ngay_het_han_hdbt tăng dần, trống xuống cuối)
-    //      → (2) cụm/khách → (3) mã máy. Ưu tiên nhập liệu cho máy sắp hết hạn.
-    const exp = (m: May) => String(m.ngay_het_han_hdbt || '').slice(0, 10)
-    return [...base].sort((a, b) => {
-      const ea = exp(a), eb = exp(b)
-      if (ea !== eb) { if (!ea) return 1; if (!eb) return -1; return ea.localeCompare(eb) }
-      return khName(a).localeCompare(khName(b), 'vi') || String(a.ma_may || '').localeCompare(String(b.ma_may || ''), 'vi')
+    const tokens = normVi(q.trim()).split(/\s+/).filter(Boolean)
+    const list = contracts.filter(c => {
+      if (billFilter === 'unbilled' && c.billed) return false
+      if (billFilter === 'billed' && !c.billed) return false
+      if (tokens.length) {
+        const mayStr = c.mays.map(m => `${m.ma_may} ${m.model}`).join(' ')
+        const hay = normVi(`${c.ten_khach} ${c.so_hddv} ${c.ma_khach_cum || ''} ${mayStr}`)
+        if (!tokens.every(t => hay.includes(t))) return false
+      }
+      return true
     })
-  }, [rows, q]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Gom theo Số HĐDV (chỉ HĐ có đơn giá > 0) cho phần hóa đơn.
-  const groups = useMemo<Group[]>(() => {
-    const m = new Map<string, Group>()
-    for (const r of rows) {
-      const hd = (r.so_hddv || '').trim()
-      if (!hd || !(Number(r.don_gia_bt) > 0)) continue
-      if (!m.has(hd)) m.set(hd, { so_hddv: hd, mays: [], donGias: new Set(), ngayKy: r.ngay_ky_hddv, hetHan: r.ngay_het_han_hdbt })
-      const g = m.get(hd)!
-      g.mays.push(r); g.donGias.add(Number(r.don_gia_bt))
-      if (r.ngay_ky_hddv && !g.ngayKy) g.ngayKy = r.ngay_ky_hddv
-      if (r.ngay_het_han_hdbt && !g.hetHan) g.hetHan = r.ngay_het_han_hdbt
-    }
-    return [...m.values()]
-  }, [rows])
-
-  const handleSortGroup = (field: string) => {
-    if (sortFieldGroup === field) {
-      setSortAscGroup(prev => !prev)
-    } else {
-      setSortFieldGroup(field)
-      setSortAscGroup(field === 'so_may' || field === 'don_gia' || field === 'thanh_tien' ? false : true)
-    }
-  }
-
-  const reportOf = useCallback((hd: string) => `PBT-${nam}-${sanitize(hd)}`, [nam])
-  const displayThanhTienOf = useCallback((g: Group) => {
-    const info = billedInfo[reportOf(g.so_hddv)]
-    return info ? info.thanh_tien : tongOf(g)
-  }, [billedInfo, reportOf])
-
-  const sortedGroups = useMemo(() => {
-    const list = [...groups]
+    const dir = sortAsc ? 1 : -1
     list.sort((a, b) => {
       let cmp = 0
-      const donGiaA = [...a.donGias][0] || 0
-      const donGiaB = [...b.donGias][0] || 0
-      const thanhTienA = displayThanhTienOf(a)
-      const thanhTienB = displayThanhTienOf(b)
-      const khachA = khName(a.mays[0])
-      const khachB = khName(b.mays[0])
-
-      if (sortFieldGroup === 'so_hddv') {
-        cmp = a.so_hddv.localeCompare(b.so_hddv, 'vi', { numeric: true, sensitivity: 'base' })
-      } else if (sortFieldGroup === 'khach') {
-        cmp = khachA.localeCompare(khachB, 'vi', { numeric: true, sensitivity: 'base' })
-      } else if (sortFieldGroup === 'so_may') {
-        cmp = a.mays.length - b.mays.length
-      } else if (sortFieldGroup === 'don_gia') {
-        cmp = donGiaA - donGiaB
-      } else if (sortFieldGroup === 'thanh_tien') {
-        cmp = thanhTienA - thanhTienB
-      } else if (sortFieldGroup === 'ky_hd') {
-        const kyA = a.hetHan || a.ngayKy || ''
-        const kyB = b.hetHan || b.ngayKy || ''
-        cmp = kyA.localeCompare(kyB)
-      }
-      if (cmp === 0) cmp = a.so_hddv.localeCompare(b.so_hddv, 'vi', { numeric: true, sensitivity: 'base' })
-      return sortAscGroup ? cmp : -cmp
+      const ttA = a.billed ? a.billed.thanh_tien : tongOf(a)
+      const ttB = b.billed ? b.billed.thanh_tien : tongOf(b)
+      if (sortField === 'khach') cmp = a.ten_khach.localeCompare(b.ten_khach, 'vi')
+      else if (sortField === 'so_hddv') cmp = (a.so_hddv || 'zzz').localeCompare(b.so_hddv || 'zzz', 'vi', { numeric: true })
+      else if (sortField === 'ky') cmp = a.ngay_ket_thuc.localeCompare(b.ngay_ket_thuc)
+      else if (sortField === 'so_may') cmp = a.mays.length - b.mays.length
+      else if (sortField === 'thanh_tien') cmp = ttA - ttB
+      if (cmp === 0) cmp = a.ten_khach.localeCompare(b.ten_khach, 'vi')
+      return cmp * dir
     })
     return list
-  }, [groups, sortFieldGroup, sortAscGroup, displayThanhTienOf])
+  }, [contracts, q, billFilter, sortField, sortAsc])
 
-  const handleSortMay = (field: string) => {
-    if (sortFieldMay === field) {
-      setSortAscMay(prev => !prev)
-    } else {
-      setSortFieldMay(field)
-      setSortAscMay(field === 'don_gia_bt' || field === 'ngay_het_han' || field === 'ngay_ky' ? false : true)
+  const paged = usePaged(filtered, 'phibt-hd')
+
+  const handleSort = (f: typeof sortField) => {
+    if (sortField === f) setSortAsc(p => !p)
+    else { setSortField(f); setSortAsc(f === 'thanh_tien' || f === 'so_may' ? false : true) }
+  }
+
+  const openEditPricing = (c: PhiBtContract) => {
+    setBulkPrice(null)
+    setEditHd({
+      id: c.id,
+      ten_khach: c.ten_khach,
+      ngay_bat_dau: c.ngay_bat_dau,
+      ngay_ket_thuc: c.ngay_ket_thuc,
+      so_hddv: c.so_hddv || '',
+      ngay_ky_hddv: c.ngay_ky_hddv || '',
+      mays: c.mays.map(m => ({ ...m })),
+    })
+  }
+
+  const saveEditPricing = async () => {
+    if (!editHd) return
+    setSavingEdit(true)
+    try {
+      const res = await fetch('/api/admin/phi-bao-tri', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hdbt_id: editHd.id,
+          so_hddv: editHd.so_hddv.trim() || null,
+          ngay_ky_hddv: editHd.ngay_ky_hddv || null,
+          items: editHd.mays.map(m => ({ id: m.id, don_gia_bt: m.don_gia_bt, so_thang_bt: m.so_thang_bt })),
+        }),
+      })
+      const j = await res.json()
+      if (!res.ok) throw new Error(j.error || 'Lỗi lưu')
+      showNotification('success', `Đã lưu cấu hình phí bảo trì (${j.saved} máy).`)
+      setEditHd(null)
+      await load(true)
+    } catch (e: unknown) {
+      showNotification('error', e instanceof Error ? e.message : 'Lỗi lưu')
+    } finally {
+      setSavingEdit(false)
     }
   }
 
-  const sortedMays = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    const base = s ? rows.filter(m => `${khName(m)} ${m.ma_may || ''} ${m.model || ''} ${m.so_hddv || ''}`.toLowerCase().includes(s)) : rows
-    const list = [...base]
-    list.sort((a, b) => {
-      let cmp = 0
-      if (sortFieldMay === 'khach') {
-        cmp = khName(a).localeCompare(khName(b), 'vi', { numeric: true, sensitivity: 'base' })
-      } else if (sortFieldMay === 'ma_may') {
-        cmp = String(a.ma_may || '').localeCompare(String(b.ma_may || ''), 'vi', { numeric: true, sensitivity: 'base' })
-      } else if (sortFieldMay === 'model') {
-        cmp = String(a.model || '').localeCompare(String(b.model || ''), 'vi', { numeric: true, sensitivity: 'base' })
-      } else if (sortFieldMay === 'loai_hd') {
-        cmp = String(a.loai_hd || '').localeCompare(String(b.loai_hd || ''), 'vi', { numeric: true, sensitivity: 'base' })
-      } else if (sortFieldMay === 'ngay_het_han') {
-        const ea = String(a.ngay_het_han_hdbt || '').slice(0, 10)
-        const eb = String(b.ngay_het_han_hdbt || '').slice(0, 10)
-        if (ea !== eb) {
-          if (!ea) return 1
-          if (!eb) return -1
-          cmp = ea.localeCompare(eb)
-        }
-      } else if (sortFieldMay === 'so_hddv') {
-        cmp = String(a.so_hddv || '').localeCompare(String(b.so_hddv || ''), 'vi', { numeric: true, sensitivity: 'base' })
-      } else if (sortFieldMay === 'ngay_ky') {
-        const ka = String(a.ngay_ky_hddv || '').slice(0, 10)
-        const kb = String(b.ngay_ky_hddv || '').slice(0, 10)
-        cmp = ka.localeCompare(kb)
-      } else if (sortFieldMay === 'don_gia_bt') {
-        cmp = (Number(a.don_gia_bt) || 0) - (Number(b.don_gia_bt) || 0)
-      }
-      if (cmp === 0) cmp = khName(a).localeCompare(khName(b), 'vi') || String(a.ma_may || '').localeCompare(String(b.ma_may || ''), 'vi')
-      if (cmp === 0) cmp = String(a.id).localeCompare(String(b.id))
-      return sortAscMay ? cmp : -cmp
-    })
-    return list
-  }, [rows, q, sortFieldMay, sortAscMay])
-  const mayPaged = usePaged(sortedMays, 'phibt-may')
-
-  // Kỳ thanh toán = TỪ ngày ký HĐ ĐẾN ngày hết hạn HĐ (dịch vụ đã thực hiện xong mới thu — không phải
-  // thu trước cho kỳ mới). Lấy trực tiếp từ dữ liệu máy, không tự cuốn năm.
-  const kyOf = (g: Group) => ({ tu: fmtDate(g.ngayKy), den: fmtDate(g.hetHan) })
-  const defaultTenDong = (g: Group) => {
-    const { tu, den } = kyOf(g)
-    const kyTxt = (tu && den) ? ` từ ${tu} đến ${den}` : ''
-    const kyKy = g.ngayKy ? ` ký ngày ${fmtDate(g.ngayKy)}` : ''
-    return `Phí dịch vụ kỹ thuật tổng hợp máy photocopy${kyTxt} theo hợp đồng số ${g.so_hddv}${kyKy}`
-  }
-
-  const openBill = (g: Group) => {
-    const addrs = [...new Set(g.mays.map(m => (m.vi_tri_dat_may || '').trim()).filter(Boolean))]
-    const diaChi = addrs.length === 0 ? '' : addrs.length === 1 ? addrs[0] : `${addrs.length} vị trí máy`
-    const lech = g.donGias.size > 1
-    const allFull = g.mays.every(m => thangOf(m) === 12)
-    const theoMayOk = !lech && allFull // "Theo máy" chỉ khi đồng giá VÀ mọi máy đủ 12 tháng
-    const thieuThang = g.mays.filter(m => thangOf(m) < 12).length
-    const brk = g.mays.map(m => ({ ma_may: m.ma_may || '—', model: String(m.model || '').trim(), donGia: Number(m.don_gia_bt) || 0, thang: thangOf(m), tt: ttExactOf(m) }))
-    // Mặc định: đủ điều kiện "Theo máy" -> Theo máy (ĐVT Máy); ngược lại -> "Gộp cả kỳ" (ĐVT Năm).
-    setBill({
-      so_hddv: g.so_hddv, ten_dong: defaultTenDong(g), tien_to: 'Phí dịch vụ bảo trì máy photocopy', soMay: g.mays.length,
-      donGia: Number([...g.donGias][0] || 0), khach: khName(g.mays[0]), diaChi,
-      lech, tong: tongOf(g), kieu: theoMayOk ? 'theo_may' : 'gop', dvt: theoMayOk ? 'Máy' : 'Năm',
-      tcSl: '', tcDonGia: '',
-      theoMayOk, thieuThang, rows: brk,
+  const openBillModal = (c: PhiBtContract) => {
+    if (!c.so_hddv.trim()) {
+      showNotification('error', 'Cần bấm "Giá / Số HĐ" để điền Số HĐDV trước khi đẩy Kanban.')
+      return
+    }
+    const priced = c.mays.filter(m => Number(m.don_gia_bt) > 0)
+    const giaSet = new Set(priced.map(m => Math.round(Number(m.don_gia_bt))))
+    const allFull = priced.length > 0 && priced.every(m => thangOf(m) === 12)
+    const theoMayOk = priced.length > 0 && giaSet.size === 1 && allFull
+    const tong = tongOf(c)
+    const tu = fmtDate(c.ngay_bat_dau)
+    const den = fmtDate(c.ngay_ket_thuc)
+    const kyKy = c.ngay_ky_hddv ? ` ký ngày ${fmtDate(c.ngay_ky_hddv)}` : ''
+    const ten_dong = `Phí dịch vụ kỹ thuật tổng hợp máy photocopy từ ${tu} đến ${den} theo hợp đồng số ${c.so_hddv}${kyKy}`
+    const tien_to = `Phí dịch vụ kỹ thuật tổng hợp từ ${tu} đến ${den} theo HĐ ${c.so_hddv}${kyKy} - máy`
+    const kieu = priced.length === 0 ? 'tuy_chinh' : (theoMayOk ? 'theo_may' : 'gop')
+    setBillModal({
+      hd: c,
+      kieu,
+      ten_dong,
+      tien_to,
+      dvt: kieu === 'theo_may' ? 'Máy' : kieu === 'tuy_chinh' ? 'Lần' : 'Năm',
+      tcSl: '1',
+      tcDonGia: tong > 0 ? String(tong) : '',
+      theoMayOk,
+      tong,
+      donGia: priced[0]?.don_gia_bt ? Number(priced[0].don_gia_bt) : 0,
+      soMay: priced.length,
     })
   }
-  // Đổi kiểu dòng: cập nhật ĐVT mặc định theo kiểu (giữ ĐVT lạ nếu staff đã sửa tay cho dạng gộp/tùy chỉnh).
-  const setKieu = (k: 'theo_may' | 'gop' | 'moi_may' | 'tuy_chinh') => setBill(b => !b ? b : ({
-    ...b, kieu: k,
-    dvt: (k === 'theo_may' || k === 'moi_may') ? 'Máy'
-      : k === 'tuy_chinh' ? (b.dvt && !['Máy', 'Năm'].includes(b.dvt) ? b.dvt : 'Lần')
-      : (b.dvt && b.dvt !== 'Máy' ? b.dvt : 'Năm'),
-  }))
-  const doPush = async () => {
-    if (!bill) return
+
+  const doPushKanban = async () => {
+    if (!billModal) return
     setPushing(true)
     try {
-      const payload: any = { so_hddv: bill.so_hddv, nam, ten_dong: bill.ten_dong, tien_to: bill.tien_to, kieu: bill.kieu, dvt: bill.dvt }
-      if (bill.kieu === 'tuy_chinh') { payload.so_luong = parseDec(bill.tcSl); payload.don_gia = parseDec(bill.tcDonGia) }
-      const res = await fetch('/api/admin/phi-bao-tri/day-kanban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      const payload: Record<string, unknown> = {
+        hdbt_id: billModal.hd.id,
+        kieu: billModal.kieu,
+        ten_dong: billModal.ten_dong,
+        tien_to: billModal.tien_to,
+        dvt: billModal.dvt,
+      }
+      if (billModal.kieu === 'tuy_chinh') {
+        payload.so_luong = parseDecMoney(billModal.tcSl) ?? 0
+        payload.don_gia = parseDecMoney(billModal.tcDonGia) ?? 0
+      }
+      const res = await fetch('/api/admin/phi-bao-tri/day-kanban', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
       const j = await res.json()
-      if (res.ok) { showNotification('success', `Đã tạo phí BT HĐ ${bill.so_hddv} (${j.so_may} máy, ${fmtVnd(j.thanh_tien)}đ) → Kanban "Chờ xuất HĐ".`); setBill(null); load() }
-      else showNotification('error', j.error || 'Lỗi tạo phí bảo trì')
-    } catch { showNotification('error', 'Lỗi kết nối!') } finally { setPushing(false) }
-  }
-
-  // Tổng hiển thị preview: dạng "moi_may" dùng SUM-OF-ROUNDS (khớp cách Trợ thủ/M-invoice cộng từng dòng);
-  // các dạng khác giữ round-của-tổng như cũ.
-  // Tùy chỉnh: preVat = SL × đơn giá (từ ô nhập). Các dạng khác giữ như cũ.
-  const tcPreVat = !bill ? 0 : Math.round((parseDec(bill.tcSl) || 0) * (parseDec(bill.tcDonGia) || 0))
-  const billPreVat = !bill ? 0
-    : bill.kieu === 'tuy_chinh' ? tcPreVat
-    : bill.kieu === 'moi_may' ? bill.rows.reduce((s, r) => s + Math.round(r.tt), 0)
-    : bill.tong
-  const billSauVat = !bill ? 0
-    : bill.kieu === 'tuy_chinh' ? tcPreVat + Math.round(tcPreVat * 0.08)
-    : bill.kieu === 'moi_may'
-      ? bill.rows.reduce((s, r) => { const n = Math.round(r.tt); return s + n + Math.round(n * 0.08) }, 0)
-      : Math.round(bill.tong * 1.08)
-
-  // ===== "Đặt lại" cấu hình phí BT năm cũ =====
-  // Chỉ hiện nút khi "Năm lập HĐ" = năm hiện tại (chống bấm nhầm khi xem năm khác).
-  const curYear = String(new Date().getFullYear())
-  const isCurYear = nam === curYear
-  const todayVN = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
-  // Máy bị đụng: HĐBT (bỏ MF), có "Hết hạn HĐBT" < hôm nay, VÀ đã nhập ít nhất 1 ô cấu hình (bỏ dòng trống).
-  const resetTargets = useMemo(() => rows.filter(m => {
-    if (String(m.loai_hd || '').trim() !== 'HĐBT') return false
-    const het = String(m.ngay_het_han_hdbt || '').slice(0, 10)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(het) || het >= todayVN) return false
-    return !!(String(m.so_hddv || '').trim() || m.ngay_ky_hddv || (Number(m.don_gia_bt) || 0) > 0 || m.so_thang_bt != null)
-  }), [rows, todayVN])
-
-  const doReset = async () => {
-    if (!resetDlg) return
-    const cols: string[] = []
-    if (resetDlg.so_hddv) cols.push('so_hddv')
-    if (resetDlg.ngay_ky) cols.push('ngay_ky_hddv')
-    if (resetDlg.don_gia) cols.push('don_gia_bt')
-    if (resetDlg.so_thang) cols.push('so_thang_bt')
-    if (resetDlg.het_han) cols.push('ngay_het_han_hdbt')
-    if (cols.length === 0) { showNotification('error', 'Chọn ít nhất 1 cột để xóa.'); return }
-    const ids = resetTargets.map(m => m.id)
-    setResetting(true)
-    try {
-      const res = await fetch('/api/admin/phi-bao-tri/dat-lai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, cols }) })
-      const j = await res.json()
-      if (res.ok) { showNotification('success', `Đã đặt lại ${j.reset} máy.`); setResetDlg(null); load() }
-      else showNotification('error', j.error || 'Lỗi đặt lại')
-    } catch { showNotification('error', 'Lỗi kết nối!') } finally { setResetting(false) }
+      if (!res.ok) throw new Error(j.error || 'Lỗi đẩy Kanban')
+      showNotification('success', `Đã đẩy HĐ ${billModal.hd.so_hddv} sang Kanban (${fmtMoney(j.thanh_tien)} đ).`)
+      setBillModal(null)
+      await load(true)
+    } catch (e: unknown) {
+      showNotification('error', e instanceof Error ? e.message : 'Lỗi kết nối!')
+    } finally {
+      setPushing(false)
+    }
   }
 
   return (
-    <div className="space-y-5">
-      {!v2Layout && (
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex items-center gap-3">
-        <Landmark className="w-6 h-6 text-blue-600 shrink-0" />
-        <div className="flex-1">
-          <h2 className="text-base font-bold text-slate-800">Phí bảo trì (phí dịch vụ kỹ thuật/năm theo HĐ)</h2>
-          <p className="text-xs text-slate-500">Nhập cấu hình theo máy → gom theo <b>Số HĐDV</b> → tạo hóa đơn đẩy Kanban. Chỉ máy HĐBT/MF.</p>
-        </div>
-        <Button variant="outline" onClick={load} disabled={loading} title="Tải lại" className="h-9 px-3 gap-1.5 text-xs font-medium"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Tải lại</Button>
-      </div>
-      )}
+    <div className="space-y-4">
+      <StatRow>
+        <StatCard
+          label="Chưa lên hóa đơn"
+          value={stats.unbilled}
+          sub={stats.unbilledTotal > 0 ? `${fmtMoney(stats.unbilledTotal)} đ` : 'chưa có giá'}
+          icon={Wallet}
+          tone="amber"
+          active={billFilter === 'unbilled'}
+          onClick={() => setBillFilter('unbilled')}
+        />
+        <StatCard
+          label="Đã lên hóa đơn"
+          value={stats.billedCount}
+          sub={`${fmtMoney(stats.billedTotal)} đ`}
+          icon={CheckCircle2}
+          tone="emerald"
+          active={billFilter === 'billed'}
+          onClick={() => setBillFilter('billed')}
+        />
+        <StatCard
+          label="Tổng kỳ HĐBT"
+          value={stats.total}
+          sub="tự loại trừ MF miễn phí"
+          icon={ClipboardCheck}
+          tone="blue"
+          active={billFilter === 'all'}
+          onClick={() => setBillFilter('all')}
+        />
+      </StatRow>
 
-      {/* ===== Danh sách hóa đơn theo HĐDV — thu gọn được, mặc định GẬP cho mọi role ===== */}
-      <CollapsibleTools title={`Hóa đơn phí bảo trì theo hợp đồng (${groups.length})`} storageKey="phibaotri_hoadon_open" defaultOpen={false} icon={<Landmark className="w-4 h-4 text-blue-600 shrink-0" />}>
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
-        <div className="flex flex-wrap items-end gap-3 justify-end">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-600">Năm lập HĐ</label>
-            <Input value={nam} onChange={e => setNam(digits(e.target.value).slice(0, 4))} className="bg-white w-24 h-9 text-xs" />
+      <ListFrame
+        paged={filtered.length > 0 ? paged : undefined}
+        unit="hợp đồng"
+        aboveTable={
+          <div className="rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-xs px-3 py-2">
+            ℹ️ Danh sách đọc trực tiếp từ <b>Hợp đồng Bảo trì (HĐBT)</b> — mỗi dòng là 1 kỳ hợp đồng (hỗ trợ vắt ngang 2 năm). Office bấm <b>Giá / Số HĐ</b> để nhập Số HĐDV, Ngày ký, Đơn giá &amp; Số tháng rồi <b>Đẩy Kanban</b>.
           </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-slate-600">
-            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase border-b border-slate-200">
-              <tr>
-                <th onClick={() => handleSortGroup('so_hddv')} className={`px-3 py-2 text-left whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldGroup === 'so_hddv' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Số HĐDV
-                    {sortFieldGroup === 'so_hddv' && (sortAscGroup ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortGroup('khach')} className={`px-3 py-2 text-left cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldGroup === 'khach' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Khách hàng
-                    {sortFieldGroup === 'khach' && (sortAscGroup ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortGroup('so_may')} className={`px-2 py-2 text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldGroup === 'so_may' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center justify-center gap-1">
-                    Số máy
-                    {sortFieldGroup === 'so_may' && (sortAscGroup ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortGroup('don_gia')} className={`px-3 py-2 text-right cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldGroup === 'don_gia' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center justify-end gap-1">
-                    Đơn giá
-                    {sortFieldGroup === 'don_gia' && (sortAscGroup ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortGroup('thanh_tien')} className={`px-3 py-2 text-right cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldGroup === 'thanh_tien' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center justify-end gap-1">
-                    Thành tiền (chưa VAT)
-                    {sortFieldGroup === 'thanh_tien' && (sortAscGroup ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortGroup('ky_hd')} className={`px-3 py-2 text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldGroup === 'ky_hd' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center justify-center gap-1">
-                    Kỳ HĐ (ký → hết hạn)
-                    {sortFieldGroup === 'ky_hd' && (sortAscGroup ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th className="px-2 py-2 text-center">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {sortedGroups.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-400">Chưa có hợp đồng nào đủ điều kiện (cần Số HĐDV + đơn giá &gt; 0). Nhập ở bảng cấu hình bên dưới.</td></tr>
-              ) : sortedGroups.map(g => {
-                const donGia = [...g.donGias][0]
-                const lech = g.donGias.size > 1
-                const rep = reportOf(g.so_hddv)
-                const daLap = billed.has(rep)
-                const info = billedInfo[rep]
-                const thanhTienShow = displayThanhTienOf(g)
-                const { tu, den } = kyOf(g)
-                return (
-                  <tr key={g.so_hddv} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 font-mono font-semibold text-slate-700 whitespace-nowrap">{g.so_hddv}</td>
-                    <td className="px-3 py-2">{khName(g.mays[0])}</td>
-                    <td className="px-2 py-2 text-center font-semibold">{g.mays.length}</td>
-                    <td className="px-3 py-2 text-right">{lech ? <span className="text-amber-600 text-xs font-semibold" title="Đơn giá khác nhau giữa các máy — khi lập sẽ gộp thành 1 dòng">nhiều mức</span> : fmtVndDec(donGia)}</td>
-                    <td className="px-3 py-2 text-right font-semibold text-slate-800" title={info ? 'Số tiền thực tế đã lập trên phiếu Kanban' : (thanhTienShow === 0 ? '0 tháng hiệu lực trong kỳ (kiểm tra ngày ký / tạm dừng / Số tháng)' : undefined)}>
-                      {fmtVnd(thanhTienShow)}
-                    </td>
-                    <td className="px-3 py-2 text-center text-xs whitespace-nowrap">{tu && den ? `${tu} → ${den}` : <span className="text-slate-400">—</span>}</td>
-                    <td className="px-2 py-2 text-center">
-                      {daLap ? (
-                        <span className="inline-block px-2 py-0.5 rounded-full t2 font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                          ✓ Đã lập {nam}{info?.so_hoa_don ? ` · HĐ ${info.so_hoa_don}` : ''}
+        }
+        toolbar={
+          <div className="flex items-center gap-2 flex-wrap w-full">
+            <SearchInput value={q} onChange={setQ} placeholder="Tìm khách cụm / số HĐDV / mã máy…" className="w-full sm:w-72" />
+            <select
+              value={billFilter}
+              onChange={e => setBillFilter(e.target.value as typeof billFilter)}
+              className="h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
+            >
+              <option value="unbilled">Chưa lên hóa đơn ({stats.unbilled})</option>
+              <option value="billed">Đã lên hóa đơn ({stats.billedCount})</option>
+              <option value="all">Tất cả ({stats.total})</option>
+            </select>
+            <Button variant="outline" onClick={() => load(false)} disabled={loading} className="h-9 px-3 gap-1.5 text-xs ml-auto">
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Tải lại
+            </Button>
+          </div>
+        }
+      >
+        <table className="w-full text-left text-xs text-slate-600">
+          <thead className="bg-slate-50 text-slate-500 font-semibold uppercase border-b border-slate-200 select-none">
+            <tr>
+              <th onClick={() => handleSort('so_hddv')} className="px-3 py-2.5 cursor-pointer hover:bg-slate-100 whitespace-nowrap">
+                <span className="inline-flex items-center gap-1">Số HĐDV {sortField === 'so_hddv' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</span>
+              </th>
+              <th onClick={() => handleSort('khach')} className="px-3 py-2.5 cursor-pointer hover:bg-slate-100">
+                <span className="inline-flex items-center gap-1">Khách cụm {sortField === 'khach' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</span>
+              </th>
+              <th onClick={() => handleSort('ky')} className="px-3 py-2.5 cursor-pointer hover:bg-slate-100 whitespace-nowrap">
+                <span className="inline-flex items-center gap-1">Kỳ hợp đồng {sortField === 'ky' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</span>
+              </th>
+              <th onClick={() => handleSort('so_may')} className="px-3 py-2.5 text-center cursor-pointer hover:bg-slate-100 whitespace-nowrap">Máy</th>
+              <th className="px-3 py-2.5 text-center whitespace-nowrap">Sổ bảo trì</th>
+              <th onClick={() => handleSort('thanh_tien')} className="px-3 py-2.5 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap">
+                <span className="inline-flex items-center gap-1 justify-end">Thành tiền (trước VAT) {sortField === 'thanh_tien' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</span>
+              </th>
+              <th className="px-3 py-2.5 text-center whitespace-nowrap">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading && contracts.length === 0 ? (
+              <tr><td colSpan={7} className="py-10 text-center text-slate-400">Đang tải danh sách hợp đồng…</td></tr>
+            ) : filtered.length === 0 ? (
+              <tr><td colSpan={7} className="py-10 text-center text-slate-400 italic">Không có hợp đồng HĐBT nào khớp bộ lọc.</td></tr>
+            ) : paged.pageItems.map(c => {
+              const tt = c.billed ? c.billed.thanh_tien : tongOf(c)
+              const thieuThang = c.mays.filter(m => thangOf(m) < c.so_thang_ky).length
+              const duSo = c.so_theo_hd > 0 && c.so_da_lam >= c.so_theo_hd
+              return (
+                <tr key={c.id} className="hover:bg-slate-50">
+                  <td className="px-3 py-2.5 font-mono whitespace-nowrap">
+                    {c.so_hddv ? <span className="font-semibold text-slate-800">{c.so_hddv}</span> : <span className="font-sans italic text-amber-600">Chưa nhập số</span>}
+                    {c.ngay_ky_hddv && <div className="text-[10.5px] text-slate-400">Ký {fmtDate(c.ngay_ky_hddv)}</div>}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="font-semibold text-slate-800">{c.ten_khach}</div>
+                    {c.ma_khach_cum && <div className="text-[11px] text-slate-400 font-mono">Cụm {c.ma_khach_cum}</div>}
+                  </td>
+                  <td className="px-3 py-2.5 font-mono whitespace-nowrap">
+                    <div>{fmtDate(c.ngay_bat_dau)} → {fmtDate(c.ngay_ket_thuc)}</div>
+                    {c.trang_thai === 'ket_thuc' && <span className="font-sans text-[10px] text-slate-400">kỳ cũ</span>}
+                  </td>
+                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                    <div className="font-bold text-slate-800">{c.mays.length}</div>
+                    {thieuThang > 0 && <div className="text-[10px] text-amber-700">{thieuThang} máy lẻ tháng</div>}
+                  </td>
+                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${duSo ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                      {c.so_da_lam} / {c.so_theo_hd} lượt
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
+                    {tt > 0 ? <b className="text-slate-800">{fmtMoney(tt)} đ</b> : <span className="text-slate-300 font-sans italic">Chưa có giá</span>}
+                  </td>
+                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      {c.billed ? (
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          {c.billed.so_hoa_don ? `Đã xuất HĐ · ${c.billed.so_hoa_don}` : (c.billed.trang_thai_hd || 'Đã đẩy Kanban')}
                         </span>
                       ) : (
-                        <Button onClick={() => openBill(g)} disabled={dirty.size > 0} className="h-8 gap-1.5"
-                          title={dirty.size > 0 ? 'Lưu cấu hình trước khi tạo hóa đơn' : 'Tạo hóa đơn phí BT → đẩy Kanban'}>
-                          <Send className="w-3.5 h-3.5" /> Đẩy Kanban
-                        </Button>
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => openEditPricing(c)} className="h-7 px-2.5 text-[11px] gap-1">
+                            <SlidersHorizontal className="w-3 h-3" /> Giá / Số HĐ
+                          </Button>
+                          <Button size="sm" onClick={() => openBillModal(c)} className="h-7 px-2.5 text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-700">
+                            <Send className="w-3 h-3" /> Đẩy Kanban
+                          </Button>
+                        </>
                       )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      </CollapsibleTools>
-
-      {/* ===== Bảng cấu hình phí BT theo máy (inline edit) — khung chuẩn ListFrame ===== */}
-      <ListFrame paged={mayPaged} unit="máy" aboveTable={
-        <div className="space-y-1.5">
-          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            Cột <b>Số tháng</b>: để trống = <span className="text-slate-400 font-medium">tự tính theo lịch</span> (mốc lắp / tạm dừng), gõ số = <span className="text-blue-600 font-medium">ép tay</span>; bấm <RefreshCw className="w-3 h-3 inline -mt-0.5" /> để về tự tính.
-          </div>
-          {dirty.size > 0 && (
-            <div className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5">
-              ⚠ Còn <b>{dirty.size}</b> dòng chưa lưu (nền xanh) — bấm <b>Lưu</b>. Reload/rời trang khi chưa lưu sẽ mất thay đổi.
-            </div>
-          )}
-        </div>
-      } toolbar={
-        <div className="flex flex-wrap items-center gap-2">
-          <SearchInput value={q} onChange={setQ} placeholder="Tìm khách / mã máy / số HĐ..." className="w-full sm:w-72" />
-          {isCurYear && (
-            <Button variant="outline" onClick={() => setResetDlg({ so_hddv: true, ngay_ky: true, don_gia: true, so_thang: true, het_han: false, txt: '' })}
-              disabled={resetTargets.length === 0 || dirty.size > 0}
-              title={dirty.size > 0 ? 'Lưu thay đổi trước khi đặt lại' : resetTargets.length === 0 ? 'Không có HĐ nào hết hạn trước hôm nay' : 'Đặt lại cấu hình các HĐ đã hết hạn'}
-              className="h-9 text-xs font-semibold px-3 gap-1.5 ml-auto border-rose-300 text-rose-600 hover:bg-rose-50">
-              <RotateCcw className="w-4 h-4" /> Đặt lại{resetTargets.length > 0 ? ` (${resetTargets.length})` : ''}
-            </Button>
-          )}
-          <Button onClick={doSave} disabled={saving || dirty.size === 0} className={`h-9 text-xs font-semibold px-4 gap-1.5 ${isCurYear ? '' : 'ml-auto'}`}>
-            <Save className="w-4 h-4" /> {saving ? 'Đang lưu…' : dirty.size > 0 ? `Lưu (${dirty.size})` : 'Đã lưu'}
-          </Button>
-          {v2Layout && <Button variant="outline" onClick={load} disabled={loading} title="Tải lại" className="h-9 px-3 gap-1.5 text-xs font-medium"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Tải lại</Button>}
-        </div>
-      }>
-          <table className="w-full text-sm text-slate-600">
-            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase border-b border-slate-200">
-              <tr>
-                <th onClick={() => handleSortMay('khach')} className={`px-3 py-2 text-left cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldMay === 'khach' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Khách hàng
-                    {sortFieldMay === 'khach' && (sortAscMay ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortMay('ma_may')} className={`px-2 py-2 text-left cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldMay === 'ma_may' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Mã máy
-                    {sortFieldMay === 'ma_may' && (sortAscMay ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortMay('model')} className={`px-2 py-2 text-left cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldMay === 'model' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Model
-                    {sortFieldMay === 'model' && (sortAscMay ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortMay('loai_hd')} className={`px-2 py-2 text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldMay === 'loai_hd' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center justify-center gap-1">
-                    Loại HĐ
-                    {sortFieldMay === 'loai_hd' && (sortAscMay ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortMay('ngay_het_han')} className={`px-2 py-2 text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldMay === 'ngay_het_han' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center justify-center gap-1">
-                    Hết hạn HĐBT
-                    {sortFieldMay === 'ngay_het_han' && (sortAscMay ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortMay('so_hddv')} className={`px-3 py-2 text-left w-40 cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldMay === 'so_hddv' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Số HĐDV
-                    {sortFieldMay === 'so_hddv' && (sortAscMay ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortMay('ngay_ky')} className={`px-3 py-2 text-left w-36 cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldMay === 'ngay_ky' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Ngày ký HĐ
-                    {sortFieldMay === 'ngay_ky' && (sortAscMay ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSortMay('don_gia_bt')} className={`px-3 py-2 text-right w-32 cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortFieldMay === 'don_gia_bt' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center justify-end gap-1">
-                    Đơn giá phí BT
-                    {sortFieldMay === 'don_gia_bt' && (sortAscMay ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th className="px-3 py-2 text-center w-32" title="Trống = tự tính theo lịch bảo trì (mốc lắp / tạm dừng), kỳ 12 tháng kể từ ngày ký HĐ. Gõ số = ép tay (0..12); bấm ↺ để về tự tính.">
-                  <span className="inline-flex items-center gap-1 justify-center">Số tháng <Info className="w-3 h-3 text-slate-400" /></span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading && sortedMays.length === 0 ? (
-                <tr><td colSpan={9} className="px-4 py-6 text-center text-sm text-slate-400"><RefreshCw className="w-5 h-5 animate-spin mx-auto mb-1.5 text-blue-600" />Đang tải phí bảo trì...</td></tr>
-              ) : sortedMays.length === 0 ? (
-                <tr><td colSpan={9} className="px-4 py-6 text-center text-slate-400">Không có máy HĐBT/MF.</td></tr>
-              ) : mayPaged.pageItems.map(m => {
-                // Máy MF (miễn phí) — kỳ này khách KHÔNG phải thanh toán: khóa 3 ô cấu hình + tô màu.
-                const isMF = String(m.loai_hd || '').trim().toUpperCase() === 'MF'
-                return (
-                <tr key={m.id} className={isMF ? 'bg-amber-50' : (dirty.has(m.id) ? 'bg-blue-50/70' : 'hover:bg-slate-50')}>
-                  <td className="px-3 py-1.5">{khName(m)}{m.soct_khach_cum ? <span className="ml-1 text-[10px] text-violet-600">(cụm)</span> : ''}</td>
-                  <td className="px-2 py-1.5 font-mono text-xs">{m.ma_may}</td>
-                  <td className="px-2 py-1.5 text-xs">{m.model}</td>
-                  <td className="px-2 py-1.5 text-center text-xs">
-                    <span className={`px-1.5 py-0.5 rounded t2 font-semibold border ${isMF ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>{m.loai_hd}</span>
+                    </div>
                   </td>
-                  <td className="px-2 py-1.5 text-center text-xs whitespace-nowrap">{fmtDate(m.ngay_het_han_hdbt) || '—'}</td>
-                  {isMF ? (
-                    <td colSpan={4} className="px-3 py-1.5 text-center text-xs font-medium text-amber-700 italic">MF - không thu phí bảo trì</td>
-                  ) : (<>
-                    <td className="px-3 py-1.5">
-                      <Input value={m.so_hddv || ''} onChange={e => setLocal(m.id, 'so_hddv', e.target.value)}
-                        className="h-8 bg-white" placeholder="VD: 310325/HĐDV-ST" />
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <DateField value={m.ngay_ky_hddv ? String(m.ngay_ky_hddv).slice(0, 10) : ''} heightClass="h-8" className="w-36"
-                        onChange={v => setLocal(m.id, 'ngay_ky_hddv', v)} />
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <DonGiaInput value={m.don_gia_bt} onChange={n => setLocal(m.id, 'don_gia_bt', n)} />
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <SoThangCell value={m.so_thang_bt} auto={autoThangOf(m)} onChange={n => setLocal(m.id, 'so_thang_bt', n)} />
-                    </td>
-                  </>)}
                 </tr>
-                )
-              })}
-            </tbody>
-          </table>
+              )
+            })}
+          </tbody>
+        </table>
       </ListFrame>
 
-      {/* ===== Modal tạo hóa đơn phí BT ===== */}
-      {bill && (
-        <div className="fixed inset-0 bg-slate-900/50 z-[80] flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5 space-y-3" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-800">Tạo phí bảo trì — HĐ {bill.so_hddv}</h3>
-              <button onClick={() => setBill(null)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="text-sm bg-blue-50 border border-blue-100 rounded-lg px-3 py-2">
-              <div className="font-semibold text-slate-800">{bill.khach}</div>
-              {bill.diaChi && <div className="text-xs text-slate-500 mt-0.5">📍 {bill.diaChi}</div>}
-            </div>
-            {/* Chọn dạng dòng hóa đơn — "Theo máy" chỉ bật khi đồng giá. */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-600">Dạng dòng hóa đơn</label>
-              <select value={bill.kieu} onChange={e => setKieu(e.target.value as 'theo_may' | 'gop' | 'moi_may' | 'tuy_chinh')}
-                className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm">
-                <option value="theo_may" disabled={!bill.theoMayOk}>Theo máy{!bill.theoMayOk ? ' (đơn giá lệch / thiếu tháng)' : ''}</option>
-                <option value="gop">Gộp cả kỳ</option>
-                <option value="moi_may">Mỗi máy 1 dòng</option>
-                <option value="tuy_chinh">Tùy chỉnh</option>
-              </select>
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                <span aria-hidden>ⓘ</span>
-                <span>{
-                  bill.kieu === 'theo_may' ? 'ĐVT “Máy” · SL = số máy'
-                  : bill.kieu === 'moi_may' ? `ĐVT “Máy” · ${bill.soMay} dòng theo model`
-                  : bill.kieu === 'tuy_chinh' ? 'ĐVT / SL / đơn giá nhập tay — 1 dòng hóa đơn'
-                  : `ĐVT “${bill.dvt || 'Năm'}” · SL = 1 · đơn giá = tổng`
-                }</span>
+      {/* MODAL CHỈNH GIÁ / SỐ HĐDV / SỐ THÁNG (OFFICE) */}
+      {editHd && (
+        <div className="fixed inset-0 z-[75] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3" onClick={() => setEditHd(null)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="text-base font-bold text-slate-800">Cấu hình phí bảo trì — {editHd.ten_khach}</h3>
+                <p className="text-xs text-slate-500">Kỳ HĐ: <b>{fmtDate(editHd.ngay_bat_dau)} → {fmtDate(editHd.ngay_ket_thuc)}</b> (do Admin quản lý)</p>
               </div>
-              {!bill.theoMayOk && <div className="text-[11px] text-amber-600">{bill.lech ? 'Đơn giá các máy khác nhau' : ''}{bill.lech && bill.thieuThang > 0 ? ' · ' : ''}{bill.thieuThang > 0 ? `${bill.thieuThang} máy không đủ 12 tháng` : ''} → chỉ lập được dạng <b>Gộp cả kỳ</b>.</div>}
+              <button onClick={() => setEditHd(null)} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
             </div>
 
-            <div className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3">
-              {bill.kieu === 'theo_may' ? (
-                <><span className="font-semibold">{bill.soMay}</span> máy × <span className="font-semibold">{fmtVndDec(bill.donGia)}</span> đ &nbsp;=&nbsp; </>
-              ) : bill.kieu === 'moi_may' ? (
-                <>Mỗi máy 1 dòng · <span className="font-semibold">{bill.soMay}</span> dòng{bill.lech ? ' (nhiều mức giá)' : ''}{bill.thieuThang > 0 ? ` · ${bill.thieuThang} máy < 12 tháng` : ''} &nbsp;=&nbsp; </>
-              ) : bill.kieu === 'tuy_chinh' ? (
-                <>Tùy chỉnh · <span className="font-semibold">{bill.tcSl || '0'}</span> {bill.dvt || '—'} × <span className="font-semibold">{bill.tcDonGia ? fmtVndDec(parseDec(bill.tcDonGia)) : '0'}</span> đ &nbsp;=&nbsp; </>
-              ) : (
-                <>Gộp <span className="font-semibold">{bill.soMay}</span> máy{bill.lech ? ' (nhiều mức giá)' : ''}{bill.thieuThang > 0 ? ` · ${bill.thieuThang} máy < 12 tháng` : ''} &nbsp;=&nbsp; </>
-              )}
-              <b className="text-slate-800">{fmtVnd(billPreVat)}</b> đ (chưa VAT) · VAT 8% → <b className="text-slate-800">{fmtVnd(billSauVat)}</b> đ · Năm lập: <b>{nam}</b>
-            </div>
+            <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-600">Số HĐDV</label>
+                  <Input
+                    value={editHd.so_hddv}
+                    onChange={e => setEditHd(prev => prev ? { ...prev, so_hddv: e.target.value } : prev)}
+                    placeholder="VD: 125/2026/HĐBT"
+                    className="h-9 bg-white font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-600">Ngày ký HĐDV</label>
+                  <DateField
+                    value={editHd.ngay_ky_hddv}
+                    onChange={v => setEditHd(prev => prev ? { ...prev, ngay_ky_hddv: v } : prev)}
+                    heightClass="h-9"
+                    placeholder="Ngày in trên dòng HĐ"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-600">Áp nhanh 1 đơn giá cho cả HĐ</label>
+                  <div className="flex gap-1.5">
+                    <DonGiaInput value={bulkPrice} onChange={setBulkPrice} />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-8 px-2.5 text-xs shrink-0"
+                      disabled={bulkPrice == null}
+                      onClick={() => setEditHd(prev => prev ? { ...prev, mays: prev.mays.map(m => ({ ...m, don_gia_bt: bulkPrice })) } : prev)}
+                    >
+                      Áp tất
+                    </Button>
+                  </div>
+                </div>
+              </div>
 
-            {/* Bảng xem trước từng máy — soát khớp số office trước khi đẩy. ẨN với dạng "Tùy chỉnh" (độc lập với máy). */}
-            {bill.kieu !== 'tuy_chinh' && (<>
-            <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200">
-              <table className="w-full text-xs">
-                <thead className="bg-slate-50 text-slate-500 sticky top-0">
-                  <tr><th className="px-2 py-1 text-left font-semibold">Mã máy</th><th className="px-2 py-1 text-left font-semibold">Model</th><th className="px-2 py-1 text-right font-semibold">Đơn giá/năm</th><th className="px-2 py-1 text-center font-semibold">Tháng</th><th className="px-2 py-1 text-right font-semibold">Thành tiền</th></tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {bill.rows.map((r, i) => (
-                    <tr key={i} className={r.thang < 12 ? 'bg-amber-50' : ''}>
-                      <td className="px-2 py-1 font-mono">{r.ma_may}</td>
-                      <td className={`px-2 py-1 ${r.model ? 'text-slate-600' : 'text-amber-600'}`} title={bill.kieu === 'moi_may' && !r.model ? 'Máy chưa có model — dòng HĐ sẽ dùng mã máy' : ''}>{r.model || (bill.kieu === 'moi_may' ? `(mã ${r.ma_may})` : '—')}</td>
-                      <td className="px-2 py-1 text-right">{fmtVndDec(r.donGia)}</td>
-                      <td className={`px-2 py-1 text-center font-semibold ${r.thang < 12 ? 'text-amber-700' : 'text-slate-500'}`}>{r.thang}</td>
-                      <td className="px-2 py-1 text-right font-medium text-slate-700">{fmtVndDec(r.tt)}</td>
+              <div className="border border-slate-200 rounded-lg overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-600">
+                  <thead className="bg-slate-50 text-slate-500 font-semibold uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2">Mã máy</th>
+                      <th className="px-3 py-2">Model / Ghi chú</th>
+                      <th className="px-3 py-2 text-center">Sổ BT</th>
+                      <th className="px-3 py-2 text-center w-28">Số tháng</th>
+                      <th className="px-3 py-2 text-right w-36">Đơn giá/năm (trước VAT)</th>
+                      <th className="px-3 py-2 text-right">Thành tiền</th>
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot className="bg-slate-50 font-bold text-slate-800 sticky bottom-0"><tr><td className="px-2 py-1" colSpan={4}>TỔNG (chưa VAT)</td><td className="px-2 py-1 text-right">{fmtVnd(billPreVat)}</td></tr></tfoot>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {editHd.mays.map((m, idx) => (
+                      <tr key={m.id}>
+                        <td className="px-3 py-2 font-mono font-semibold text-slate-800 whitespace-nowrap">{m.ma_may}</td>
+                        <td className="px-3 py-2">
+                          <div className="text-slate-700">{m.model || '—'}</div>
+                          {(m.bat_dau_tu_thang || m.tam_dung_tu_thang || m.ghi_chu_bao_tri) && (
+                            <div className="text-[11px] text-slate-400">
+                              {m.bat_dau_tu_thang ? `Lắp ${fmtThang(m.bat_dau_tu_thang)} · ` : ''}
+                              {m.tam_dung_tu_thang ? `Dừng ${fmtThang(m.tam_dung_tu_thang)}${m.tam_dung_den_thang ? `→${fmtThang(m.tam_dung_den_thang)}` : ''} · ` : ''}
+                              {m.ghi_chu_bao_tri || ''}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-center whitespace-nowrap text-slate-500">{m.da_lam}/{m.theo_hd}</td>
+                        <td className="px-3 py-2">
+                          <SoThangCell
+                            value={m.so_thang_bt}
+                            auto={m.thang_hieu_luc}
+                            onChange={n => setEditHd(prev => prev ? { ...prev, mays: prev.mays.map((x, i) => (i === idx ? { ...x, so_thang_bt: n } : x)) } : prev)}
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <DonGiaInput
+                            value={m.don_gia_bt}
+                            onChange={n => setEditHd(prev => prev ? { ...prev, mays: prev.mays.map((x, i) => (i === idx ? { ...x, don_gia_bt: n } : x)) } : prev)}
+                          />
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-semibold text-slate-800 whitespace-nowrap">
+                          {fmtMoney(Math.round(ttExactOf(m)))} đ
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="text-right text-sm font-bold text-blue-700">
+                Tổng cộng (trước VAT): {fmtMoney(Math.round(editHd.mays.reduce((s, m) => s + ttExactOf(m), 0)))} đ
+              </div>
             </div>
-            <p className="text-[11px] text-slate-500 -mt-1">Cột <b>Tháng</b> tự tính theo lịch bảo trì (mốc lắp / tạm dừng), kỳ 12 tháng kể từ ngày ký HĐ. Muốn khác, nhập đè ở cột <b>Số tháng</b> bảng cấu hình.{bill.thieuThang > 0 ? ` Đang có ${bill.thieuThang} máy < 12 tháng (nền vàng) — soát lại trước khi đẩy.` : ''}</p>
-            </>)}
 
-            {bill.kieu === 'gop' && (
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600">ĐVT dòng gộp</label>
-                <Input value={bill.dvt} onChange={e => setBill({ ...bill, dvt: e.target.value })} className="h-8 bg-white w-32" placeholder="Năm" />
-              </div>
-            )}
-
-            {bill.kieu === 'tuy_chinh' && (
-              <div className="grid grid-cols-3 gap-2">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-600">ĐVT</label>
-                  <Input value={bill.dvt} onChange={e => setBill({ ...bill, dvt: e.target.value })} className="h-9 bg-white" placeholder="Lần" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-600">Số lượng</label>
-                  <Input value={bill.tcSl} onChange={e => setBill({ ...bill, tcSl: e.target.value.replace(/[^\d.,]/g, '') })} inputMode="decimal" className="h-9 bg-white text-right" placeholder="4" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-600">Đơn giá (chưa VAT)</label>
-                  <DonGiaInput value={parseDec(bill.tcDonGia)} onChange={n => setBill({ ...bill, tcDonGia: n != null ? String(n) : '' })} />
-                </div>
-              </div>
-            )}
-
-            {bill.kieu === 'moi_may' ? (
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600">Tiền tố dòng dịch vụ (ghép với model từng máy)</label>
-                <Input value={bill.tien_to} onChange={e => setBill({ ...bill, tien_to: e.target.value })}
-                  className="h-9 bg-white text-sm" placeholder="Phí dịch vụ bảo trì máy photocopy" />
-                <p className="text-[11px] text-slate-500">Mỗi dòng HĐ = “<b>{bill.tien_to.trim() || 'Phí dịch vụ bảo trì máy photocopy'}</b> + model”. VD: <span className="italic">{(bill.tien_to.trim() || 'Phí dịch vụ bảo trì máy photocopy')} {bill.rows.find(r => r.model)?.model || bill.rows[0]?.ma_may || ''}</span></p>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600">Nội dung dòng dịch vụ (sửa tự do)</label>
-                <textarea value={bill.ten_dong} onChange={e => setBill({ ...bill, ten_dong: e.target.value })} rows={3}
-                  className="w-full p-2.5 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-400 outline-none" />
-              </div>
-            )}
-            <div className="flex justify-end gap-2 pt-1">
-              <Button variant="outline" onClick={() => setBill(null)} disabled={pushing} className="h-9">Hủy</Button>
-              <Button onClick={doPush} disabled={pushing || (
-                bill.kieu === 'moi_may' ? !bill.tien_to.trim()
-                : bill.kieu === 'tuy_chinh' ? (!bill.ten_dong.trim() || !bill.dvt.trim() || !((parseDec(bill.tcSl) || 0) > 0) || !((parseDec(bill.tcDonGia) || 0) > 0))
-                : !bill.ten_dong.trim()
-              )} className="h-9 gap-1.5"><Send className="w-4 h-4" /> {pushing ? 'Đang đẩy…' : 'Đẩy Kanban'}</Button>
+            <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2 shrink-0">
+              <Button variant="outline" onClick={() => setEditHd(null)} disabled={savingEdit} className="h-9 text-xs">Hủy</Button>
+              <Button onClick={saveEditPricing} disabled={savingEdit} className="h-9 px-4 text-xs gap-1.5">
+                <Save className="w-4 h-4" /> {savingEdit ? 'Đang lưu…' : 'Lưu cấu hình phí'}
+              </Button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ===== Modal "Đặt lại" cấu hình phí BT năm cũ ===== */}
-      {resetDlg && (() => {
-        const n = resetTargets.length
-        const cols = [
-          ['so_hddv', 'Số HĐDV'], ['ngay_ky', 'Ngày ký HĐ'], ['don_gia', 'Đơn giá phí BT'], ['so_thang', 'Số tháng'],
-        ] as [keyof typeof resetDlg, string][]
-        const anyCol = resetDlg.so_hddv || resetDlg.ngay_ky || resetDlg.don_gia || resetDlg.so_thang || resetDlg.het_han
-        const okText = resetDlg.txt.trim() === String(n)
-        return (
-          <div className="fixed inset-0 bg-slate-900/50 z-[80] flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-rose-700 flex items-center gap-2"><AlertTriangle className="w-5 h-5" /> Đặt lại cấu hình phí BT</h3>
-                <button onClick={() => setResetDlg(null)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+      {/* MODAL ĐẨY KANBAN */}
+      {billModal && (
+        <div className="fixed inset-0 z-[80] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3" onClick={() => setBillModal(null)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="text-base font-bold text-slate-800">Đẩy phí bảo trì sang Kanban</h3>
+                <p className="text-xs text-slate-500">
+                  <b>{billModal.hd.ten_khach}</b> · HĐ <span className="font-mono">{billModal.hd.so_hddv}</span> ({fmtDate(billModal.hd.ngay_bat_dau)} → {fmtDate(billModal.hd.ngay_ket_thuc)})
+                </p>
               </div>
-              <div className="text-sm bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 text-rose-800">
-                Sẽ đặt lại <b>{n}</b> máy có <b>Hết hạn HĐBT trước hôm nay</b> ({fmtDate(todayVN)}). Đã bỏ qua máy MF và máy chưa nhập cấu hình. <b>Không hoàn tác được.</b>
-              </div>
+              <button onClick={() => setBillModal(null)} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
+            </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-600">Xóa trắng cột nào?</label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {cols.map(([k, label]) => (
-                    <label key={k} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                      <input type="checkbox" checked={!!resetDlg[k]} onChange={e => setResetDlg({ ...resetDlg, [k]: e.target.checked })} className="w-4 h-4 accent-rose-600" />
-                      {label}
-                    </label>
+            <div className="p-5 overflow-y-auto space-y-3 text-xs">
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-600">Kiểu lập dòng hóa đơn</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {([
+                    ['theo_may', 'Theo máy', !billModal.theoMayOk],
+                    ['gop', 'Gộp cả kỳ', billModal.soMay === 0],
+                    ['moi_may', 'Mỗi máy 1 dòng', billModal.soMay === 0],
+                    ['tuy_chinh', 'Tùy chỉnh', false],
+                  ] as const).map(([k, lbl, dis]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      disabled={dis}
+                      onClick={() => setBillModal(b => b ? { ...b, kieu: k, dvt: k === 'theo_may' ? 'Máy' : k === 'tuy_chinh' ? 'Lần' : 'Năm' } : b)}
+                      className={`h-8 rounded-md border text-xs font-semibold transition disabled:opacity-40 ${
+                        billModal.kieu === k ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
                   ))}
                 </div>
-                <label className="flex items-start gap-2 text-sm text-slate-700 cursor-pointer mt-1 pt-1.5 border-t border-slate-100">
-                  <input type="checkbox" checked={resetDlg.het_han} onChange={e => setResetDlg({ ...resetDlg, het_han: e.target.checked })} className="w-4 h-4 accent-rose-600 mt-0.5" />
-                  <span>Hết hạn HĐBT <span className="text-[11px] text-amber-600">(admin nhập ở Khách hàng — mặc định KHÔNG xóa)</span></span>
-                </label>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600">Gõ số <b className="text-rose-600">{n}</b> để xác nhận</label>
-                <Input value={resetDlg.txt} onChange={e => setResetDlg({ ...resetDlg, txt: e.target.value })} inputMode="numeric"
-                  placeholder={`Gõ ${n}`} className="h-9 bg-white" />
-              </div>
+              {billModal.kieu === 'moi_may' ? (
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-600">Tiền tố tên dòng (sẽ tự ghép + model từng máy)</label>
+                  <textarea
+                    rows={3}
+                    value={billModal.tien_to}
+                    onChange={e => setBillModal(b => b ? { ...b, tien_to: e.target.value } : b)}
+                    className="w-full rounded-md border border-slate-300 p-2 text-xs"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-600">Nội dung dòng dịch vụ trên hóa đơn</label>
+                  <textarea
+                    rows={3}
+                    value={billModal.ten_dong}
+                    onChange={e => setBillModal(b => b ? { ...b, ten_dong: e.target.value } : b)}
+                    className="w-full rounded-md border border-slate-300 p-2 text-xs"
+                  />
+                </div>
+              )}
 
-              <div className="flex justify-end gap-2 pt-1">
-                <Button variant="outline" onClick={() => setResetDlg(null)} disabled={resetting} className="h-9">Hủy</Button>
-                <Button onClick={doReset} disabled={resetting || !anyCol || !okText || n === 0}
-                  className="h-9 gap-1.5 bg-rose-600 hover:bg-rose-700 text-white">
-                  <RotateCcw className="w-4 h-4" /> {resetting ? 'Đang đặt lại…' : `Đặt lại ${n} máy`}
-                </Button>
-              </div>
+              {billModal.kieu === 'tuy_chinh' ? (
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-600">ĐVT</label>
+                    <Input value={billModal.dvt} onChange={e => setBillModal(b => b ? { ...b, dvt: e.target.value } : b)} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-600">Số lượng</label>
+                    <Input value={billModal.tcSl} onChange={e => setBillModal(b => b ? { ...b, tcSl: e.target.value } : b)} className="h-8 text-xs bg-white text-right font-mono" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-600">Đơn giá (trước VAT)</label>
+                    <Input value={billModal.tcDonGia} onChange={e => setBillModal(b => b ? { ...b, tcDonGia: e.target.value } : b)} className="h-8 text-xs bg-white text-right font-mono" />
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between">
+                  <span className="text-slate-600">
+                    {billModal.kieu === 'theo_may' ? `${billModal.soMay} máy × ${fmtMoneyDec(billModal.donGia, 5)} đ` : `${billModal.soMay} máy · ${billModal.kieu === 'moi_may' ? 'tách dòng từng máy' : 'gộp 1 dòng'}`}
+                  </span>
+                  <b className="text-sm text-blue-700 font-mono">{fmtMoney(billModal.tong)} đ</b>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2 shrink-0">
+              <Button variant="outline" onClick={() => setBillModal(null)} disabled={pushing} className="h-9 text-xs">Hủy</Button>
+              <Button onClick={doPushKanban} disabled={pushing} className="h-9 px-4 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700">
+                <Send className="w-4 h-4" /> {pushing ? 'Đang đẩy…' : 'Xác nhận đẩy Kanban'}
+              </Button>
             </div>
           </div>
-        )
-      })()}
+        </div>
+      )}
     </div>
   )
 }

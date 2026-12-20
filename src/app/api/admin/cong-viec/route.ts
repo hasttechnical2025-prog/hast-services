@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
-import { broadcastJobsChanged, broadcastKhoChanged } from '@/lib/realtime'
+import { broadcastJobsChanged, broadcastKhoChanged, broadcastBaoTriChanged } from '@/lib/realtime'
 import { getCauHinh } from '@/lib/config'
 import { parsePhuongTienList, kmZero, PHUONG_TIEN_CFG_KEY } from '@/lib/km-rule'
 import { logAudit } from '@/lib/audit'
@@ -1237,6 +1237,7 @@ export async function PUT(request: Request) {
       await supabaseAdmin
         .from('soct_bao_tri')
         .upsert({ ma_may: data.ma_may, thang_nam, ngay: data.ngay, ktv_id: data.ktv_id || null }, { onConflict: 'ma_may,thang_nam' })
+      await broadcastBaoTriChanged()
     }
 
     // Nối CSKH: phiếu PHỤC VỤ (Sửa chữa/Thay vật tư/Giao mực/Lắp đặt, không miễn phí) vừa Hoàn thành

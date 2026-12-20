@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
+import { currentYmVN } from '@/lib/bao-tri'
 
 // Trạng thái một máy phục vụ phù hiệu trong form giao việc:
 // - đã bảo trì tháng này chưa
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     if (!ma_may) {
       return NextResponse.json({ error: 'Thiếu mã máy' }, { status: 400 })
     }
-    const thang_nam = searchParams.get('thang_nam') || new Date().toISOString().slice(0, 7)
+    const thang_nam = searchParams.get('thang_nam') || currentYmVN()
 
     const [btRes, gdRes] = await Promise.all([
       supabaseAdmin

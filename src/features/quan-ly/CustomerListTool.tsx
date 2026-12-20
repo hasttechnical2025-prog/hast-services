@@ -1,13 +1,13 @@
 'use client'
 import { useState, useEffect, useMemo, useDeferredValue } from 'react'
-import { useSearchParams } from 'next/navigation'
-import { Users, ClipboardCheck, Clock, AlertTriangle, Plus, ChevronUp, ChevronDown, PenSquare, MapPin, Printer, FileText, CalendarClock, ArrowDown } from 'lucide-react'
+import { useSearchParams, useRouter } from 'next/navigation'
+import { Users, ClipboardCheck, Clock, AlertTriangle, Plus, ChevronUp, ChevronDown, PenSquare, MapPin, Printer, FileText, ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
 import { hdbtStatus } from '@/lib/hd-status'
-import { LOAI_HD_BAO_TRI, fmtThang, moTaLichBaoTri, coBaoTriThang, parseThangBaoTri, formatThangBaoTri } from '@/lib/bao-tri'
-import { usePaged, ListFrame, useColView, ColumnMenu, StatCard, StatRow, SearchInput, type ColDef } from '@/ui'
+import { LOAI_HD_BAO_TRI, fmtThang, moTaLichBaoTri } from '@/lib/bao-tri'
+import { usePaged, ListFrame, useColView, ColumnMenu, StatCard, StatRow, SearchInput, fmtDate, normVi, type ColDef } from '@/ui'
 
 // Port NGUYÊN CustomerListTool từ admin (y hệt). Gọi lại /api/admin/khach-hang.
 const CUSTOMER_COLS: ColDef[] = [
@@ -24,6 +24,7 @@ const CUSTOMER_COLS: ColDef[] = [
 ]
 
 export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCanhBaoThang, onUpdateSuccess, showNotification }: { customers: any[], loaiHdOptions: string[], hangOptions: string[], hdbtCanhBaoThang: number, onUpdateSuccess: () => void, showNotification: (type: 'success' | 'error', msg: string) => void }) {
+  const router = useRouter()
   const col = useColView('customers', CUSTOMER_COLS)
   // Chuông "HĐBT/thuê sắp hết hạn" điều hướng tới đây kèm ?hd=expiring -> mở sẵn bộ lọc.
   const searchParams = useSearchParams()
@@ -41,6 +42,45 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
   const [editing, setEditing] = useState<any | null>(null)
   const [saving, setSaving] = useState(false)
   const [highlightCust, setHighlightCust] = useState("")
+  const [clusters, setClusters] = useState<{ ma_khach_hang: string; ten_khach_hang: string; ma_so_thue?: string | null; email_ke_toan?: string | null }[]>([])
+  const [activeHdbt, setActiveHdbt] = useState<{ id: string; so_hddv?: string | null; ngay_bat_dau: string; ngay_ket_thuc: string; loai_hd: string; lich?: string | null } | null>(null)
+
+  useEffect(() => {
+    let ok = true
+    fetch('/api/admin/khach-cum')
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (ok && j?.data) setClusters(j.data) })
+      .catch(() => {})
+    return () => { ok = false }
+  }, [])
+
+  // Khi mở modal sửa 1 điểm máy HĐBT/MF -> tra nhanh HĐ đang áp dụng để hiển thị thẻ tóm tắt read-only + nút "Mở HĐ ->".
+  useEffect(() => {
+    if (!editing?.id || !LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim())) {
+      setActiveHdbt(null)
+      return
+    }
+    let ok = true
+    fetch(`/api/admin/hdbt?id_khach_hang=${encodeURIComponent(editing.id)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (!ok) return
+        const list = (j?.data || []) as any[]
+        const hd = list.find(x => x.trang_thai === 'hieu_luc') || list[0]
+        if (!hd) { setActiveHdbt(null); return }
+        const item = (hd.soct_hdbt_may || []).find((m: any) => m.id_khach_hang === editing.id)
+        setActiveHdbt({
+          id: hd.id,
+          so_hddv: hd.so_hddv,
+          ngay_bat_dau: hd.ngay_bat_dau,
+          ngay_ket_thuc: hd.ngay_ket_thuc,
+          loai_hd: hd.loai_hd,
+          lich: item?.thang_bao_tri || null,
+        })
+      })
+      .catch(() => { if (ok) setActiveHdbt(null) })
+    return () => { ok = false }
+  }, [editing?.id, editing?.loai_hd])
 
   const dupCust = editing && (editing.ma_may || "").trim()
     ? customers.find(c => c.ma_may && c.id !== editing.id && c.ma_may.toLowerCase() === editing.ma_may.trim().toLowerCase())
@@ -64,18 +104,14 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
   // nên React render bảng ở mức ưu tiên thấp, KHÔNG chặn gõ. + memo hoá để khỏi lọc lại mỗi lần render.
   const deferredSearch = useDeferredValue(search)
   const filtered = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase()
+    const tokens = normVi(deferredSearch.trim()).split(/\s+/).filter(Boolean)
     const t = new Date(); t.setHours(0, 0, 0, 0)
     const lim = new Date(t); lim.setMonth(lim.getMonth() + hdbtCanhBaoThang)
     return customers.filter(c => {
-      if (q && !(
-        (c.ten_khach_hang || "").toLowerCase().includes(q) ||
-        (c.ma_may || "").toLowerCase().includes(q) ||
-        (c.serial || "").toLowerCase().includes(q) ||
-        (c.dia_chi || "").toLowerCase().includes(q) ||
-        (c.model || "").toLowerCase().includes(q) ||
-        (c.loai_hd || "").toLowerCase().includes(q)
-      )) return false
+      if (tokens.length) {
+        const hay = normVi(`${c.ten_khach_hang || ''} ${c.ma_may || ''} ${c.serial || ''} ${c.dia_chi || ''} ${c.model || ''} ${c.loai_hd || ''} ${c.soct_khach_cum?.ten_khach_hang || ''}`)
+        if (!tokens.every(tk => hay.includes(tk))) return false
+      }
       if (hdFilter === 'all') return true
       if (hdFilter === 'has') return c.loai_hd === 'HĐBT' || c.loai_hd === 'MF'
       if (hdFilter.startsWith('hd:')) return c.loai_hd === hdFilter.slice(3)
@@ -94,7 +130,8 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
     }
     setSaving(true)
     try {
-      const payload = {
+      const isBaoTri = LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim())
+      const payload: Record<string, unknown> = {
         ten_khach_hang: editing.ten_khach_hang,
         ma_may: editing.ma_may,
         serial: editing.serial,
@@ -103,13 +140,13 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
         model: editing.model,
         hang: editing.hang,
         loai_hd: editing.loai_hd,
-        ngay_het_han_hdbt: editing.ngay_het_han_hdbt,
-        thang_bao_tri: editing.thang_bao_tri || null,
-        bat_dau_tu_thang: editing.bat_dau_tu_thang || null,
-        tam_dung_tu_thang: editing.tam_dung_tu_thang || null,
-        ghi_chu_bao_tri: editing.ghi_chu_bao_tri || null,
+        ma_khach_cum: editing.ma_khach_cum || null,
         ma_so_thue: editing.ma_so_thue || null,
         email_ke_toan: editing.email_ke_toan || null,
+      }
+      // Máy thuê / CPC vẫn lưu ngày hết hạn ở Điểm máy; máy HĐBT/MF quản lý kỳ tập trung ở Hợp đồng Bảo trì.
+      if (!isBaoTri) {
+        payload.ngay_het_han_hdbt = editing.ngay_het_han_hdbt || null
       }
       const res = await fetch('/api/admin/khach-hang', {
         method: isNew ? 'POST' : 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -247,9 +284,9 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
           </thead>
           <tbody className="divide-y divide-slate-100">
             {customers.length === 0 ? (
-              <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Chưa có khách hàng nào. Nhập dữ liệu ở mục bên dưới.</td></tr>
+              <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Chưa có khách hàng nào. Nhập dữ liệu ở mục bên dưới.</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Không tìm thấy khách hàng khớp từ khóa.</td></tr>
+              <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Không tìm thấy khách hàng khớp từ khóa.</td></tr>
             ) : paged.pageItems.map((c) => {
               const hd = hdbtStatus(c.ngay_het_han_hdbt)
               return (
@@ -267,12 +304,14 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                   {col.show('lich_bt') && <td className="px-4 py-3 text-center whitespace-nowrap">
                     {!LOAI_HD_BAO_TRI.includes(String(c.loai_hd || '').trim())
                       ? <span className="text-slate-300">—</span>
-                      : c.tam_dung_tu_thang
-                        ? <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-slate-100 text-slate-600 border-slate-200" title={c.ghi_chu_bao_tri || ''}>Tạm dừng từ {fmtThang(c.tam_dung_tu_thang)}</span>
-                        : <span className="text-xs text-slate-600">
-                            {moTaLichBaoTri(c.thang_bao_tri)}
-                            {c.bat_dau_tu_thang && <span className="text-slate-400"> · từ {fmtThang(c.bat_dau_tu_thang)}</span>}
-                          </span>}
+                      : c.tam_hoan_cum_tu_thang
+                        ? <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-amber-50 text-amber-700 border-amber-200" title="Đang tạm hoãn theo hợp đồng cụm">Hoãn HĐ từ {fmtThang(c.tam_hoan_cum_tu_thang)}</span>
+                        : c.tam_dung_tu_thang
+                          ? <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-slate-100 text-slate-600 border-slate-200" title={c.ghi_chu_bao_tri || ''}>Tạm dừng từ {fmtThang(c.tam_dung_tu_thang)}</span>
+                          : <span className="text-xs text-slate-600">
+                              {moTaLichBaoTri(c.thang_bao_tri)}
+                              {c.bat_dau_tu_thang && <span className="text-slate-400"> · từ {fmtThang(c.bat_dau_tu_thang)}</span>}
+                            </span>}
                   </td>}
                   {col.show('sua') && <td className="px-4 py-3 text-center">
                     <button onClick={() => setEditing({ ...c, ngay_het_han_hdbt: c.ngay_het_han_hdbt || "" })} className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition"><PenSquare className="w-4 h-4" /></button>
@@ -293,30 +332,55 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
               <button onClick={() => setEditing(null)} className="text-slate-400 hover:text-slate-600 text-xl leading-none">✕</button>
             </div>
             <div className="p-5 overflow-y-auto space-y-5">
-              {/* 1. THÔNG TIN KHÁCH HÀNG */}
+              {/* 1. THÔNG TIN KHÁCH HÀNG & CỤM */}
               <section className="space-y-3">
-                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide border-b border-slate-100 pb-1.5 flex items-center gap-1.5"><Users className="w-3.5 h-3.5 text-slate-400" /> Thông tin khách hàng</div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-600">Tên khách hàng</label>
-                  <Input value={editing.ten_khach_hang || ""} onChange={(e) => setEditing({ ...editing, ten_khach_hang: e.target.value })} className="bg-white h-9" />
+                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide border-b border-slate-100 pb-1.5 flex items-center gap-1.5"><Users className="w-3.5 h-3.5 text-slate-400" /> Khách hàng &amp; Khách cụm</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-600">Thuộc Khách cụm</label>
+                    <select
+                      className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                      value={editing.ma_khach_cum || ""}
+                      onChange={(e) => {
+                        const ma = e.target.value
+                        const found = clusters.find(c => c.ma_khach_hang === ma)
+                        setEditing({
+                          ...editing,
+                          ma_khach_cum: ma || null,
+                          soct_khach_cum: found ? { ten_khach_hang: found.ten_khach_hang, ma_so_thue: found.ma_so_thue, email_ke_toan: found.email_ke_toan } : null,
+                        })
+                      }}
+                    >
+                      <option value="">— Chưa gán cụm (khách lẻ) —</option>
+                      {clusters.map(c => (
+                        <option key={c.ma_khach_hang} value={c.ma_khach_hang}>{c.ma_khach_hang} — {c.ten_khach_hang}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-600">Tên điểm máy</label>
+                    <Input value={editing.ten_khach_hang || ""} onChange={(e) => setEditing({ ...editing, ten_khach_hang: e.target.value })} className="bg-white h-9" />
+                  </div>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-600">Địa chỉ <span className="font-normal text-slate-400">(hóa đơn)</span></label>
-                  <Input value={editing.dia_chi || ""} onChange={(e) => setEditing({ ...editing, dia_chi: e.target.value })} className="bg-white h-9" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-600 flex items-center gap-1"><MapPin className="w-3 h-3 text-blue-500" /> Nơi đặt máy <span className="font-normal text-slate-400">(KTV đến — để trống nếu trùng địa chỉ)</span></label>
-                  <Input value={editing.vi_tri_dat_may || ""} onChange={(e) => setEditing({ ...editing, vi_tri_dat_may: e.target.value })} placeholder="VD: Tầng 3, chi nhánh Nội Bài" className="bg-white h-9" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-600">Địa chỉ <span className="font-normal text-slate-400">(hóa đơn)</span></label>
+                    <Input value={editing.dia_chi || ""} onChange={(e) => setEditing({ ...editing, dia_chi: e.target.value })} className="bg-white h-9" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-600 flex items-center gap-1"><MapPin className="w-3 h-3 text-blue-500" /> Nơi đặt máy <span className="font-normal text-slate-400">(KTV đến)</span></label>
+                    <Input value={editing.vi_tri_dat_may || ""} onChange={(e) => setEditing({ ...editing, vi_tri_dat_may: e.target.value })} placeholder="Để trống nếu trùng địa chỉ" className="bg-white h-9" />
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {(editing.ma_khach_cum && editing.soct_khach_cum) ? (
                     <>
                       <div className="space-y-1">
-                        <label className="text-xs font-semibold text-slate-600">Mã số thuế <span className="font-normal text-slate-400">(hóa đơn)</span></label>
+                        <label className="text-xs font-semibold text-slate-600">Mã số thuế <span className="font-normal text-slate-400">(theo cụm)</span></label>
                         <Input value={editing.soct_khach_cum.ma_so_thue || ""} readOnly className="bg-slate-50 font-mono text-slate-600 h-9" />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-xs font-semibold text-slate-600">Email nhận HĐ</label>
+                        <label className="text-xs font-semibold text-slate-600">Email nhận HĐ <span className="font-normal text-slate-400">(theo cụm)</span></label>
                         <Input value={editing.soct_khach_cum.email_ke_toan || ""} readOnly className="bg-slate-50 text-slate-600 h-9" />
                       </div>
                     </>
@@ -339,9 +403,6 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                       : <Input value="Tự tính từ địa chỉ" disabled className="bg-slate-50 text-slate-400 h-9" />}
                   </div>
                 </div>
-                {!(editing.ma_khach_cum && editing.soct_khach_cum) && (
-                  <p className="t2 text-slate-400">Điểm máy CHƯA gán vào cụm khách → MST/Email này được dùng khi lên hóa đơn. Nếu đã gán cụm thì lấy theo cụm.</p>
-                )}
               </section>
 
               {/* 2. THÔNG TIN MÁY */}
@@ -382,77 +443,61 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                 </div>
               </section>
 
-              {/* 3. HỢP ĐỒNG — Loại HĐ quyết định khối Lịch bảo trì */}
-              <section className="rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 space-y-3">
-                <div className="text-xs font-semibold text-blue-700 uppercase tracking-wide border-b border-blue-200 pb-1.5 flex items-center gap-1.5"><FileText className="w-3.5 h-3.5" /> Hợp đồng</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-600">Loại hợp đồng</label>
-                    <select className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white" value={editing.loai_hd || ""} onChange={(e) => setEditing({ ...editing, loai_hd: e.target.value })}>
-                      <option value="">— Không —</option>
-                      {loaiHdOptions.map(v => <option key={v} value={v}>{v}</option>)}
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-600">Ngày hết hạn hợp đồng</label>
-                    <DateField value={editing.ngay_het_han_hdbt || ""} onChange={(v) => setEditing({ ...editing, ngay_het_han_hdbt: v })} heightClass="h-9" />
-                  </div>
-                </div>
-                <p className="text-xs text-blue-700 flex items-center gap-1.5"><ArrowDown className="w-3.5 h-3.5 shrink-0" /> Loại HĐ quyết định khối Lịch bảo trì bên dưới (chỉ mở với HĐBT / MF).</p>
-              </section>
-
+              {/* 3. LOẠI HỢP ĐỒNG / DỊCH VỤ (gọn sạch; HĐBT/MF quản lý kỳ tập trung ở Theo dõi máy › Bảo trì) */}
               {(() => {
-                const baoTriOn = ['HĐBT', 'MF'].includes((editing.loai_hd || '').trim())
+                const baoTriOn = LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim())
                 return (
-                  <section className="space-y-3">
-                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide border-b border-slate-100 pb-1.5 flex items-center gap-1.5">
-                      <CalendarClock className="w-3.5 h-3.5 text-slate-400" /> Lịch bảo trì
-                      {!baoTriOn && <span className="normal-case tracking-normal font-normal text-slate-400">— chỉ áp dụng cho HĐBT / MF</span>}
-                    </div>
-                    <div className={baoTriOn ? '' : 'opacity-50 pointer-events-none select-none'} aria-disabled={!baoTriOn}>
+                  <section className="rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 space-y-3">
+                    <div className="text-xs font-semibold text-blue-700 uppercase tracking-wide border-b border-blue-200 pb-1.5 flex items-center gap-1.5"><FileText className="w-3.5 h-3.5" /> Loại hợp đồng / dịch vụ</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                       <div className="space-y-1">
-                        <label className="text-xs font-semibold text-slate-600">
-                          Các tháng phải bảo trì <span className="font-normal text-slate-400">— chọn đủ 12 tháng = hằng tháng</span>
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {Array.from({ length: 12 }, (_, i) => i + 1).map(m => {
-                            const on = coBaoTriThang(editing.thang_bao_tri, m)
-                            return (
-                              <button key={m} type="button" disabled={!baoTriOn}
-                                onClick={() => {
-                                  const cur = new Set(parseThangBaoTri(editing.thang_bao_tri).length
-                                    ? parseThangBaoTri(editing.thang_bao_tri)
-                                    : Array.from({ length: 12 }, (_, i) => i + 1))
-                                  if (cur.has(m)) { if (cur.size === 1) return; cur.delete(m) } else cur.add(m)
-                                  setEditing({ ...editing, thang_bao_tri: formatThangBaoTri(Array.from(cur)) })
-                                }}
-                                className={`w-10 h-8 rounded-md border text-xs font-semibold transition ${on ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}
-                              >T{m}</button>
-                            )
-                          })}
-                        </div>
-                        <p className="text-xs text-slate-400 mt-1">Đang đặt: <b className="text-slate-600">{moTaLichBaoTri(editing.thang_bao_tri)}</b></p>
+                        <label className="text-xs font-semibold text-slate-600">Loại hợp đồng</label>
+                        <select className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white" value={editing.loai_hd || ""} onChange={(e) => setEditing({ ...editing, loai_hd: e.target.value })}>
+                          <option value="">— Không —</option>
+                          {loaiHdOptions.map(v => <option key={v} value={v}>{v}</option>)}
+                        </select>
                       </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+                      {!baoTriOn ? (
                         <div className="space-y-1">
-                          <label className="text-xs font-semibold text-slate-600">Bắt đầu theo dõi từ tháng</label>
-                          <input type="month" disabled={!baoTriOn} value={editing.bat_dau_tu_thang || ""} onChange={(e) => setEditing({ ...editing, bat_dau_tu_thang: e.target.value })}
-                            className="w-full h-10 px-3 rounded-md border border-slate-200 text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-50" />
-                          <p className="text-xs text-slate-400">Máy lắp giữa năm → chọn tháng lắp. Trống = đã có từ trước.</p>
+                          <label className="text-xs font-semibold text-slate-600">Ngày hết hạn hợp đồng</label>
+                          <DateField value={editing.ngay_het_han_hdbt || ""} onChange={(v) => setEditing({ ...editing, ngay_het_han_hdbt: v })} heightClass="h-9" />
                         </div>
+                      ) : (
                         <div className="space-y-1">
-                          <label className="text-xs font-semibold text-slate-600">Tạm dừng bảo trì từ tháng</label>
-                          <input type="month" disabled={!baoTriOn} value={editing.tam_dung_tu_thang || ""} onChange={(e) => setEditing({ ...editing, tam_dung_tu_thang: e.target.value })}
-                            className="w-full h-10 px-3 rounded-md border border-slate-200 text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-50" />
-                          <p className="text-xs text-slate-400">Trống = đang theo dõi. Có giá trị = không đòi bảo trì từ tháng đó.</p>
+                          <label className="text-xs font-semibold text-slate-600">Hợp đồng bảo trì đang áp dụng</label>
+                          {activeHdbt ? (
+                            <div className="min-h-9 px-2.5 py-1.5 rounded-md border border-blue-200 bg-white flex items-center justify-between gap-2 text-xs">
+                              <span className="truncate text-slate-700">
+                                <b>{activeHdbt.so_hddv || 'Chờ số HĐ'}</b> · {fmtDate(activeHdbt.ngay_bat_dau)} → {fmtDate(activeHdbt.ngay_ket_thuc)} · {moTaLichBaoTri(activeHdbt.lich)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => { setEditing(null); router.push(`/qlkt/theo-doi-may/bao-tri?hdbt=${activeHdbt.id}`) }}
+                                className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px]"
+                              >
+                                Mở HĐ <ExternalLink className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="min-h-9 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white flex items-center justify-between gap-2 text-xs text-slate-500">
+                              <span>Chưa nằm trong Hợp đồng bảo trì nào</span>
+                              <button
+                                type="button"
+                                onClick={() => { setEditing(null); router.push('/qlkt/theo-doi-may/bao-tri') }}
+                                className="shrink-0 text-blue-600 hover:underline font-semibold"
+                              >
+                                Tạo ở Bảo trì →
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        <div className="space-y-1">
-                          <label className="text-xs font-semibold text-slate-600">Ghi chú bảo trì</label>
-                          <Input value={editing.ghi_chu_bao_tri || ""} disabled={!baoTriOn} onChange={(e) => setEditing({ ...editing, ghi_chu_bao_tri: e.target.value })} placeholder="VD: khách bỏ máy, còn trong HĐ" className="bg-white disabled:bg-slate-50" />
-                        </div>
-                      </div>
+                      )}
                     </div>
+                    {baoTriOn && (
+                      <p className="text-xs text-blue-700">
+                        Kỳ hợp đồng (vắt ngang 2 năm), lịch tháng, mốc lắp giữa kỳ và tạm dừng được Admin quản lý tập trung tại <b>Theo dõi máy › Bảo trì › Hợp đồng &amp; Đối chiếu</b>.
+                      </p>
+                    )}
                   </section>
                 )
               })()}

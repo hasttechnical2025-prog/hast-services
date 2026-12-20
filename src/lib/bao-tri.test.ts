@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   parseThangBaoTri, formatThangBaoTri, dangTamDung, nghiBaoTri,
-  canBaoTriThang, congThang, demThangHieuLuc, doiChieuNam,
+  canBaoTriThang, congThang, demThangHieuLuc, demThangHieuLucKy,
+  doiChieuNam, doiChieuKy, monthsInRange, nextContractPeriod,
   CELL_DA_LAM, CELL_THIEU, CELL_CHUA_TOI, CELL_CHUA_CO, CELL_NGUNG,
 } from './bao-tri'
 
@@ -79,5 +80,68 @@ describe('bao-tri schedule & reconciliation', () => {
     // Nếu T6 không làm -> ô ghi N
     const r2 = doiChieuNam(may, 2026, new Set([4]), 7)
     expect(r2.cells[5]).toBe(CELL_NGUNG)
+  })
+
+  it('monthsInRange & nextContractPeriod xử lý chuẩn kỳ vắt ngang 2 năm', () => {
+    // 01/07/2026 -> 30/06/2027 = đúng 12 tháng 2026-07..2027-06
+    const m1 = monthsInRange('2026-07-01', '2027-06-30')
+    expect(m1).toHaveLength(12)
+    expect(m1[0]).toBe('2026-07')
+    expect(m1[11]).toBe('2027-06')
+
+    // 01/07/2026 -> 01/07/2027 (tròn năm) = vẫn đúng 12 tháng 2026-07..2027-06
+    const m2 = monthsInRange('2026-07-01', '2027-07-01')
+    expect(m2).toEqual(m1)
+
+    // Phụ lục 6 tháng 01/07/2026 -> 31/12/2026
+    expect(monthsInRange('2026-07-01', '2026-12-31')).toHaveLength(6)
+
+    expect(nextContractPeriod('2026-07-01', '2027-06-30')).toEqual({
+      ngay_bat_dau: '2027-07-01',
+      ngay_ket_thuc: '2028-06-30',
+    })
+  })
+
+  it('doiChieuKy & demThangHieuLucKy: máy hỏng tháng 6/12 và máy lắp giữa kỳ vắt năm', () => {
+    const months = monthsInRange('2026-07-01', '2027-06-30')
+
+    // Máy hỏng & dừng từ 01/2027 (6 tháng đầu làm đủ, 6 tháng sau N)
+    const mayDung = {
+      ma_may: '35971',
+      loai_hd: 'HĐBT',
+      thang_bao_tri: '',
+      tam_dung_tu_thang: '2027-01',
+    }
+    const rDung = doiChieuKy(
+      mayDung,
+      months,
+      new Set(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']),
+      '2026-12'
+    )
+    expect(rDung.theo_hd).toBe(6)
+    expect(rDung.da_lam).toBe(6)
+    expect(rDung.thieu).toBe(0)
+    expect(rDung.thang_hieu_luc).toBe(6)
+    expect(rDung.cells[6]).toBe(CELL_NGUNG) // 01/2027
+    expect(demThangHieuLucKy(mayDung, '2026-07-01', '2027-06-30')).toBe(6)
+
+    // Máy lắp giữa kỳ từ 10/2026, lịch 2 tháng chẵn (T2,4,6,8,10,12)
+    const mayGiuaKy = {
+      ma_may: '36402',
+      loai_hd: 'HĐBT',
+      thang_bao_tri: '2,4,6,8,10,12',
+      bat_dau_tu_thang: '2026-10',
+    }
+    const rGk = doiChieuKy(mayGiuaKy, months, new Set(['2026-10', '2026-12']), '2026-12')
+    expect(rGk.cells[0]).toBe(CELL_CHUA_CO) // 07/2026 -> –, không báo thiếu
+    expect(rGk.cells[1]).toBe(CELL_CHUA_CO) // 08/2026 -> –
+    expect(rGk.cells[2]).toBe(CELL_CHUA_CO) // 09/2026 -> –
+    expect(rGk.cells[3]).toBe(CELL_DA_LAM)  // 10/2026 -> ✓
+    expect(rGk.cells[4]).toBe('')           // 11/2026 -> ngoài lịch
+    expect(rGk.cells[5]).toBe(CELL_DA_LAM)  // 12/2026 -> ✓
+    expect(rGk.theo_hd).toBe(5)             // T10, T12/26 + T2, T4, T6/27 = 5 lần
+    expect(rGk.thang_hieu_luc).toBe(9)      // T10/26..T6/27 = 9 tháng phí BT
+    expect(rGk.thieu).toBe(0)
+    expect(rGk.con_lai).toBe(3)             // T2, T4, T6/27
   })
 })

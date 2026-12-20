@@ -1,4 +1,4 @@
-// Lịch bảo trì theo tháng của từng máy + tạm dừng theo dõi.
+// Lịch bảo trì theo tháng của từng máy + tạm dừng theo dõi + đối chiếu kỳ vắt ngang 2 năm.
 // Quy ước: thang_bao_tri rỗng/NULL = bảo trì HẰNG THÁNG (mặc định, giữ hành vi cũ).
 
 export const LOAI_HD_BAO_TRI = ['HĐBT', 'MF'] // chỉ 2 loại này mới theo dõi bảo trì
@@ -52,15 +52,15 @@ export function chuaBatDau(bat_dau_tu_thang: string | null | undefined, thang_na
   return thang_nam < t
 }
 
-type MayBaoTri = {
+export type MayBaoTri = {
   ma_may?: string | null
   loai_hd?: string | null
   thang_bao_tri?: string | null
   bat_dau_tu_thang?: string | null
-  // Lớp 1 — tạm hoãn LẺ (neo vào điểm máy; khách bỏ máy): khai ở form Khách hàng.
+  // Lớp 1 — tạm hoãn LẺ (máy hỏng/bỏ giữa kỳ)
   tam_dung_tu_thang?: string | null
   tam_dung_den_thang?: string | null
-  // Lớp 2 — tạm hoãn CỤM (neo vào nhóm HĐBT; cả cụm nghỉ tạm): đặt ở tab HĐBT cụm, ghi cho mọi máy nhóm.
+  // Lớp 2 — tạm hoãn CẢ HĐ / CỤM
   tam_hoan_cum_tu_thang?: string | null
   tam_hoan_cum_den_thang?: string | null
 }
@@ -92,15 +92,63 @@ export function congThang(thang_nam: string, n: number): string {
   return `${ny}-${String(nm).padStart(2, '0')}`
 }
 
+// Tháng hiện tại theo giờ Việt Nam (UTC+7): 'YYYY-MM'.
+export function currentYmVN(nowMs = Date.now()): string {
+  return new Date(nowMs + 7 * 3600 * 1000).toISOString().slice(0, 7)
+}
+
+// Ngày hiện tại theo giờ Việt Nam (UTC+7): 'YYYY-MM-DD'.
+export function todayIsoVN(nowMs = Date.now()): string {
+  return new Date(nowMs + 7 * 3600 * 1000).toISOString().slice(0, 10)
+}
+
+// Sinh danh sách tháng ('YYYY-MM') trong một kỳ Hợp đồng (hỗ trợ vắt ngang 2 năm, vd 01/07/2026 -> 30/06/2027
+// HOẶC 01/07/2026 -> 01/07/2027 đều ra ĐÚNG 12 tháng: 2026-07 .. 2027-06). Tối đa 24 tháng.
+export function monthsInRange(ngayBatDau: string | null | undefined, ngayKetThuc: string | null | undefined): string[] {
+  const s = String(ngayBatDau || '').slice(0, 10)
+  const e = String(ngayKetThuc || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e) || e < s) return []
+  const [sy, sm, sd] = s.split('-').map(Number)
+  const [ey, em, ed] = e.split('-').map(Number)
+
+  const startYm = `${sy}-${String(sm).padStart(2, '0')}`
+  let totalMonths: number
+  // Mốc tròn năm (vd 01/07/2026 -> 01/07/2027 hoặc 15/07/2026 -> 15/07/2027) -> đúng 12*(ey-sy) tháng, không đếm thừa tháng đầu năm sau.
+  if (ey > sy && em === sm && ed === sd) {
+    totalMonths = (ey - sy) * 12
+  } else if (ed === 1 && (ey * 12 + em) > (sy * 12 + sm)) {
+    // Kết thúc đúng ngày mùng 1 tháng sau (vd 01/07/2026 -> 01/01/2027 = 6 tháng 07..12)
+    totalMonths = (ey - sy) * 12 + (em - sm)
+  } else {
+    totalMonths = (ey - sy) * 12 + (em - sm) + 1
+  }
+  const capped = Math.min(24, Math.max(1, totalMonths))
+  const out: string[] = []
+  for (let i = 0; i < capped; i++) out.push(congThang(startYm, i))
+  return out
+}
+
 // Đếm số tháng máy CÒN HIỆU LỰC trong kỳ 12 tháng bắt đầu từ `thangDau` ('YYYY-MM' = tháng ký HĐ).
 // Hiệu lực = đã lắp (>= bat_dau_tu_thang) VÀ chưa tạm dừng (lẻ HOẶC cụm) trong tháng đó.
 // KHÔNG xét tần suất thang_bao_tri — phí tính theo THÁNG HỢP ĐỒNG, không theo số lần đi bảo trì.
-// Dùng cho phí bảo trì tự suy số tháng. Thiếu/không hợp lệ `thangDau` -> coi đủ 12. Trả 0..12.
 export function demThangHieuLuc(may: MayBaoTri, thangDau: string): number {
   if (!/^\d{4}-\d{2}$/.test((thangDau || '').trim())) return 12
   let n = 0
   for (let i = 0; i < 12; i++) {
     const ym = congThang(thangDau, i)
+    if (chuaBatDau(may.bat_dau_tu_thang, ym)) continue
+    if (nghiBaoTri(may, ym)) continue
+    n++
+  }
+  return n
+}
+
+// Đếm số tháng hiệu lực của 1 máy trong ĐÚNG KỲ hợp đồng (ngayBatDau -> ngayKetThuc, vắt ngang 2 năm tự nhiên).
+export function demThangHieuLucKy(may: MayBaoTri, ngayBatDau: string, ngayKetThuc: string): number {
+  const months = monthsInRange(ngayBatDau, ngayKetThuc)
+  if (months.length === 0) return 12
+  let n = 0
+  for (const ym of months) {
     if (chuaBatDau(may.bat_dau_tu_thang, ym)) continue
     if (nghiBaoTri(may, ym)) continue
     n++
@@ -114,7 +162,7 @@ export function moTaLichBaoTri(thang_bao_tri: string | null | undefined): string
   return list.length === 0 ? 'Hằng tháng' : list.map(m => `T${m}`).join(', ')
 }
 
-// ===== Đối chiếu cuối năm =====
+// ===== Đối chiếu kỳ / năm =====
 export const CELL_DA_LAM = '✓'    // đã bảo trì tháng đó
 export const CELL_THIEU = 'x'     // theo lịch, tháng ĐÃ QUA mà chưa làm -> quá hạn
 export const CELL_CHUA_TOI = '·'  // theo lịch nhưng chưa tới tháng -> không tính là thiếu
@@ -123,35 +171,44 @@ export const CELL_NGUNG = 'N'     // đã tạm dừng theo dõi
 // '' = tháng không nằm trong lịch -> không phải làm
 
 // Tháng cuối cùng được coi là "đã tới" của năm `year` (1..12; 0 = năm tương lai).
-// Xem năm cũ -> 12 (cả năm đã qua). Xem năm nay -> tháng hiện tại.
 export function thangDaToi(year: number, now: Date = new Date()): number {
-  const y = now.getFullYear()
+  const vn = new Date(now.getTime() + 7 * 3600 * 1000)
+  const y = vn.getUTCFullYear()
   if (year < y) return 12
   if (year > y) return 0
-  return now.getMonth() + 1
+  return vn.getUTCMonth() + 1
 }
 
-// Dựng 1 dòng đối chiếu của 1 máy trong năm `year`.
-// `doneMonths` = các tháng (1..12) máy THỰC SỰ có bản ghi bảo trì.
-// `denThang` = chỉ tính "thiếu" cho các tháng <= mốc này; tháng sau đó là "chưa tới".
-export function doiChieuNam(may: MayBaoTri, year: number, doneMonths: Set<number>, denThang = 12) {
+// Đối chiếu tổng quát cho MỌI danh sách tháng `months` ('YYYY-MM'[], vd 12 tháng vắt ngang 2 năm).
+export function doiChieuKy(
+  may: MayBaoTri,
+  months: string[],
+  doneYms: Set<string>,
+  nowYm: string = currentYmVN(),
+) {
   const cells: string[] = []
-  let theo_hd = 0, da_lam = 0, thieu = 0, con_lai = 0
-  for (let m = 1; m <= 12; m++) {
-    const thang_nam = `${year}-${String(m).padStart(2, '0')}`
-    const done = doneMonths.has(m)
-    const chuaCo = chuaBatDau(may.bat_dau_tu_thang, thang_nam)   // máy chưa lắp
-    const paused = nghiBaoTri(may, thang_nam) // tạm hoãn lẻ (bỏ máy) HOẶC tạm hoãn cả cụm
+  let theo_hd = 0
+  let da_lam = 0
+  let thieu = 0
+  let con_lai = 0
+  let thang_hieu_luc = 0
+
+  for (const ym of months) {
+    const m = parseInt(ym.split('-')[1] || '0', 10)
+    const done = doneYms.has(ym)
+    const chuaCo = chuaBatDau(may.bat_dau_tu_thang, ym)
+    const paused = nghiBaoTri(may, ym)
+    if (!chuaCo && !paused) thang_hieu_luc++
     const scheduled = !chuaCo && !paused && coBaoTriThang(may.thang_bao_tri, m)
-    const daToi = m <= denThang
+    const daToi = ym <= nowYm
     if (done) da_lam++
     if (scheduled) {
-      // "Theo HĐ" = cam kết cả năm nhưng CHỈ trong khoảng máy còn hiệu lực
-      // (máy lắp T6 -> chỉ 7 lượt, không phải 12). Không cắt theo mốc "đã tới".
       theo_hd++
-      if (!done) { if (daToi) thieu++; else con_lai++ }
+      if (!done) {
+        if (daToi) thieu++
+        else con_lai++
+      }
     }
-    // Đã làm thì luôn ghi ✓ (kể cả tháng ngoài lịch / sau khi tạm dừng) — báo cáo phải trung thực
     cells.push(
       done ? CELL_DA_LAM
         : chuaCo ? CELL_CHUA_CO
@@ -160,6 +217,15 @@ export function doiChieuNam(may: MayBaoTri, year: number, doneMonths: Set<number
               : ''
     )
   }
+  return { cells, theo_hd, da_lam, thieu, con_lai, thang_hieu_luc }
+}
+
+// Dựng 1 dòng đối chiếu của 1 máy trong năm dương lịch `year` (giữ tương thích cũ).
+export function doiChieuNam(may: MayBaoTri, year: number, doneMonths: Set<number>, denThang = 12) {
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
+  const doneYms = new Set<string>([...doneMonths].map(m => `${year}-${String(m).padStart(2, '0')}`))
+  const nowYm = denThang <= 0 ? `${year - 1}-12` : `${year}-${String(Math.min(12, denThang)).padStart(2, '0')}`
+  const { cells, theo_hd, da_lam, thieu, con_lai } = doiChieuKy(may, months, doneYms, nowYm)
   return { cells, theo_hd, da_lam, thieu, con_lai }
 }
 
@@ -169,4 +235,32 @@ export function fmtThang(thang_nam: string | null | undefined): string {
   if (!/^\d{4}-\d{2}$/.test(t)) return ''
   const [y, m] = t.split('-')
   return `${m}/${y}`
+}
+
+// 'YYYY-MM' -> 'MM/YY' (nhãn cột gọn cho bảng đối chiếu vắt năm)
+export function fmtThangShort(thang_nam: string | null | undefined): string {
+  const t = (thang_nam || '').trim()
+  if (!/^\d{4}-\d{2}$/.test(t)) return ''
+  const [y, m] = t.split('-')
+  return `${m}/${y.slice(2)}`
+}
+
+// Tính kỳ tái ký tiếp theo từ kỳ cũ:
+// - 01/07/2026 -> 30/06/2027  =>  01/07/2027 -> 30/06/2028
+// - 01/07/2026 -> 01/07/2027  =>  01/07/2027 -> 01/07/2028
+export function nextContractPeriod(ngayBatDau: string, ngayKetThuc: string): { ngay_bat_dau: string; ngay_ket_thuc: string } {
+  const s = String(ngayBatDau || '').slice(0, 10)
+  const e = String(ngayKetThuc || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) {
+    const y = Number(todayIsoVN().slice(0, 4))
+    return { ngay_bat_dau: `${y}-01-01`, ngay_ket_thuc: `${y}-12-31` }
+  }
+  const addYear = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number)
+    // Xử lý ngày 29/02 năm nhuận -> 28/02 năm không nhuận
+    const ny = y + 1
+    const maxD = new Date(Date.UTC(ny, m, 0)).getUTCDate()
+    return `${ny}-${String(m).padStart(2, '0')}-${String(Math.min(d, maxD)).padStart(2, '0')}`
+  }
+  return { ngay_bat_dau: addYear(s), ngay_ket_thuc: addYear(e) }
 }

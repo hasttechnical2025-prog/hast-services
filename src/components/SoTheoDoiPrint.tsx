@@ -17,6 +17,8 @@ export type MayInfo = {
   model?: string | null
   loai_hd?: string | null
   serial?: string | null
+  ngay_bat_dau?: string | null
+  ngay_ky_hddv?: string | null
   ngay_het_han_hdbt?: string | null
   ten_khach_hang?: string | null
   dia_chi?: string | null
@@ -202,10 +204,18 @@ function kyHopDongTheoMoc(base: string, now: Date = new Date()): { tu: string; d
     : { tu: mocNayNay, den: `${yNow + 1}-${mm}-${dd}` }
 }
 
+function resolvePeriod(may: MayInfo): { tu: string; den: string } {
+  const tuRaw = String(may.ngay_bat_dau || may.ngay_ky_hddv || '').slice(0, 10)
+  const denRaw = String(may.ngay_het_han_hdbt || '').slice(0, 10)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(tuRaw) && /^\d{4}-\d{2}-\d{2}$/.test(denRaw)) {
+    return { tu: tuRaw, den: denRaw }
+  }
+  return kyHopDongTheoMoc(denRaw)
+}
+
 // Suy các trường tự động (không nhập tay) cho in HÀNG LOẠT — dựa hoàn toàn vào DB.
 function autoMan(may: MayInfo): ManFields {
-  const base = may.ngay_het_han_hdbt ? String(may.ngay_het_han_hdbt).slice(0, 10) : ''
-  const { tu: hdTu, den: hdDen } = kyHopDongTheoMoc(base)
+  const { tu: hdTu, den: hdDen } = resolvePeriod(may)
   return {
     tenKhach: may.ten_khach_hang || may.soct_khach_cum?.ten_khach_hang || '',
     diaChi: may.dia_chi || may.soct_khach_cum?.dia_chi || '',
@@ -254,8 +264,7 @@ export default function SoTheoDoiPrintButton({ may, showNotification }: {
   // Mở modal + tự điền kỳ hợp đồng theo mốc ngày/tháng + hôm nay (xem kyHopDongTheoMoc).
   // Đúng cả khi in TRƯỚC/ SAU khi ký lại HĐ. Số serial ← may.serial. User vẫn sửa tay được.
   const openModal = () => {
-    const base = may.ngay_het_han_hdbt ? String(may.ngay_het_han_hdbt).slice(0, 10) : ''
-    const { tu, den } = kyHopDongTheoMoc(base)
+    const { tu, den } = resolvePeriod(may)
     const hinhThuc = String(may.loai_hd || '').trim().toUpperCase() === 'MF' ? 'MF' : 'HĐBT'
     const tenKhach = may.ten_khach_hang || may.soct_khach_cum?.ten_khach_hang || ''
     const diaChi = may.dia_chi || may.soct_khach_cum?.dia_chi || ''

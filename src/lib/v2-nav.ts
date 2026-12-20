@@ -168,9 +168,7 @@ export const V2_PERM_ROWS: V2PermRow[] = [
   { label: 'Bảo trì', key: 'theo_doi_may.bao_tri', level: 2, deps: ['theo_doi_may'] },
   { label: 'Đã bảo trì', key: 'theo_doi_may.bao_tri.da_bao_tri', level: 3, deps: ['theo_doi_may', 'theo_doi_may.bao_tri'] },
   { label: 'Chưa bảo trì', key: 'theo_doi_may.bao_tri.chua_bao_tri', level: 3, deps: ['theo_doi_may', 'theo_doi_may.bao_tri'] },
-  { label: 'Tạm dừng', key: 'theo_doi_may.bao_tri.tam_dung', level: 3, deps: ['theo_doi_may', 'theo_doi_may.bao_tri'] },
-  { label: 'Đối chiếu năm', key: 'theo_doi_may.bao_tri.doi_chieu', level: 3, deps: ['theo_doi_may', 'theo_doi_may.bao_tri'] },
-  { label: 'HĐBT cụm', key: 'theo_doi_may.bao_tri.thong_ke', level: 3, deps: ['theo_doi_may', 'theo_doi_may.bao_tri'] },
+  { label: 'Hợp đồng & Đối chiếu', key: 'theo_doi_may.bao_tri.doi_chieu', level: 3, deps: ['theo_doi_may', 'theo_doi_may.bao_tri'] },
   { label: 'Giám định', key: 'theo_doi_may.giam_dinh', level: 2, deps: ['theo_doi_may'] },
 
   { label: 'Kho hàng', key: 'kho_hang', level: 1 },

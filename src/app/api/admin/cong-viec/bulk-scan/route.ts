@@ -4,7 +4,7 @@ import { requireRole } from '@/lib/session'
 import { broadcastJobsChanged } from '@/lib/realtime'
 import { sendTelegramMessage } from '@/lib/telegram'
 import { logAudit } from '@/lib/audit'
-import { LOAI_HD_BAO_TRI } from '@/lib/bao-tri'
+import { LOAI_HD_BAO_TRI, todayIsoVN } from '@/lib/bao-tri'
 
 // Escape HTML để dữ liệu người dùng không phá parse_mode='HTML' của Telegram
 function esc(s: any): string {
@@ -51,13 +51,12 @@ export async function POST(request: Request) {
         .map(c => [String(c.ma_may).trim().toLowerCase(), c])
     )
 
-    // 3. Chuẩn bị dữ liệu phiếu giao việc hàng loạt
-    const ngayHomNay = new Date().toISOString().split('T')[0]
-    const jobRows: any[] = []
+    // 3. Chuẩn bị dữ liệu phiếu giao việc hàng loạt (dùng giờ VN + khử trùng mã QR)
+    const ngayHomNay = todayIsoVN()
+    const jobRows: Record<string, unknown>[] = []
     const messageDetails: string[] = [] // lưu thông tin khách hàng để bắn Telegram
 
-    ma_mays.forEach((ma, idx) => {
-      const cleanMa = String(ma).trim()
+    cleanMas.forEach((cleanMa) => {
       const cust = custByMaMay.get(cleanMa.toLowerCase())
 
       if (cust) {
