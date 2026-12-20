@@ -389,7 +389,7 @@ export function InventoryManagementTool({
                         )}
                         {ve > 0 && (
                           <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 t3 font-normal">
-                            về {ve.toLocaleString('vi-VN')}
+                            chờ {ve.toLocaleString('vi-VN')}
                           </span>
                         )}
                       </div>
