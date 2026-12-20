@@ -946,7 +946,7 @@ export function DatHangTool({
                 </div>
               )}
 
-              <div className="grid grid-cols-[155px_1fr] gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-[155px_1fr] gap-2.5">
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-slate-600">Ngày đặt</label>
                   <DateField value={form.ngay_dat} onChange={v => setForm({ ...form, ngay_dat: v })} heightClass="h-9" className="w-full" />
@@ -960,9 +960,6 @@ export function DatHangTool({
                     className="bg-white h-9 font-mono text-xs"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-[5fr_7fr] gap-2.5">
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-slate-600">
                     Nhà cung cấp <span className="text-red-500">*</span>
@@ -976,7 +973,6 @@ export function DatHangTool({
                   />
                   <datalist id="dh-ncc-list">{nhaCungCapOptions.map(o => <option key={o} value={o} />)}</datalist>
                 </div>
-
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-slate-600">Ghi chú đơn hàng</label>
                   <Input
