@@ -271,17 +271,17 @@ export function HdbtDoiChieuModal({
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-base font-semibold text-slate-800">{tenKhach}</h3>
               {hdbtCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-xs font-normal border bg-blue-50 text-blue-700 border-blue-200">
+                <span className="px-2 py-0.5 rounded-full t3 font-normal border bg-blue-50 text-blue-700 border-blue-200">
                   HĐBT ({hdbtCount})
                 </span>
               )}
               {mfCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-xs font-normal border bg-violet-50 text-violet-700 border-violet-200">
+                <span className="px-2 py-0.5 rounded-full t3 font-normal border bg-violet-50 text-violet-700 border-violet-200">
                   MF ({mfCount})
                 </span>
               )}
               {soHddvList.length > 0 && (
-                <span className="font-mono text-xs text-slate-500">HĐ {soHddvList.join(', ')}</span>
+                <span className="font-mono t2 text-slate-500">HĐ {soHddvList.join(', ')}</span>
               )}
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
@@ -346,11 +346,11 @@ export function HdbtDoiChieuModal({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2 text-xs">
-            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-normal">Theo HĐ: {totals.theo_hd} lượt</span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-normal">Đã làm: {totals.da_lam} lượt</span>
-            <span className={`px-2.5 py-0.5 rounded-full font-normal ${totals.thieu > 0 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-400'}`}>Thiếu: {totals.thieu} lượt</span>
-            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 font-normal">Còn lại: {totals.con_lai} lượt</span>
+          <div className="flex flex-wrap gap-2">
+            <span className="px-2.5 py-0.5 rounded-full t2 bg-slate-100 text-slate-700 font-normal">Theo HĐ: {totals.theo_hd} lượt</span>
+            <span className="px-2.5 py-0.5 rounded-full t2 bg-emerald-100 text-emerald-700 font-normal">Đã làm: {totals.da_lam} lượt</span>
+            <span className={`px-2.5 py-0.5 rounded-full t2 font-normal ${totals.thieu > 0 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-400'}`}>Thiếu: {totals.thieu} lượt</span>
+            <span className="px-2.5 py-0.5 rounded-full t2 bg-slate-100 text-slate-500 font-normal">Còn lại: {totals.con_lai} lượt</span>
           </div>
 
           <div className="border border-slate-200 rounded-lg overflow-x-auto">
@@ -375,7 +375,7 @@ export function HdbtDoiChieuModal({
                     Lịch <ModalSortIcon active={sortField === 'lich'} asc={sortAsc} />
                   </th>
                   {months.map(m => (
-                    <th key={m} className="px-1 py-2.5 text-center whitespace-nowrap font-mono text-[11px]">{fmtThangShort(m)}</th>
+                    <th key={m} className="px-1 py-2.5 text-center whitespace-nowrap font-mono">{fmtThangShort(m)}</th>
                   ))}
                   <th onClick={() => handleSort('theo_hd')} className={`px-1.5 py-2.5 text-center whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'theo_hd' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
                     HĐ <ModalSortIcon active={sortField === 'theo_hd'} asc={sortAsc} />
@@ -398,13 +398,13 @@ export function HdbtDoiChieuModal({
                   <tr key={`${r.hd.id}-${r.it.id}`} className="hover:bg-slate-50">
                     <td className="px-2.5 py-2 font-mono font-normal text-slate-800 whitespace-nowrap">{r.it.ma_may}</td>
                     <td className="px-2 py-2 whitespace-nowrap">
-                      <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-normal border ${r.hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                      <span className={`px-2 py-0.5 rounded-full t3 font-normal border ${r.hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
                         {r.hd.loai_hd}
                       </span>
                     </td>
                     {hasMultiplePeriods && (
                       <td
-                        className="px-2 py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap"
+                        className="px-2 py-2 font-mono t2 text-slate-500 whitespace-nowrap"
                         title={`${fmtDate(r.hd.ngay_bat_dau)} → ${fmtDate(r.hd.ngay_ket_thuc)}`}
                       >
                         {r.kyShort}
@@ -444,10 +444,10 @@ export function HdbtDoiChieuModal({
                     <td className="px-2.5 py-2 text-slate-500 min-w-[200px] max-w-[300px]">
                       <div className="flex flex-wrap items-center gap-1">
                         {r.it.bat_dau_tu_thang && (
-                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-normal whitespace-nowrap">Lắp {fmtThang(r.it.bat_dau_tu_thang)}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 t3 font-normal whitespace-nowrap">Lắp {fmtThang(r.it.bat_dau_tu_thang)}</span>
                         )}
                         {r.it.tam_dung_tu_thang && (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-normal whitespace-nowrap">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 t3 font-normal whitespace-nowrap">
                             Dừng {fmtThang(r.it.tam_dung_tu_thang)}{r.it.tam_dung_den_thang ? `→${fmtThang(r.it.tam_dung_den_thang)}` : ''}
                           </span>
                         )}
@@ -720,7 +720,7 @@ export function HdbtEditModal({
             <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
               {mode === 'renew' ? <RefreshCw className="w-4 h-4 text-amber-600" /> : <CalendarClock className="w-4 h-4 text-blue-600" />}
               {mode === 'renew' ? 'Tái ký Hợp đồng Bảo trì kỳ mới' : mode === 'edit' ? 'Chỉnh sửa Hợp đồng Bảo trì' : 'Tạo Hợp đồng Bảo trì mới'}
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">Chỉ Admin</span>
+              <span className="t3 font-normal px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">Chỉ Admin</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Kỳ hợp đồng hỗ trợ vắt ngang 2 năm (VD 01/07/2026 → 30/06/2027). Đơn giá phí bảo trì của Office vẫn được giữ nguyên khi sửa HĐ.
@@ -882,7 +882,7 @@ export function HdbtEditModal({
                     <tr key={it.id_khach_hang} className={it.tam_dung_tu_thang ? 'bg-slate-50/80' : ''}>
                       <td className="px-2.5 py-2 whitespace-nowrap">
                         <div className="font-mono font-normal text-slate-800">{it.ma_may}</div>
-                        <div className="text-[11px] text-slate-400 truncate max-w-[140px]" title={`${it.model} · ${it.ten_khach_hang}`}>
+                        <div className="t2 text-slate-400 truncate max-w-[140px]" title={`${it.model} · ${it.ten_khach_hang}`}>
                           {it.model || it.ten_khach_hang || '—'}
                         </div>
                       </td>

@@ -1158,16 +1158,16 @@ export function BaoTriTool({
                         {cust ? <> — <b>{cust.ten_khach_hang}</b>{cust.model && <span className="text-slate-500"> · {cust.model}</span>}</> : ' — (chưa có trong Khách hàng)'}
                       </span>
                       {traRes.loaiHd && (
-                        <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                        <span className={`px-2 py-0.5 rounded-full t3 font-normal border ${
                           traRes.loaiHd === 'MF'
                             ? 'bg-violet-50 text-violet-700 border-violet-200'
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-blue-50 text-blue-700 border-blue-200'
                         }`}>{traRes.loaiHd}</span>
                       )}
-                      <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">{traRes.label}</span>
-                      {traRes.soHddv && <span className="font-mono text-xs text-slate-500">HĐ {traRes.soHddv}</span>}
-                      <span className="text-xs font-semibold text-emerald-700">Đã làm {dc.da_lam}/{dc.theo_hd} theo HĐ</span>
-                      {dc.thieu > 0 && <span className="text-xs font-semibold text-amber-700">· Thiếu {dc.thieu}</span>}
+                      <span className="px-2 py-0.5 rounded-full t2 font-normal bg-blue-50 text-blue-700 border border-blue-200">{traRes.label}</span>
+                      {traRes.soHddv && <span className="font-mono t2 text-slate-500">HĐ {traRes.soHddv}</span>}
+                      <span className="t2 font-medium text-emerald-700">Đã làm {dc.da_lam}/{dc.theo_hd} theo HĐ</span>
+                      {dc.thieu > 0 && <span className="t2 font-medium text-amber-700">· Thiếu {dc.thieu}</span>}
                     </div>
                     {cust && LOAI_HD_BAO_TRI.includes(String(cust.loai_hd || '').trim()) && (
                       <SoTheoDoiPrintButton
@@ -1195,7 +1195,7 @@ export function BaoTriTool({
                                     : 'bg-white border-slate-200 text-slate-400'
                           }`}
                         >
-                          <div className="text-[10.5px] font-semibold font-mono">{fmtThangShort(ym)}</div>
+                          <div className="t2 font-medium font-mono">{fmtThangShort(ym)}</div>
                           <div className="text-sm font-bold">{cell || '·'}</div>
                         </div>
                       )
@@ -1568,19 +1568,19 @@ export function BaoTriTool({
                           {r.ten_cum && r.ten_cum !== r.ten_khach && <div className="text-xs text-slate-400">Cụm: {r.ten_cum}</div>}
                         </td>
                         <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{r.model || '—'}</td>
-                        <td className="px-4 py-3 text-slate-500 whitespace-nowrap text-xs">{r.lich}</td>
-                        <td className="px-4 py-3 text-xs">
+                        <td className="px-4 py-3 text-slate-500 whitespace-nowrap t2">{r.lich}</td>
+                        <td className="px-4 py-3 t2">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {r.so_hddv && <span className="font-mono font-normal text-slate-700">{r.so_hddv}</span>}
                             <span className="text-slate-400">{r.ky}</span>
                             {r.pauseBadge && (
-                              <span className="px-2 py-0.5 rounded-full text-[11px] font-normal bg-amber-50 text-amber-700 border border-amber-200">{r.pauseBadge}</span>
+                              <span className="px-2 py-0.5 rounded-full t2 font-normal bg-amber-50 text-amber-700 border border-amber-200">{r.pauseBadge}</span>
                             )}
                           </div>
-                          {r.pausedReason && <div className="text-[11px] text-slate-500 mt-0.5">{r.pausedReason}</div>}
+                          {r.pausedReason && <div className="t2 text-slate-500 mt-0.5">{r.pausedReason}</div>}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded-full text-xs font-normal border ${r.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                          <span className={`px-2 py-0.5 rounded-full t3 font-normal border ${r.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
                             {r.loai_hd}
                           </span>
                         </td>
@@ -1708,16 +1708,16 @@ export function BaoTriTool({
                       return (
                         <tr key={g.key} onClick={() => setDcModalContracts(g.contracts)} className="cursor-pointer hover:bg-blue-50/35">
                           <td className="px-3 py-2.5">
-                            <div className="font-normal text-slate-800">{g.tenKhach}</div>
-                            {g.maKhachCum && <div className="text-[11px] text-slate-400 font-mono">Cụm {g.maKhachCum}</div>}
+                            <div className="t1 font-normal text-slate-800">{g.tenKhach}</div>
+                            {g.maKhachCum && <div className="t2 text-slate-400 font-mono">Cụm {g.maKhachCum}</div>}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             <div className="flex items-center gap-1 flex-wrap">
                               {g.hdbtContract && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-normal border bg-blue-50 text-blue-700 border-blue-200">HĐBT</span>
+                                <span className="px-2 py-0.5 rounded-full t3 font-normal border bg-blue-50 text-blue-700 border-blue-200">HĐBT</span>
                               )}
                               {g.mfContract && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-normal border bg-violet-50 text-violet-700 border-violet-200">MF</span>
+                                <span className="px-2 py-0.5 rounded-full t3 font-normal border bg-violet-50 text-violet-700 border-violet-200">MF</span>
                               )}
                             </div>
                           </td>
@@ -1728,7 +1728,7 @@ export function BaoTriTool({
                             {g.periods.length === 1 ? (
                               <>
                                 <div className="text-slate-700">{fmtDate(g.periods[0].ngayBatDau)} → {fmtDate(g.periods[0].ngayKetThuc)}</div>
-                                <div className="text-[11px] text-slate-400 font-sans">{g.periods[0].monthsCount} tháng</div>
+                                <div className="t2 text-slate-400 font-sans">{g.periods[0].monthsCount} tháng</div>
                               </>
                             ) : (
                               <div className="space-y-0.5">
@@ -1736,12 +1736,12 @@ export function BaoTriTool({
                                   <div key={p.key} className="text-slate-700">
                                     {fmtDate(p.ngayBatDau)} → {fmtDate(p.ngayKetThuc)}
                                     {g.hdbtContract && g.mfContract && (
-                                      <span className="ml-1.5 font-sans text-[10px] text-slate-400">({p.loaiList.join('+')})</span>
+                                      <span className="ml-1.5 font-sans t3 text-slate-400">({p.loaiList.join('+')})</span>
                                     )}
                                   </div>
                                 ))}
                                 {g.periods.length > 3 && (
-                                  <div className="text-[11px] text-slate-400 font-sans">+{g.periods.length - 3} kỳ khác</div>
+                                  <div className="t2 text-slate-400 font-sans">+{g.periods.length - 3} kỳ khác</div>
                                 )}
                               </div>
                             )}
@@ -1750,31 +1750,31 @@ export function BaoTriTool({
                             <div>
                               <span className="font-normal text-slate-800">{g.totalMays}</span>
                               {g.stoppedCount > 0 && (
-                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-normal" title={`${g.stoppedCount} máy có tạm dừng lẻ`}>
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 t3 font-normal" title={`${g.stoppedCount} máy có tạm dừng lẻ`}>
                                   {g.stoppedCount} dừng
                                 </span>
                               )}
                             </div>
                             {g.hdbtCount > 0 && g.mfCount > 0 ? (
-                              <div className="text-[10.5px] text-slate-400">{g.hdbtCount} HĐBT · {g.mfCount} MF</div>
+                              <div className="t2 text-slate-400">{g.hdbtCount} HĐBT · {g.mfCount} MF</div>
                             ) : g.contracts.length > 1 ? (
-                              <div className="text-[10.5px] text-slate-400">{g.contracts.length} kỳ {g.primary.loai_hd}</div>
+                              <div className="t2 text-slate-400">{g.contracts.length} kỳ {g.primary.loai_hd}</div>
                             ) : null}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {g.trangThai === 'ket_thuc' ? (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-normal bg-slate-100 text-slate-500 border border-slate-200">Đã kết thúc</span>
+                                <span className="px-2 py-0.5 rounded-full t2 font-normal bg-slate-100 text-slate-500 border border-slate-200">Đã kết thúc</span>
                               ) : st ? (
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[11px] font-normal border ${st.cls}`}
+                                  className={`px-2 py-0.5 rounded-full t2 font-normal border ${st.cls}`}
                                   title={g.periods.length > 1 ? `Hết hạn sớm nhất: ${st.label}` : `Hết hạn ${st.label}`}
                                 >
                                   {st.note}
                                 </span>
                               ) : null}
                               {g.tamHoanTu && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-normal bg-amber-50 text-amber-700 border border-amber-200">
+                                <span className="px-2 py-0.5 rounded-full t2 font-normal bg-amber-50 text-amber-700 border border-amber-200">
                                   Hoãn {fmtThang(g.tamHoanTu)}{g.tamHoanDen ? `→${fmtThang(g.tamHoanDen)}` : ''}
                                 </span>
                               )}
@@ -1886,7 +1886,7 @@ export function BaoTriTool({
                         <td className="px-3 py-2 font-normal text-slate-800">{r.c.ten_khach_hang}</td>
                         <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{r.c.model || '—'}</td>
                         <td className="px-3 py-2 whitespace-nowrap">
-                          {st ? <span className={`px-2 py-0.5 rounded-full text-[11px] font-normal border ${st.cls}`}>{st.label}</span> : '—'}
+                          {st ? <span className={`px-2 py-0.5 rounded-full t2 font-normal border ${st.cls}`}>{st.label}</span> : '—'}
                         </td>
                         {r.cells.map((cell, i) => (
                           <td key={i} className={`px-1 py-2 text-center font-medium ${cell === CELL_DA_LAM ? 'text-emerald-600' : cell === CELL_THIEU ? 'text-amber-600' : cell === CELL_CHUA_TOI ? 'text-slate-300' : 'text-slate-400'}`}>{cell}</td>
@@ -1927,13 +1927,13 @@ export function BaoTriTool({
                 <div key={hd.id} className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] border ${hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                      <span className={`px-2 py-0.5 rounded-full t3 border ${hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
                         {hd.loai_hd}
                       </span>
                       <span className="font-mono text-slate-700">{fmtDate(hd.ngay_bat_dau)} → {fmtDate(hd.ngay_ket_thuc)}</span>
                       <span className="text-slate-400">({hd.soct_hdbt_may?.length || 0} máy)</span>
                     </div>
-                    {hd.so_hddv && <div className="font-mono text-[11px] text-slate-400 mt-0.5">HĐ {hd.so_hddv}</div>}
+                    {hd.so_hddv && <div className="font-mono t2 text-slate-400 mt-0.5">HĐ {hd.so_hddv}</div>}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
