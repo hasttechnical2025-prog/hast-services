@@ -10,7 +10,7 @@ export default function ChamSocKhPage() {
   const { notify, toastNode } = useToast()
   return (
     <>
-      <CskhTool role={user?.role || 'admin'} showNotification={notify} />
+      <CskhTool role={user?.role || ''} showNotification={notify} />
       {toastNode}
     </>
   )

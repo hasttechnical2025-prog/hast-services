@@ -25,15 +25,15 @@ export async function GET(request: Request) {
     }
 
     const res = await syncCskhFromPhieu()
-    const luc = new Date(Date.now() + 7 * 3600 * 1000).toISOString()
+    const luc = new Date().toISOString()
     await supabaseAdmin.from('soct_cau_hinh').upsert({ khoa: 'cskh_sync_phieu_luc', gia_tri: luc }, { onConflict: 'khoa' })
     clearCauHinhCache()
     await logCronRun('sync-cskh', 'ok', source, res)
     await broadcastCskhChanged()
     return NextResponse.json({ success: true, ...res })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error cron sync-cskh:', error)
-    await logCronRun('sync-cskh', 'error', 'cron', { error: error.message }).catch(() => {})
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    await logCronRun('sync-cskh', 'error', 'cron', { error: error instanceof Error ? error.message : String(error) }).catch(() => {})
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi máy chủ' }, { status: 500 })
   }
 }
