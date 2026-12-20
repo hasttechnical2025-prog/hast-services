@@ -3,27 +3,31 @@ import { useRef, useState } from 'react'
 import { Download, Upload, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-// Công cụ Nhập/Xuất Excel (.xlsx) dùng chung — port NGUYÊN từ admin.
-export type ExcelCol = { header: string; key: string; toCsv?: (v: any) => string; parse?: (raw: string) => any }
+// Công cụ Nhập/Xuất Excel (.xlsx) dùng chung.
+export type ExcelCol = { header: string; key: string; toCsv?: (v: string | null | undefined) => string; parse?: (raw: string) => unknown }
+
+type ExcelRow = Record<string, unknown>
 
 export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requiredKeys, unit, onSuccess, showNotification, exportLabel = 'Xuất Excel' }: {
-  columns: ExcelCol[]; rows: any[]; filename: string; endpoint: string; payloadKey: string;
+  columns: ExcelCol[]; rows: ExcelRow[]; filename: string; endpoint: string; payloadKey: string;
   requiredKeys: string[]; unit: string; onSuccess: () => void; showNotification: (type: 'success' | 'error', msg: string) => void; exportLabel?: string
 }) {
-  const [parsed, setParsed] = useState<any[] | null>(null)
+  const [parsed, setParsed] = useState<ExcelRow[] | null>(null)
   const [importing, setImporting] = useState(false)
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const cellText = (r: any, c: ExcelCol) => c.toCsv ? c.toCsv(r[c.key]) : (r[c.key] ?? '')
-  const exportVal = (r: any, c: ExcelCol) => c.toCsv ? c.toCsv(r[c.key]) : (r[c.key] == null ? '' : r[c.key])
-  const cellToStr = (v: any): string => {
+  const toStrOrUndef = (v: unknown): string | null | undefined => (v === undefined ? undefined : v == null ? null : String(v))
+  const cellText = (r: ExcelRow, c: ExcelCol) => c.toCsv ? c.toCsv(toStrOrUndef(r[c.key])) : String(r[c.key] ?? '')
+  const exportVal = (r: ExcelRow, c: ExcelCol) => c.toCsv ? c.toCsv(toStrOrUndef(r[c.key])) : (r[c.key] == null ? '' : r[c.key])
+  const cellToStr = (v: unknown): string => {
     if (v == null) return ''
     if (v instanceof Date) return `${String(v.getDate()).padStart(2, '0')}/${String(v.getMonth() + 1).padStart(2, '0')}/${v.getFullYear()}`
     if (typeof v === 'object') {
-      if ('text' in v) return String((v as any).text)
-      if ('result' in v) return String((v as any).result)
-      if ('richText' in v) return (v as any).richText.map((t: any) => t.text).join('')
+      const obj = v as { text?: unknown; result?: unknown; richText?: Array<{ text?: string }> }
+      if ('text' in obj && obj.text != null) return String(obj.text)
+      if ('result' in obj && obj.result != null) return String(obj.result)
+      if (Array.isArray(obj.richText)) return obj.richText.map(t => t.text || '').join('')
       return ''
     }
     return String(v)
@@ -32,8 +36,8 @@ export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requi
   const exportExcel = async () => {
     setBusy(true)
     try {
-      const mod: any = await import('exceljs')
-      const ExcelJS = mod.default ?? mod
+      const mod = await import('exceljs')
+      const ExcelJS = (mod as unknown as { default?: typeof mod }).default ?? mod
       const wb = new ExcelJS.Workbook()
       const ws = wb.addWorksheet('Data')
       const head = ws.addRow(columns.map(c => c.header)); head.font = { bold: true }
@@ -41,8 +45,9 @@ export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requi
       columns.forEach((c, i) => { ws.getColumn(i + 1).width = Math.max(12, c.header.length + 4) })
       const buf = await wb.xlsx.writeBuffer()
       const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      const vnDate = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10)
       const url = URL.createObjectURL(blob); const a = document.createElement('a')
-      a.href = url; a.download = `${filename}-${new Date().toISOString().split('T')[0]}.xlsx`; a.click(); URL.revokeObjectURL(url)
+      a.href = url; a.download = `${filename}-${vnDate}.xlsx`; a.click(); URL.revokeObjectURL(url)
     } catch { showNotification('error', 'Không tạo được file Excel.') }
     finally { setBusy(false) }
   }
@@ -51,25 +56,25 @@ export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requi
     const file = e.target.files?.[0]; if (!file) return
     setBusy(true)
     try {
-      const mod: any = await import('exceljs')
-      const ExcelJS = mod.default ?? mod
+      const mod = await import('exceljs')
+      const ExcelJS = (mod as unknown as { default?: typeof mod }).default ?? mod
       const wb = new ExcelJS.Workbook()
       await wb.xlsx.load(await file.arrayBuffer())
       const ws = wb.worksheets[0]
       if (!ws) { showNotification('error', 'File Excel không có dữ liệu.'); setParsed(null); return }
       const grid: string[][] = []
-      ws.eachRow({ includeEmpty: false }, (row: any) => {
-        const vals = row.values as any[]
+      ws.eachRow({ includeEmpty: false }, (row) => {
+        const vals = row.values as unknown[]
         grid.push(columns.map((_, i) => cellToStr(vals[i + 1])))
       })
       if (grid.length < 2) { showNotification('error', 'File Excel trống hoặc chỉ có dòng tiêu đề.'); setParsed(null); return }
       const headers = grid[0].map(h => h.trim().toLowerCase())
       const colIdx = columns.map(c => headers.indexOf(c.header.toLowerCase()))
-      const recs: any[] = []
+      const recs: ExcelRow[] = []
       for (let i = 1; i < grid.length; i++) {
         const line = grid[i]
         if (!line.some(c => c.trim() !== '')) continue
-        const obj: any = {}
+        const obj: ExcelRow = {}
         columns.forEach((c, ci) => {
           const raw = ((colIdx[ci] >= 0 ? line[colIdx[ci]] : line[ci]) ?? '').trim()
           obj[c.key] = c.parse ? c.parse(raw) : (raw || null)

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole, requireTab } from '@/lib/session'
 import { broadcastKhoChanged } from '@/lib/realtime'
+import { logAudit } from '@/lib/audit'
 
 // Lấy danh sách hàng hóa trong kho
 export async function GET() {
@@ -20,13 +21,13 @@ export async function GET() {
       .range(from, to))
 
     return NextResponse.json({ data })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching inventory:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi tải kho hàng' }, { status: 500 })
   }
 }
 
-// Thêm hàng hóa mới hoặc cập nhật tồn kho (nếu cần cho dropdown tùy biến)
+// Thêm hàng hóa mới hoặc cập nhật tồn kho (theo quyền tab kho_hang.ton_kho)
 export async function POST(request: Request) {
   try {
     const session = await requireTab('kho_hang', 'kho_hang.ton_kho')
@@ -37,32 +38,40 @@ export async function POST(request: Request) {
     const body = await request.json()
     const { ma_hang, ten_hang, model, hang, ton_kho, ngung_su_dung, ma_thay_the } = body
 
-    if (!ma_hang || !ten_hang) {
+    const Aup = String(ma_hang || '').trim().toUpperCase()
+    const tenClean = String(ten_hang || '').trim()
+    if (!Aup || !tenClean) {
       return NextResponse.json({ error: 'Thiếu mã hàng hoặc tên hàng' }, { status: 400 })
     }
 
     // Mã tương đương: danh sách phân tách bằng dấu phẩy, chuẩn hóa IN HOA, bỏ trùng.
-    const parseList = (s: any) => [...new Set(String(s || '').split(',').map(t => t.trim().toUpperCase()).filter(Boolean))]
+    const parseList = (s: unknown) => [...new Set(String(s || '').split(',').map(t => t.trim().toUpperCase()).filter(Boolean))]
     const fmtList = (arr: string[]) => (arr.length ? arr.join(', ') : null)
-    const Aup = String(ma_hang).trim().toUpperCase()
     const newList = parseList(ma_thay_the).filter(c => c !== Aup) // loại chính nó
 
-    // Danh sách cũ của mã này (để biết mã nào thêm / gỡ khi đồng bộ 2 chiều).
-    const { data: cur } = await supabaseAdmin.from('soct_kho_hang').select('ma_thay_the').eq('ma_hang', ma_hang).maybeSingle()
+    const tonNum = Number(ton_kho)
+    const tonClean = Number.isFinite(tonNum) ? Math.trunc(tonNum) : 0
+
+    // Bản ghi cũ của mã này (để đồng bộ 2 chiều mã tương đương & ghi audit log thay đổi tồn).
+    const { data: cur } = await supabaseAdmin
+      .from('soct_kho_hang')
+      .select('ma_hang, ten_hang, ton_kho, ma_thay_the, ngung_su_dung')
+      .eq('ma_hang', Aup)
+      .maybeSingle()
     const oldList = parseList(cur?.ma_thay_the)
 
     const { data, error } = await supabaseAdmin
       .from('soct_kho_hang')
       .upsert({
-        ma_hang,
-        ten_hang,
-        model: model || null,
-        hang: hang || null,
-        ton_kho: ton_kho || 0,
+        ma_hang: Aup,
+        ten_hang: tenClean,
+        model: model ? String(model).trim() : null,
+        hang: hang ? String(hang).trim() : null,
+        ton_kho: tonClean,
         ngung_su_dung: !!ngung_su_dung,
         ma_thay_the: fmtList(newList)
       })
-      .select()
+      .select('ma_hang, ten_hang, model, hang, ton_kho, nguong_dat, ngung_su_dung, ma_thay_the')
       .single()
 
     if (error) throw error
@@ -84,15 +93,20 @@ export async function POST(request: Request) {
       }
     }
 
+    const detail = cur
+      ? `${Aup} (${tenClean})${Number(cur.ton_kho) !== tonClean ? ` · tồn ${cur.ton_kho} → ${tonClean}` : ''}${!!cur.ngung_su_dung !== !!ngung_su_dung ? ` · ${ngung_su_dung ? 'ngưng dùng' : 'dùng lại'}` : ''}`
+      : `${Aup} (${tenClean}) · tồn ${tonClean}`
+    await logAudit(session, cur ? 'kho_sua' : 'kho_them', detail)
+
     await broadcastKhoChanged()
     return NextResponse.json({ data })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error updating inventory item:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi lưu kho hàng' }, { status: 500 })
   }
 }
 
-// Xóa hàng hóa khỏi kho hàng
+// Xóa 1 mã hàng khỏi kho hàng (theo quyền tab kho_hang.ton_kho — cấm xóa toàn bộ kho)
 export async function DELETE(request: Request) {
   try {
     const session = await requireTab('kho_hang', 'kho_hang.ton_kho')
@@ -101,25 +115,47 @@ export async function DELETE(request: Request) {
     }
 
     const { searchParams } = new URL(request.url)
-    const ma_hang = searchParams.get('ma_hang')
-    const all = searchParams.get('all') === '1'
+    const ma_hang = String(searchParams.get('ma_hang') || '').trim().toUpperCase()
 
-    if (!all && !ma_hang) {
-      return NextResponse.json({ error: 'Thiếu mã hàng' }, { status: 400 })
+    if (!ma_hang) {
+      return NextResponse.json({ error: 'Thiếu mã hàng cần xóa' }, { status: 400 })
     }
 
-    // Xóa cứng: toàn bộ (khi nhập lại dữ liệu) hoặc theo một mã
-    const query = supabaseAdmin.from('soct_kho_hang').delete()
-    const { error } = all
-      ? await query.not('ma_hang', 'is', null)
-      : await query.eq('ma_hang', ma_hang)
+    // Đọc thông tin trước khi xóa để dọn liên kết mã tương đương 2 chiều & ghi audit log.
+    const { data: cur } = await supabaseAdmin
+      .from('soct_kho_hang')
+      .select('ma_hang, ten_hang, ton_kho, ma_thay_the')
+      .eq('ma_hang', ma_hang)
+      .maybeSingle()
+
+    const { error } = await supabaseAdmin
+      .from('soct_kho_hang')
+      .delete()
+      .eq('ma_hang', ma_hang)
 
     if (error) throw error
 
+    // Gỡ mã vừa xóa khỏi ma_thay_the của các mã tương đương để tránh mã ma.
+    const parseList = (s: unknown) => [...new Set(String(s || '').split(',').map(t => t.trim().toUpperCase()).filter(Boolean))]
+    const fmtList = (arr: string[]) => (arr.length ? arr.join(', ') : null)
+    const linked = parseList(cur?.ma_thay_the).filter(c => c !== ma_hang)
+    if (linked.length) {
+      const { data: rows } = await supabaseAdmin.from('soct_kho_hang').select('ma_hang, ma_thay_the').in('ma_hang', linked)
+      for (const b of (rows || [])) {
+        const bList = parseList(b.ma_thay_the)
+        const next = bList.filter(c => c !== ma_hang)
+        if (next.length !== bList.length) {
+          await supabaseAdmin.from('soct_kho_hang').update({ ma_thay_the: fmtList(next) }).eq('ma_hang', b.ma_hang)
+        }
+      }
+    }
+
+    await logAudit(session, 'kho_xoa', `${ma_hang}${cur ? ` (${cur.ten_hang}, tồn ${cur.ton_kho})` : ''}`)
+
     await broadcastKhoChanged()
     return NextResponse.json({ success: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error deleting inventory item:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi xóa mã hàng' }, { status: 500 })
   }
 }
