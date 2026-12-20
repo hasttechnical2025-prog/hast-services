@@ -59,7 +59,7 @@ const thangOf = (m: PhiBtMay) => {
 const ttExactOf = (m: PhiBtMay) => (Number(m.don_gia_bt) || 0) * thangOf(m) / 12
 const tongOf = (c: PhiBtContract) => Math.round(c.mays.reduce((s, m) => s + ttExactOf(m), 0))
 
-function DonGiaInput({ value, onChange }: { value: number | null; onChange: (n: number | null) => void }) {
+function DonGiaInput({ value, onChange, heightClass = 'h-8' }: { value: number | null; onChange: (n: number | null) => void; heightClass?: string }) {
   const [editing, setEditing] = useState(false)
   const [raw, setRaw] = useState('')
   return (
@@ -68,7 +68,7 @@ function DonGiaInput({ value, onChange }: { value: number | null; onChange: (n: 
       inputMode="decimal"
       placeholder="0"
       title="Đơn giá/máy/năm (chưa VAT) — nhập được số lẻ tối đa 5 chữ số thập phân"
-      className="h-8 bg-white text-right text-xs font-mono"
+      className={`${heightClass} bg-white text-right text-xs font-mono`}
       onFocus={() => { setRaw(value != null ? String(value) : ''); setEditing(true) }}
       onChange={e => setRaw(e.target.value.replace(/[^\d.,]/g, ''))}
       onBlur={() => { setEditing(false); onChange(parseDecMoney(raw)) }}
@@ -84,7 +84,7 @@ function SoThangCell({ value, auto, onChange }: { value: number | null; auto: nu
         value={manual ? String(value) : ''}
         placeholder={String(auto)}
         inputMode="numeric"
-        className={`h-8 bg-white text-center text-xs ${manual ? 'w-14 text-blue-600 font-semibold border-blue-300' : 'w-[68px] text-slate-400'}`}
+        className={`h-8 bg-white text-center text-xs ${manual ? 'w-14 text-blue-600 font-medium border-blue-300' : 'w-[68px] text-slate-400'}`}
         title={manual ? 'Ép tay — bấm ↺ để về tự tính' : 'Trống = tự tính theo kỳ HĐ & lịch tạm dừng; gõ số để ép tay (0..24)'}
         onChange={e => { const d = e.target.value.replace(/[^\d]/g, ''); onChange(d ? Math.min(24, Number(d)) : null) }}
       />
@@ -93,6 +93,7 @@ function SoThangCell({ value, auto, onChange }: { value: number | null; auto: nu
           type="button"
           onClick={() => onChange(null)}
           title="Về tự tính theo kỳ HĐ"
+          aria-label="Về tự tính theo kỳ HĐ"
           className="h-7 w-7 shrink-0 flex items-center justify-center rounded-md border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-50"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -107,7 +108,7 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [billFilter, setBillFilter] = useState<'unbilled' | 'billed' | 'all'>('unbilled')
-  const [sortField, setSortField] = useState<'khach' | 'so_hddv' | 'ky' | 'so_may' | 'thanh_tien'>('ky')
+  const [sortField, setSortField] = useState<'khach' | 'so_hddv' | 'ky' | 'so_may' | 'so_bt' | 'thanh_tien'>('ky')
   const [sortAsc, setSortAsc] = useState(true)
 
   // Modal chỉnh giá / số HĐDV / số tháng (Office được phép)
@@ -196,6 +197,11 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
       else if (sortField === 'so_hddv') cmp = (a.so_hddv || 'zzz').localeCompare(b.so_hddv || 'zzz', 'vi', { numeric: true })
       else if (sortField === 'ky') cmp = a.ngay_ket_thuc.localeCompare(b.ngay_ket_thuc)
       else if (sortField === 'so_may') cmp = a.mays.length - b.mays.length
+      else if (sortField === 'so_bt') {
+        const rA = a.so_theo_hd > 0 ? a.so_da_lam / a.so_theo_hd : -1
+        const rB = b.so_theo_hd > 0 ? b.so_da_lam / b.so_theo_hd : -1
+        cmp = rA - rB || (a.so_da_lam - b.so_da_lam)
+      }
       else if (sortField === 'thanh_tien') cmp = ttA - ttB
       if (cmp === 0) cmp = a.ten_khach.localeCompare(b.ten_khach, 'vi')
       return cmp * dir
@@ -207,7 +213,7 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
 
   const handleSort = (f: typeof sortField) => {
     if (sortField === f) setSortAsc(p => !p)
-    else { setSortField(f); setSortAsc(f === 'thanh_tien' || f === 'so_may' ? false : true) }
+    else { setSortField(f); setSortAsc(f === 'thanh_tien' || f === 'so_may' || f === 'so_bt' ? false : true) }
   }
 
   const openEditPricing = (c: PhiBtContract) => {
@@ -251,7 +257,7 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
 
   const openBillModal = (c: PhiBtContract) => {
     if (!c.so_hddv.trim()) {
-      showNotification('error', 'Cần bấm "Giá / Số HĐ" để điền Số HĐDV trước khi đẩy Kanban.')
+      showNotification('error', 'Cần bấm Cấu hình giá / Số HĐ để điền Số HĐDV trước khi đẩy Kanban.')
       return
     }
     const priced = c.mays.filter(m => Number(m.don_gia_bt) > 0)
@@ -342,8 +348,8 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
         paged={filtered.length > 0 ? paged : undefined}
         unit="hợp đồng"
         aboveTable={
-          <div className="rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-xs px-3 py-2">
-            ℹ️ Danh sách đọc trực tiếp từ <b>Hợp đồng Bảo trì (HĐBT)</b> — mỗi dòng là 1 kỳ hợp đồng (hỗ trợ vắt ngang 2 năm). Office bấm <b>Giá / Số HĐ</b> để nhập Số HĐDV, Ngày ký, Đơn giá &amp; Số tháng rồi <b>Đẩy Kanban</b>.
+          <div className="rounded-lg bg-blue-50 border border-blue-200 text-blue-800 t2 px-3 py-2">
+            ℹ️ Danh sách đọc trực tiếp từ <span className="font-medium">Hợp đồng Bảo trì (HĐBT)</span> — mỗi dòng là 1 kỳ hợp đồng. Bấm <span className="font-medium">Cấu hình giá / Số HĐ</span> để nhập Số HĐDV, Ngày ký, Đơn giá &amp; Số tháng, rồi bấm <span className="font-medium">Đẩy Kanban</span>.
           </div>
         }
         toolbar={
@@ -376,8 +382,12 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
               <th onClick={() => handleSort('ky')} className="px-3 py-2.5 cursor-pointer hover:bg-slate-100 whitespace-nowrap">
                 <span className="inline-flex items-center gap-1">Kỳ hợp đồng {sortField === 'ky' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</span>
               </th>
-              <th onClick={() => handleSort('so_may')} className="px-3 py-2.5 text-center cursor-pointer hover:bg-slate-100 whitespace-nowrap">Máy</th>
-              <th className="px-3 py-2.5 text-center whitespace-nowrap">Sổ bảo trì</th>
+              <th onClick={() => handleSort('so_may')} className="px-3 py-2.5 text-center cursor-pointer hover:bg-slate-100 whitespace-nowrap">
+                <span className="inline-flex items-center gap-1 justify-center">Máy {sortField === 'so_may' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</span>
+              </th>
+              <th onClick={() => handleSort('so_bt')} className="px-3 py-2.5 text-center cursor-pointer hover:bg-slate-100 whitespace-nowrap">
+                <span className="inline-flex items-center gap-1 justify-center">Sổ bảo trì {sortField === 'so_bt' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</span>
+              </th>
               <th onClick={() => handleSort('thanh_tien')} className="px-3 py-2.5 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap">
                 <span className="inline-flex items-center gap-1 justify-end">Thành tiền (trước VAT) {sortField === 'thanh_tien' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</span>
               </th>
@@ -396,43 +406,55 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
               return (
                 <tr key={c.id} className="hover:bg-slate-50">
                   <td className="px-3 py-2.5 font-mono whitespace-nowrap">
-                    {c.so_hddv ? <span className="font-semibold text-slate-800">{c.so_hddv}</span> : <span className="font-sans italic text-amber-600">Chưa nhập số</span>}
-                    {c.ngay_ky_hddv && <div className="text-[10.5px] text-slate-400">Ký {fmtDate(c.ngay_ky_hddv)}</div>}
+                    {c.so_hddv ? <span className="text-slate-800">{c.so_hddv}</span> : <span className="font-sans italic text-amber-600">Chưa nhập số</span>}
+                    {c.ngay_ky_hddv && <div className="font-sans t2 text-slate-400">Ký {fmtDate(c.ngay_ky_hddv)}</div>}
                   </td>
                   <td className="px-3 py-2.5">
-                    <div className="font-semibold text-slate-800">{c.ten_khach}</div>
-                    {c.ma_khach_cum && <div className="text-[11px] text-slate-400 font-mono">Cụm {c.ma_khach_cum}</div>}
+                    <div className="text-slate-800">{c.ten_khach}</div>
+                    {c.ma_khach_cum && <div className="t2 text-slate-400 font-mono">Cụm {c.ma_khach_cum}</div>}
                   </td>
-                  <td className="px-3 py-2.5 font-mono whitespace-nowrap">
+                  <td className="px-3 py-2.5 font-mono whitespace-nowrap text-slate-700">
                     <div>{fmtDate(c.ngay_bat_dau)} → {fmtDate(c.ngay_ket_thuc)}</div>
-                    {c.trang_thai === 'ket_thuc' && <span className="font-sans text-[10px] text-slate-400">kỳ cũ</span>}
+                    {c.trang_thai === 'ket_thuc' && <span className="font-sans t3 text-slate-400">kỳ cũ</span>}
                   </td>
                   <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                    <div className="font-bold text-slate-800">{c.mays.length}</div>
-                    {thieuThang > 0 && <div className="text-[10px] text-amber-700">{thieuThang} máy lẻ tháng</div>}
+                    <div className="text-slate-800">{c.mays.length}</div>
+                    {thieuThang > 0 && <div className="t3 text-amber-700">{thieuThang} máy lẻ tháng</div>}
                   </td>
                   <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${duSo ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                    <span className={`px-2 py-0.5 rounded-full t2 font-normal border ${duSo ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
                       {c.so_da_lam} / {c.so_theo_hd} lượt
                     </span>
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
-                    {tt > 0 ? <b className="text-slate-800">{fmtMoney(tt)} đ</b> : <span className="text-slate-300 font-sans italic">Chưa có giá</span>}
+                    {tt > 0 ? <span className="text-slate-800">{fmtMoney(tt)} đ</span> : <span className="text-slate-300 font-sans italic">Chưa có giá</span>}
                   </td>
                   <td className="px-3 py-2.5 text-center whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
                       {c.billed ? (
-                        <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="px-2 py-0.5 rounded-full t2 font-normal bg-emerald-50 text-emerald-700 border border-emerald-200">
                           {c.billed.so_hoa_don ? `Đã xuất HĐ · ${c.billed.so_hoa_don}` : (c.billed.trang_thai_hd || 'Đã đẩy Kanban')}
                         </span>
                       ) : (
                         <>
-                          <Button size="sm" variant="outline" onClick={() => openEditPricing(c)} className="h-7 px-2.5 text-[11px] gap-1">
-                            <SlidersHorizontal className="w-3 h-3" /> Giá / Số HĐ
-                          </Button>
-                          <Button size="sm" onClick={() => openBillModal(c)} className="h-7 px-2.5 text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-700">
-                            <Send className="w-3 h-3" /> Đẩy Kanban
-                          </Button>
+                          <button
+                            type="button"
+                            onClick={() => openEditPricing(c)}
+                            title="Cấu hình giá & Số HĐ"
+                            aria-label="Cấu hình giá & Số HĐ"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200 transition"
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openBillModal(c)}
+                            title="Đẩy Kanban"
+                            aria-label="Đẩy Kanban"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                          </button>
                         </>
                       )}
                     </div>
@@ -451,15 +473,15 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold text-slate-800">Cấu hình phí bảo trì — {editHd.ten_khach}</h3>
-                <p className="text-xs text-slate-500">Kỳ HĐ: <b>{fmtDate(editHd.ngay_bat_dau)} → {fmtDate(editHd.ngay_ket_thuc)}</b> (do Admin quản lý)</p>
+                <p className="t2 text-slate-500">Kỳ HĐ: {fmtDate(editHd.ngay_bat_dau)} → {fmtDate(editHd.ngay_ket_thuc)}</p>
               </div>
-              <button onClick={() => setEditHd(null)} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
+              <button onClick={() => setEditHd(null)} className="text-slate-400 hover:text-slate-700" aria-label="Đóng"><X className="w-5 h-5" /></button>
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
                 <div className="space-y-1">
-                  <label className="font-semibold text-slate-600">Số HĐDV</label>
+                  <label className="block font-medium text-slate-600">Số HĐDV</label>
                   <Input
                     value={editHd.so_hddv}
                     onChange={e => setEditHd(prev => prev ? { ...prev, so_hddv: e.target.value } : prev)}
@@ -468,7 +490,7 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="font-semibold text-slate-600">Ngày ký HĐDV</label>
+                  <label className="block font-medium text-slate-600">Ngày ký HĐDV</label>
                   <DateField
                     value={editHd.ngay_ky_hddv}
                     onChange={v => setEditHd(prev => prev ? { ...prev, ngay_ky_hddv: v } : prev)}
@@ -477,13 +499,13 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="font-semibold text-slate-600">Áp nhanh 1 đơn giá cho cả HĐ</label>
+                  <label className="block font-medium text-slate-600">Áp nhanh 1 đơn giá cho cả HĐ</label>
                   <div className="flex gap-1.5">
-                    <DonGiaInput value={bulkPrice} onChange={setBulkPrice} />
+                    <DonGiaInput value={bulkPrice} onChange={setBulkPrice} heightClass="h-9" />
                     <Button
                       type="button"
                       variant="outline"
-                      className="h-8 px-2.5 text-xs shrink-0"
+                      className="h-9 px-2.5 text-xs shrink-0"
                       disabled={bulkPrice == null}
                       onClick={() => setEditHd(prev => prev ? { ...prev, mays: prev.mays.map(m => ({ ...m, don_gia_bt: bulkPrice })) } : prev)}
                     >
@@ -499,50 +521,51 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
                     <tr>
                       <th className="px-3 py-2">Mã máy</th>
                       <th className="px-3 py-2">Model / Ghi chú</th>
-                      <th className="px-3 py-2 text-center">Sổ BT</th>
                       <th className="px-3 py-2 text-center w-28">Số tháng</th>
-                      <th className="px-3 py-2 text-right w-36">Đơn giá/năm (trước VAT)</th>
+                      <th className="px-3 py-2 text-right w-40">Đơn giá/năm (trước VAT)</th>
                       <th className="px-3 py-2 text-right">Thành tiền</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {editHd.mays.map((m, idx) => (
-                      <tr key={m.id}>
-                        <td className="px-3 py-2 font-mono font-semibold text-slate-800 whitespace-nowrap">{m.ma_may}</td>
-                        <td className="px-3 py-2">
-                          <div className="text-slate-700">{m.model || '—'}</div>
-                          {(m.bat_dau_tu_thang || m.tam_dung_tu_thang || m.ghi_chu_bao_tri) && (
-                            <div className="text-[11px] text-slate-400">
-                              {m.bat_dau_tu_thang ? `Lắp ${fmtThang(m.bat_dau_tu_thang)} · ` : ''}
-                              {m.tam_dung_tu_thang ? `Dừng ${fmtThang(m.tam_dung_tu_thang)}${m.tam_dung_den_thang ? `→${fmtThang(m.tam_dung_den_thang)}` : ''} · ` : ''}
-                              {m.ghi_chu_bao_tri || ''}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-center whitespace-nowrap text-slate-500">{m.da_lam}/{m.theo_hd}</td>
-                        <td className="px-3 py-2">
-                          <SoThangCell
-                            value={m.so_thang_bt}
-                            auto={m.thang_hieu_luc}
-                            onChange={n => setEditHd(prev => prev ? { ...prev, mays: prev.mays.map((x, i) => (i === idx ? { ...x, so_thang_bt: n } : x)) } : prev)}
-                          />
-                        </td>
-                        <td className="px-3 py-2">
-                          <DonGiaInput
-                            value={m.don_gia_bt}
-                            onChange={n => setEditHd(prev => prev ? { ...prev, mays: prev.mays.map((x, i) => (i === idx ? { ...x, don_gia_bt: n } : x)) } : prev)}
-                          />
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono font-semibold text-slate-800 whitespace-nowrap">
-                          {fmtMoney(Math.round(ttExactOf(m)))} đ
-                        </td>
-                      </tr>
-                    ))}
+                    {editHd.mays.map((m, idx) => {
+                      const noteParts = [
+                        m.bat_dau_tu_thang ? `Lắp ${fmtThang(m.bat_dau_tu_thang)}` : '',
+                        m.tam_dung_tu_thang ? `Dừng ${fmtThang(m.tam_dung_tu_thang)}${m.tam_dung_den_thang ? `→${fmtThang(m.tam_dung_den_thang)}` : ''}` : '',
+                        m.ghi_chu_bao_tri || '',
+                      ].filter(Boolean)
+                      return (
+                        <tr key={m.id}>
+                          <td className="px-3 py-2 font-mono text-slate-800 whitespace-nowrap">{m.ma_may}</td>
+                          <td className="px-3 py-2">
+                            <div className="text-slate-700">{m.model || '—'}</div>
+                            {noteParts.length > 0 && (
+                              <div className="t2 text-slate-400">{noteParts.join(' · ')}</div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <SoThangCell
+                              value={m.so_thang_bt}
+                              auto={m.thang_hieu_luc}
+                              onChange={n => setEditHd(prev => prev ? { ...prev, mays: prev.mays.map((x, i) => (i === idx ? { ...x, so_thang_bt: n } : x)) } : prev)}
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <DonGiaInput
+                              value={m.don_gia_bt}
+                              onChange={n => setEditHd(prev => prev ? { ...prev, mays: prev.mays.map((x, i) => (i === idx ? { ...x, don_gia_bt: n } : x)) } : prev)}
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-800 whitespace-nowrap">
+                            {fmtMoney(Math.round(ttExactOf(m)))} đ
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
 
-              <div className="text-right text-sm font-bold text-blue-700">
+              <div className="text-right text-sm font-semibold text-blue-700">
                 Tổng cộng (trước VAT): {fmtMoney(Math.round(editHd.mays.reduce((s, m) => s + ttExactOf(m), 0)))} đ
               </div>
             </div>
@@ -564,16 +587,16 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold text-slate-800">Đẩy phí bảo trì sang Kanban</h3>
-                <p className="text-xs text-slate-500">
-                  <b>{billModal.hd.ten_khach}</b> · HĐ <span className="font-mono">{billModal.hd.so_hddv}</span> ({fmtDate(billModal.hd.ngay_bat_dau)} → {fmtDate(billModal.hd.ngay_ket_thuc)})
+                <p className="t2 text-slate-500">
+                  <span className="text-slate-700">{billModal.hd.ten_khach}</span> · HĐ <span className="font-mono">{billModal.hd.so_hddv}</span> ({fmtDate(billModal.hd.ngay_bat_dau)} → {fmtDate(billModal.hd.ngay_ket_thuc)})
                 </p>
               </div>
-              <button onClick={() => setBillModal(null)} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
+              <button onClick={() => setBillModal(null)} className="text-slate-400 hover:text-slate-700" aria-label="Đóng"><X className="w-5 h-5" /></button>
             </div>
 
             <div className="p-5 overflow-y-auto space-y-3 text-xs">
               <div className="space-y-1">
-                <label className="font-semibold text-slate-600">Kiểu lập dòng hóa đơn</label>
+                <label className="block font-medium text-slate-600">Kiểu lập dòng hóa đơn</label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {([
                     ['theo_may', 'Theo máy', !billModal.theoMayOk],
@@ -586,7 +609,7 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
                       type="button"
                       disabled={dis}
                       onClick={() => setBillModal(b => b ? { ...b, kieu: k, dvt: k === 'theo_may' ? 'Máy' : k === 'tuy_chinh' ? 'Lần' : 'Năm' } : b)}
-                      className={`h-8 rounded-md border text-xs font-semibold transition disabled:opacity-40 ${
+                      className={`h-8 rounded-md border text-xs font-medium transition disabled:opacity-40 ${
                         billModal.kieu === k ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                       }`}
                     >
@@ -598,7 +621,7 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
 
               {billModal.kieu === 'moi_may' ? (
                 <div className="space-y-1">
-                  <label className="font-semibold text-slate-600">Tiền tố tên dòng (sẽ tự ghép + model từng máy)</label>
+                  <label className="block font-medium text-slate-600">Tiền tố tên dòng (sẽ tự ghép + model từng máy)</label>
                   <textarea
                     rows={3}
                     value={billModal.tien_to}
@@ -608,7 +631,7 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
                 </div>
               ) : (
                 <div className="space-y-1">
-                  <label className="font-semibold text-slate-600">Nội dung dòng dịch vụ trên hóa đơn</label>
+                  <label className="block font-medium text-slate-600">Nội dung dòng dịch vụ trên hóa đơn</label>
                   <textarea
                     rows={3}
                     value={billModal.ten_dong}
@@ -621,15 +644,15 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
               {billModal.kieu === 'tuy_chinh' ? (
                 <div className="grid grid-cols-3 gap-2">
                   <div className="space-y-1">
-                    <label className="font-semibold text-slate-600">ĐVT</label>
+                    <label className="block font-medium text-slate-600">ĐVT</label>
                     <Input value={billModal.dvt} onChange={e => setBillModal(b => b ? { ...b, dvt: e.target.value } : b)} className="h-8 text-xs bg-white" />
                   </div>
                   <div className="space-y-1">
-                    <label className="font-semibold text-slate-600">Số lượng</label>
+                    <label className="block font-medium text-slate-600">Số lượng</label>
                     <Input value={billModal.tcSl} onChange={e => setBillModal(b => b ? { ...b, tcSl: e.target.value } : b)} className="h-8 text-xs bg-white text-right font-mono" />
                   </div>
                   <div className="space-y-1">
-                    <label className="font-semibold text-slate-600">Đơn giá (trước VAT)</label>
+                    <label className="block font-medium text-slate-600">Đơn giá (trước VAT)</label>
                     <Input value={billModal.tcDonGia} onChange={e => setBillModal(b => b ? { ...b, tcDonGia: e.target.value } : b)} className="h-8 text-xs bg-white text-right font-mono" />
                   </div>
                 </div>
@@ -638,7 +661,7 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
                   <span className="text-slate-600">
                     {billModal.kieu === 'theo_may' ? `${billModal.soMay} máy × ${fmtMoneyDec(billModal.donGia, 5)} đ` : `${billModal.soMay} máy · ${billModal.kieu === 'moi_may' ? 'tách dòng từng máy' : 'gộp 1 dòng'}`}
                   </span>
-                  <b className="text-sm text-blue-700 font-mono">{fmtMoney(billModal.tong)} đ</b>
+                  <span className="text-sm font-semibold text-blue-700 font-mono">{fmtMoney(billModal.tong)} đ</span>
                 </div>
               )}
             </div>
