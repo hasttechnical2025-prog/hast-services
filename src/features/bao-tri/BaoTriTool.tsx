@@ -65,6 +65,9 @@ interface PreviewItem {
 
 interface TraResState {
   ma_may: string
+  eligible: boolean
+  ineligibleText?: string
+  loaiHd?: string | null
   modeKey: string
   label: string
   months: string[]
@@ -278,9 +281,48 @@ export function BaoTriTool({
     const ma = traMa.trim()
     if (!ma) return showNotification('error', 'Nhập mã máy để tra cứu')
     const mode = overrideMode ?? traMode
+    const cust = customerByMaMay.get(ma.toLowerCase())
+    const rawLoaiHd = String(cust?.loai_hd || '').trim()
+    const activeHd = contractsOfTraMa.find(x => x.hd.trang_thai === 'hieu_luc') || null
+    const explicitHd = mode.startsWith('hd:')
+      ? contractsOfTraMa.find(x => x.hd.id === mode.slice(3)) || null
+      : null
+    const isEligible = !!explicitHd || !!activeHd || LOAI_HD_BAO_TRI.includes(rawLoaiHd)
+
+    // Máy KHÔNG có HĐBT/MF -> chỉ báo rõ tình trạng hợp đồng, KHÔNG tải & KHÔNG vẽ lưới 12 tháng gây hiểu nhầm.
+    if (!isEligible) {
+      let ineligibleText: string
+      if (!cust) {
+        ineligibleText = `Mã máy ${ma} - không tìm thấy trong danh mục Khách hàng (không có HĐBT hoặc MF)`
+      } else {
+        const khTen = cust.ten_khach_hang || 'Không rõ khách hàng'
+        const loaiNorm = normVi(rawLoaiHd)
+        if (loaiNorm.includes('thue') || loaiNorm.includes('cpc')) {
+          ineligibleText = `Mã máy ${ma} - ${khTen} - là ${rawLoaiHd}`
+        } else if (rawLoaiHd) {
+          ineligibleText = `Mã máy ${ma} - ${khTen} - không có HĐBT hoặc MF (${rawLoaiHd})`
+        } else {
+          ineligibleText = `Mã máy ${ma} - ${khTen} - không có HĐBT hoặc MF`
+        }
+      }
+      setTraRes({
+        ma_may: ma,
+        eligible: false,
+        ineligibleText,
+        loaiHd: rawLoaiHd || null,
+        modeKey: mode,
+        label: '',
+        months: [],
+        doneYms: new Set(),
+        counters: new Map(),
+        prevCounterBeforeStart: null,
+        mayRule: { loai_hd: rawLoaiHd || null },
+      })
+      return
+    }
+
     setTraLoading(true)
     try {
-      const cust = customerByMaMay.get(ma.toLowerCase())
       let chosenHd: { hd: HdbtContract; item: HdbtMayItem } | null = null
       let months: string[] = []
       let label = ''
@@ -290,13 +332,12 @@ export function BaoTriTool({
         const y = mode.slice(4)
         months = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`)
         label = `Năm dương lịch ${y}`
-        chosenHd = contractsOfTraMa.find(x => x.hd.trang_thai === 'hieu_luc') || contractsOfTraMa[0] || null
+        chosenHd = activeHd || contractsOfTraMa[0] || null
       } else {
         if (mode.startsWith('hd:')) {
-          const id = mode.slice(3)
-          chosenHd = contractsOfTraMa.find(x => x.hd.id === id) || null
+          chosenHd = explicitHd
         } else {
-          chosenHd = contractsOfTraMa.find(x => x.hd.trang_thai === 'hieu_luc') || contractsOfTraMa[0] || null
+          chosenHd = activeHd || contractsOfTraMa[0] || null
         }
         if (chosenHd) {
           months = monthsInRange(chosenHd.hd.ngay_bat_dau, chosenHd.hd.ngay_ket_thuc)
@@ -355,6 +396,8 @@ export function BaoTriTool({
 
       setTraRes({
         ma_may: ma,
+        eligible: true,
+        loaiHd: chosenHd?.hd.loai_hd || cust?.loai_hd || null,
         modeKey,
         label,
         months,
@@ -943,6 +986,24 @@ export function BaoTriTool({
 
             {traRes && (() => {
               const cust = customerByMaMay.get(traRes.ma_may.toLowerCase())
+              if (!traRes.eligible) {
+                const isThueCpc = normVi(traRes.loaiHd || '').includes('thue') || normVi(traRes.loaiHd || '').includes('cpc')
+                return (
+                  <div className="pt-2 border-t border-slate-100">
+                    <div className={`rounded-lg border px-3.5 py-2.5 text-sm flex items-center gap-2.5 flex-wrap ${
+                      isThueCpc
+                        ? 'bg-sky-50 border-sky-200 text-sky-900'
+                        : 'bg-amber-50 border-amber-200 text-amber-900'
+                    }`}>
+                      <AlertTriangle className={`w-4 h-4 shrink-0 ${isThueCpc ? 'text-sky-600' : 'text-amber-600'}`} />
+                      <span className="font-medium">{traRes.ineligibleText}</span>
+                      {cust?.model && (
+                        <span className="text-xs px-2 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-600">{cust.model}</span>
+                      )}
+                    </div>
+                  </div>
+                )
+              }
               const dc = doiChieuKy(traRes.mayRule, traRes.months, traRes.doneYms, currentYmVN())
               const msWithCounter = traRes.months.filter(ym => traRes.counters.has(ym))
               return (
@@ -953,6 +1014,13 @@ export function BaoTriTool({
                         Máy <b className="font-mono text-slate-800">{traRes.ma_may}</b>
                         {cust ? <> — <b>{cust.ten_khach_hang}</b>{cust.model && <span className="text-slate-500"> · {cust.model}</span>}</> : ' — (chưa có trong Khách hàng)'}
                       </span>
+                      {traRes.loaiHd && (
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                          traRes.loaiHd === 'MF'
+                            ? 'bg-violet-50 text-violet-700 border-violet-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}>{traRes.loaiHd}</span>
+                      )}
                       <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">{traRes.label}</span>
                       {traRes.soHddv && <span className="font-mono text-xs text-slate-500">HĐ {traRes.soHddv}</span>}
                       <span className="text-xs font-semibold text-emerald-700">Đã làm {dc.da_lam}/{dc.theo_hd} theo HĐ</span>
