@@ -714,7 +714,7 @@ export function HdbtEditModal({
 
   return (
     <div className="fixed inset-0 z-[75] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div>
             <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
@@ -864,15 +864,15 @@ export function HdbtEditModal({
 
             <div className="border border-slate-200 rounded-lg overflow-x-auto">
               <table className="w-full text-left text-xs text-slate-600">
-                <thead className="bg-slate-50 text-slate-500 font-semibold uppercase border-b border-slate-200">
+                <thead className="bg-slate-50 text-slate-500 font-medium uppercase border-b border-slate-200">
                   <tr>
-                    <th className="px-2.5 py-2">Mã máy · Model</th>
-                    <th className="px-2.5 py-2">Lịch bảo trì</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Mã máy · Model</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Lịch bảo trì</th>
                     <th className="px-2.5 py-2 whitespace-nowrap">Lắp giữa kỳ từ</th>
                     <th className="px-2.5 py-2 whitespace-nowrap">Tạm dừng từ</th>
                     <th className="px-2.5 py-2 whitespace-nowrap">Dừng đến tháng</th>
                     <th className="px-2.5 py-2">Lý do tạm dừng / Ghi chú</th>
-                    <th className="px-2 py-2 text-center w-10">Bỏ</th>
+                    <th className="px-2 py-2 w-10" aria-label="Xóa"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -881,7 +881,7 @@ export function HdbtEditModal({
                   ) : items.map((it, idx) => (
                     <tr key={it.id_khach_hang} className={it.tam_dung_tu_thang ? 'bg-slate-50/80' : ''}>
                       <td className="px-2.5 py-2 whitespace-nowrap">
-                        <div className="font-mono font-semibold text-slate-800">{it.ma_may}</div>
+                        <div className="font-mono font-normal text-slate-800">{it.ma_may}</div>
                         <div className="text-[11px] text-slate-400 truncate max-w-[140px]" title={`${it.model} · ${it.ten_khach_hang}`}>
                           {it.model || it.ten_khach_hang || '—'}
                         </div>
@@ -890,14 +890,31 @@ export function HdbtEditModal({
                         <button
                           type="button"
                           onClick={() => setEditLichIdx(editLichIdx === idx ? null : idx)}
-                          className="px-2 py-1 rounded border border-slate-200 bg-white hover:border-blue-400 text-left font-medium text-slate-700 whitespace-nowrap"
-                          title="Bấm để chỉnh các tháng bảo trì"
+                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded border text-left font-normal whitespace-nowrap transition ${
+                            editLichIdx === idx
+                              ? 'border-blue-400 bg-blue-50 text-blue-700'
+                              : 'border-slate-200 bg-white hover:border-blue-400 text-slate-700'
+                          }`}
+                          title={editLichIdx === idx ? 'Bấm để đóng chọn lịch' : 'Bấm để chỉnh các tháng bảo trì'}
                         >
-                          {moTaLichBaoTri(it.thang_bao_tri)}
+                          <span>{moTaLichBaoTri(it.thang_bao_tri)}</span>
+                          {editLichIdx === idx ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-400" />}
                         </button>
                         {editLichIdx === idx && (
-                          <div className="mt-1.5 p-2 rounded-md border border-blue-200 bg-blue-50/60 space-y-1.5 min-w-[230px]">
-                            <div className="flex flex-wrap gap-1">
+                          <div className="mt-1.5 p-2 rounded-md border border-blue-200 bg-blue-50/60 space-y-1.5 w-[240px]">
+                            <div className="flex items-center justify-between text-[10px] text-slate-500">
+                              <span>Chọn các tháng bảo trì</span>
+                              <button
+                                type="button"
+                                onClick={() => setEditLichIdx(null)}
+                                className="text-slate-400 hover:text-slate-700 p-0.5 rounded"
+                                title="Đóng chọn lịch"
+                                aria-label="Đóng chọn lịch"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-6 gap-1">
                               {Array.from({ length: 12 }, (_, i) => i + 1).map(m => {
                                 const on = coBaoTriThang(it.thang_bao_tri, m)
                                 return (
@@ -913,30 +930,39 @@ export function HdbtEditModal({
                                       if (cur.has(m)) { if (cur.size === 1) return; cur.delete(m) } else cur.add(m)
                                       updateItem(idx, { thang_bao_tri: formatThangBaoTri(Array.from(cur)) })
                                     }}
-                                    className={`w-8 h-6 rounded text-[10px] font-bold border ${on ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200'}`}
+                                    className={`h-6 rounded text-[10px] font-medium border ${on ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}
                                   >
                                     T{m}
                                   </button>
                                 )
                               })}
                             </div>
-                            <div className="flex flex-wrap gap-1 text-[10px]">
-                              <button type="button" onClick={() => updateItem(idx, { thang_bao_tri: '' })} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100">Hằng tháng</button>
-                              <button type="button" onClick={() => updateItem(idx, { thang_bao_tri: '2,4,6,8,10,12' })} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100">2th chẵn</button>
-                              <button type="button" onClick={() => updateItem(idx, { thang_bao_tri: '1,3,5,7,9,11' })} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100">2th lẻ</button>
-                              <button type="button" onClick={() => updateItem(idx, { thang_bao_tri: '1,4,7,10' })} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100">3th/lần</button>
+                            <div className="flex items-center justify-between gap-1 pt-0.5 border-t border-blue-200/70">
+                              <div className="flex flex-wrap gap-1 text-[10px]">
+                                <button type="button" onClick={() => updateItem(idx, { thang_bao_tri: '' })} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100">Hằng tháng</button>
+                                <button type="button" onClick={() => updateItem(idx, { thang_bao_tri: '2,4,6,8,10,12' })} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100">2th chẵn</button>
+                                <button type="button" onClick={() => updateItem(idx, { thang_bao_tri: '1,3,5,7,9,11' })} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100">2th lẻ</button>
+                                <button type="button" onClick={() => updateItem(idx, { thang_bao_tri: '1,4,7,10' })} className="px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-100">3th/lần</button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setEditLichIdx(null)}
+                                className="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] hover:bg-blue-700 shrink-0"
+                              >
+                                Xong
+                              </button>
                             </div>
                           </div>
                         )}
                       </td>
                       <td className="px-2.5 py-2">
-                        <MonthField value={it.bat_dau_tu_thang} onChange={v => updateItem(idx, { bat_dau_tu_thang: v })} className="h-8 px-2 text-xs w-28" />
+                        <MonthField value={it.bat_dau_tu_thang} onChange={v => updateItem(idx, { bat_dau_tu_thang: v })} className="h-8 px-2 text-xs w-[132px]" />
                       </td>
                       <td className="px-2.5 py-2">
-                        <MonthField value={it.tam_dung_tu_thang} onChange={v => updateItem(idx, { tam_dung_tu_thang: v, ...(v ? {} : { tam_dung_den_thang: '' }) })} className="h-8 px-2 text-xs w-28" />
+                        <MonthField value={it.tam_dung_tu_thang} onChange={v => updateItem(idx, { tam_dung_tu_thang: v, ...(v ? {} : { tam_dung_den_thang: '' }) })} className="h-8 px-2 text-xs w-[132px]" />
                       </td>
                       <td className="px-2.5 py-2">
-                        <MonthField value={it.tam_dung_den_thang} onChange={v => updateItem(idx, { tam_dung_den_thang: v })} className="h-8 px-2 text-xs w-28" />
+                        <MonthField value={it.tam_dung_den_thang} onChange={v => updateItem(idx, { tam_dung_den_thang: v })} className="h-8 px-2 text-xs w-[132px]" />
                       </td>
                       <td className="px-2.5 py-2">
                         <Input
