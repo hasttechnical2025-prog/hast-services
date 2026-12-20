@@ -1087,10 +1087,7 @@ export function BaoTriTool({
       {mainTab === 'tra_cuu' && (
         <>
           <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-4 shadow-xs">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-slate-800">Tra cứu lịch sử bảo trì theo mã máy</h3>
-              <span className="text-[11px] text-slate-400">Hỗ trợ xem theo Kỳ HĐ vắt ngang 2 năm hoặc Năm dương lịch</span>
-            </div>
+            <h3 className="text-sm font-semibold text-slate-800">Tra cứu lịch sử bảo trì theo mã máy</h3>
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2">
                 <label className="text-xs font-medium text-slate-600 whitespace-nowrap">Mã máy</label>
@@ -1243,7 +1240,7 @@ export function BaoTriTool({
 
           <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-slate-800">Nhập liệu sổ cứng bảo trì — Tháng {fmtThang(thangNam)}</h3>
+              <h3 className="text-sm font-semibold text-slate-800">Nhập liệu sổ bảo trì — Tháng {fmtThang(thangNam)}</h3>
               <span className="text-xs text-slate-400">
                 Nhập nhanh <span className="font-mono text-slate-600">35971-125000</span> hoặc dán 2 cột từ Excel (counter để trống cũng được)
               </span>
@@ -1257,8 +1254,7 @@ export function BaoTriTool({
             />
 
             {!preview ? (
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs text-slate-400">Đối chiếu counter chạy lùi tự động kiểm tra sang cả 12 tháng trước (không bỏ sót đầu năm).</span>
+              <div className="flex items-center">
                 <Button onClick={handleAnalyze} variant="outline" className="h-9 text-xs">
                   Phân tích ({parseBaoTriInput(text).length} mã)
                 </Button>
