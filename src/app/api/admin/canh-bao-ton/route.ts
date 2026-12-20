@@ -23,8 +23,35 @@ function chunkArray<T>(arr: T[], size = 150): T[][] {
   return chunks
 }
 
+interface KhoAlertRow {
+  ma_hang: string
+  ten_hang?: string | null
+  model?: string | null
+  hang?: string | null
+  ton_kho?: number | string | null
+  nguong_dat?: number | string | null
+  ngung_su_dung?: boolean | string | null
+  ma_thay_the?: string | null
+}
+
+interface NhapMaRow {
+  ma_hang: string | null
+}
+
+interface DatHangCtJoinRow {
+  ma_hang: string
+  sl_dat: number | string | null
+  soct_hang_ve_dot?: Array<{ so_luong_nhan?: number | string | null }> | null
+}
+
+interface AlertMember {
+  ma_hang: string
+  ton_kho: number
+  ngung_su_dung: boolean
+}
+
 const KHO_COLS = 'ma_hang, ten_hang, model, hang, ton_kho, nguong_dat, ngung_su_dung, ma_thay_the'
-const notNgung = (k: any) => !k.ngung_su_dung && String(k.ngung_su_dung).toLowerCase() !== 'true'
+const notNgung = (k: KhoAlertRow) => !k.ngung_su_dung && String(k.ngung_su_dung).toLowerCase() !== 'true'
 
 // GET: danh sách ỨNG VIÊN cảnh báo tồn (mọi hãng), gồm:
 //   - hàng đã từng nhập trong 12 tháng gần nhất, VÀ
@@ -34,14 +61,15 @@ const notNgung = (k: any) => !k.ngung_su_dung && String(k.ngung_su_dung).toLower
 // ?find=<từ khóa>: tra TOÀN kho theo mã/tên (không giới hạn 12 tháng) để thêm ngưỡng cho mặt hàng cũ.
 export async function GET(request: Request) {
   try {
-    const session = await requireTab('kho_hang', 'kho_hang.thong_ke')
+    let session = await requireTab('kho_hang', 'kho_hang.thong_ke')
+    if (!session) session = await requireTab('kho_hang', 'kho_hang.dat_hang')
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
 
     const find = (new URL(request.url).searchParams.get('find') || '').replace(/[%,()]/g, ' ').trim()
 
-    const kho: any[] = []
+    const kho: KhoAlertRow[] = []
     const seen = new Set<string>()
-    const addKho = (rows: any[] | null) => {
+    const addKho = (rows: KhoAlertRow[] | null) => {
       for (const k of (rows || [])) {
         if (!notNgung(k) || !k.ma_hang || seen.has(k.ma_hang)) continue
         seen.add(k.ma_hang); kho.push(k)
@@ -51,7 +79,7 @@ export async function GET(request: Request) {
     if (find) {
       // (B) Tra toàn kho theo mã/tên — để chọn mặt hàng nhập đã lâu mà đặt ngưỡng.
       const like = `%${find}%`
-      const found = await selectAll<any>((from, to) => supabaseAdmin
+      const found = await selectAll<KhoAlertRow>((from, to) => supabaseAdmin
         .from('soct_kho_hang')
         .select(KHO_COLS)
         .or(`ma_hang.ilike.${like},ten_hang.ilike.${like}`)
@@ -59,23 +87,23 @@ export async function GET(request: Request) {
       addKho((found || []).slice(0, 200))
     } else {
       // (1) Mã hàng đã nhập trong 12 tháng gần nhất.
-      const nhap = await selectAll<any>((from, to) => supabaseAdmin
+      const nhap = await selectAll<NhapMaRow>((from, to) => supabaseAdmin
         .from('soct_nhap_hang_thang')
         .select('ma_hang')
         .gte('thang_nam', cutoff12())
         .gt('so_luong_nhap', 0)
         .range(from, to))
-      const maNhap = [...new Set((nhap || []).map((r: any) => r.ma_hang).filter(Boolean))]
+      const maNhap = [...new Set((nhap || []).map(r => r.ma_hang).filter((v): v is string => Boolean(v)))]
       // (2) Trong số đó, lấy hàng trong kho (mọi hãng). Chunk để tránh vượt giới hạn URL PostgREST.
       for (const batch of chunkArray(maNhap, 150)) {
-        addKho(await selectAll<any>((from, to) => supabaseAdmin
+        addKho(await selectAll<KhoAlertRow>((from, to) => supabaseAdmin
           .from('soct_kho_hang')
           .select(KHO_COLS)
           .in('ma_hang', batch)
           .range(from, to)))
       }
       // (A) Thêm MỌI hàng đã đặt ngưỡng (nguong_dat != null) dù nhập đã lâu -> ở lại danh sách + vẫn cảnh báo.
-      addKho(await selectAll<any>((from, to) => supabaseAdmin
+      addKho(await selectAll<KhoAlertRow>((from, to) => supabaseAdmin
         .from('soct_kho_hang')
         .select(KHO_COLS)
         .not('nguong_dat', 'is', null)
@@ -88,12 +116,12 @@ export async function GET(request: Request) {
     const computeChoVe = async (mas: string[]): Promise<Record<string, number>> => {
       const choVe: Record<string, number> = {}
       for (const batch of chunkArray(mas, 150)) {
-        const cts = await selectAll<any>((from, to) => supabaseAdmin
+        const cts = await selectAll<DatHangCtJoinRow>((from, to) => supabaseAdmin
           .from('soct_dat_hang_ct')
           .select('ma_hang, sl_dat, soct_dat_hang!inner ( da_dat ), soct_hang_ve_dot ( so_luong_nhan )')
           .in('ma_hang', batch).eq('hoan_thanh', false).eq('soct_dat_hang.da_dat', true).range(from, to))
         for (const c of (cts || [])) {
-          const daNhan = (c.soct_hang_ve_dot || []).reduce((s: number, r: any) => s + (Number(r.so_luong_nhan) || 0), 0)
+          const daNhan = (c.soct_hang_ve_dot || []).reduce((s, r) => s + (Number(r.so_luong_nhan) || 0), 0)
           const conVe = Math.max(0, (Number(c.sl_dat) || 0) - daNhan)
           if (conVe > 0) choVe[c.ma_hang] = (choVe[c.ma_hang] || 0) + conVe
         }
@@ -103,8 +131,8 @@ export async function GET(request: Request) {
 
     // Chế độ FIND (tra để ĐẶT/SỬA ngưỡng từng mã): trả PER-ITEM, KHÔNG gộp nhóm — để nhắm đúng 1 mã.
     if (find) {
-      const choVe = await computeChoVe(kho.map((k: any) => k.ma_hang))
-      const items = kho.map((k: any) => ({
+      const choVe = await computeChoVe(kho.map(k => k.ma_hang))
+      const items = kho.map(k => ({
         ma_hang: k.ma_hang, ten_hang: k.ten_hang, model: k.model, hang: k.hang,
         ton_kho: Number(k.ton_kho) || 0,
         nguong_dat: k.nguong_dat == null ? null : Number(k.nguong_dat),
@@ -115,12 +143,17 @@ export async function GET(request: Request) {
 
     // === GỘP NHÓM TƯƠNG ĐƯƠNG (chuỗi ma_thay_the): cảnh báo theo TỒN GỘP + ngưỡng MAX của nhóm ===
     // Nạp TOÀN kho (nhẹ) để cộng tồn mọi thành viên — kể cả mã mới chưa là ứng viên / mã ngưng dùng còn tồn.
-    const allKho = await selectAll<any>((from, to) => supabaseAdmin
+    const allKho = await selectAll<KhoAlertRow>((from, to) => supabaseAdmin
       .from('soct_kho_hang').select(KHO_COLS).range(from, to))
-    const info = new Map<string, any>()
-    for (const r of (allKho || [])) if (r?.ma_hang) info.set(r.ma_hang, r)
-    // Nhóm tương đương = THÀNH PHẦN LIÊN THÔNG của đồ thị ma_thay_the, coi liên kết VÔ HƯỚNG -> bắt được
-    // cả chuỗi A→B→C LẪN liên kết 2 CHIỀU / VÒNG (user hay set ma_thay_the cả 2 phía). Union-Find.
+    const info = new Map<string, KhoAlertRow>()
+    const canonicalByUpper = new Map<string, string>()
+    for (const r of (allKho || [])) {
+      if (!r?.ma_hang) continue
+      info.set(r.ma_hang, r)
+      canonicalByUpper.set(String(r.ma_hang).trim().toUpperCase(), r.ma_hang)
+    }
+    // Nhóm tương đương = THÀNH PHẦN LIÊN THÔNG của đồ thị ma_thay_the (hỗ trợ nhiều mã cách nhau dấu phẩy),
+    // coi liên kết VÔ HƯỚNG -> bắt được cả chuỗi A→B→C LẪN liên kết 2 CHIỀU / VÒNG. Union-Find.
     const parent = new Map<string, string>()
     const ufFind = (x: string): string => {
       let r = x
@@ -132,8 +165,14 @@ export async function GET(request: Request) {
     const ufUnion = (a: string, b: string) => { const ra = ufFind(a), rb = ufFind(b); if (ra !== rb) parent.set(ra, rb) }
     for (const ma of info.keys()) parent.set(ma, ma)
     for (const [ma, r] of info) {
-      const t = r?.ma_thay_the ? String(r.ma_thay_the).trim() : ''
-      if (t && info.has(t)) ufUnion(ma, t)
+      const tokens = String(r?.ma_thay_the || '')
+        .split(',')
+        .map(t => t.trim().toUpperCase())
+        .filter(Boolean)
+      for (const tok of tokens) {
+        const target = canonicalByUpper.get(tok)
+        if (target && target !== ma) ufUnion(ma, target)
+      }
     }
     // Gom MỌI mã theo gốc union-find -> thành viên đầy đủ của từng nhóm.
     const membersByRoot = new Map<string, string[]>()
@@ -153,7 +192,7 @@ export async function GET(request: Request) {
       return best
     }
     // Chỉ phát nhóm chứa ÍT NHẤT 1 ứng viên (kho). Dedup theo gốc union-find.
-    const emitRoots = new Set<string>(kho.map((k: any) => ufFind(k.ma_hang)))
+    const emitRoots = new Set<string>(kho.map(k => ufFind(k.ma_hang)))
     const emitMas = new Set<string>()
     for (const r of emitRoots) for (const m of (membersByRoot.get(r) || [r])) emitMas.add(m)
     const choVe = await computeChoVe([...emitMas])
@@ -161,9 +200,9 @@ export async function GET(request: Request) {
     const items = [...emitRoots].map(root => {
       const members = membersByRoot.get(root) || [root]
       const repMa = pickRep(members)
-      const rep = info.get(repMa) || {}
+      const rep: Partial<KhoAlertRow> = info.get(repMa) || {}
       let ton = 0, choVeSum = 0, nguong: number | null = null
-      const memberList: any[] = []
+      const memberList: AlertMember[] = []
       for (const m of members) {
         const mi = info.get(m); if (!mi) continue
         const mt = Number(mi.ton_kho) || 0
@@ -181,9 +220,9 @@ export async function GET(request: Request) {
       }
     })
     return NextResponse.json({ items })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error GET canh-bao-ton:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi tải cảnh báo tồn' }, { status: 500 })
   }
 }
 
@@ -211,8 +250,8 @@ export async function PUT(request: Request) {
     await logAudit(session, 'Lưu ngưỡng cảnh báo tồn kho', `${saved} mặt hàng`)
     await broadcastKhoChanged()
     return NextResponse.json({ success: true, saved })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error PUT canh-bao-ton:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi lưu ngưỡng cảnh báo tồn' }, { status: 500 })
   }
 }
