@@ -1091,9 +1091,9 @@ export function BaoTriTool({
               <h3 className="text-sm font-bold text-slate-800">Tra cứu lịch sử bảo trì theo mã máy</h3>
               <span className="text-[11px] text-slate-400">Hỗ trợ xem theo Kỳ HĐ vắt ngang 2 năm hoặc Năm dương lịch</span>
             </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600">Mã máy</label>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-medium text-slate-600 whitespace-nowrap">Mã máy</label>
                 <div className="relative w-40">
                   <Input
                     value={traMa}
@@ -1102,12 +1102,12 @@ export function BaoTriTool({
                     className="bg-white pr-7 h-9 text-xs font-mono"
                   />
                   {traMa && (
-                    <button type="button" onClick={() => { setTraMa(''); setTraRes(null) }} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-semibold">✕</button>
+                    <button type="button" onClick={() => { setTraMa(''); setTraRes(null) }} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs">✕</button>
                   )}
                 </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600">Kỳ xem</label>
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-medium text-slate-600 whitespace-nowrap">Kỳ xem</label>
                 <select
                   value={traMode}
                   onChange={e => { setTraMode(e.target.value); if (traMa.trim()) void tracuu(e.target.value) }}
@@ -1125,7 +1125,7 @@ export function BaoTriTool({
                   })}
                 </select>
               </div>
-              <Button onClick={() => tracuu()} disabled={traLoading} className="h-9 px-3 text-xs font-semibold gap-1.5">
+              <Button onClick={() => tracuu()} disabled={traLoading} className="h-9 px-3 text-xs font-medium gap-1.5">
                 {traLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />} Tra cứu
               </Button>
             </div>
@@ -1844,12 +1844,12 @@ export function BaoTriTool({
               paged={!dcLoading && dcFiltered.length > 0 ? dcPaged : undefined}
               unit="máy"
               toolbar={
-                <div className="flex flex-wrap items-end gap-3 w-full">
+                <div className="flex flex-wrap items-center gap-3 w-full">
                   <Button variant="outline" onClick={() => setYearViewOpen(false)} className="h-9 px-3 text-xs">
                     ← Quay lại Danh sách Hợp đồng
                   </Button>
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-600">Năm</label>
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-medium text-slate-600 whitespace-nowrap">Năm</label>
                     <Input value={dcNam} onChange={e => setDcNam(e.target.value.replace(/[^\d]/g, '').slice(0, 4))} className="bg-white w-24 h-9 text-xs" />
                   </div>
                   <div className="flex-1 min-w-[200px]">
