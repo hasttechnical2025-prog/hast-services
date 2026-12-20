@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Printer, Plus, Trash2, X, PauseCircle, CalendarClock, RefreshCw } from 'lucide-react'
+import { Download, Printer, Plus, Trash2, X, PauseCircle, CalendarClock, RefreshCw, ChevronUp, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
@@ -21,23 +21,37 @@ import {
 
 type Notify = (type: 'success' | 'error', msg: string) => void
 
-// ==================== MODAL 1: ĐỐI CHIẾU KỲ VẮT NĂM & IN SỔ ====================
+function ModalSortIcon({ active, asc }: { active: boolean; asc: boolean }) {
+  if (!active) return null
+  return asc ? <ChevronUp className="w-3 h-3 text-blue-600 inline" /> : <ChevronDown className="w-3 h-3 text-blue-600 inline" />
+}
+
+// ==================== MODAL 1: ĐỐI CHIẾU KỲ VẮT NĂM & IN SỔ (GỘP CẢ HĐBT + MF CÙNG CỤM/KỲ) ====================
 export function HdbtDoiChieuModal({
-  contract,
+  contracts,
   onClose,
   showNotification,
 }: {
-  contract: HdbtContract
+  contracts: HdbtContract[]
   onClose: () => void
   showNotification: Notify
 }) {
+  const primary = contracts.find(c => c.loai_hd === 'HĐBT') || contracts[0]
   const months = useMemo(
-    () => monthsInRange(contract.ngay_bat_dau, contract.ngay_ket_thuc),
-    [contract.ngay_bat_dau, contract.ngay_ket_thuc]
+    () => (primary ? monthsInRange(primary.ngay_bat_dau, primary.ngay_ket_thuc) : []),
+    [primary]
   )
   const [records, setRecords] = useState<BaoTriRecord[]>([])
   const [loading, setLoading] = useState(() => months.length > 0)
   const [printing, setPrinting] = useState(false)
+  const [loaiFilter, setLoaiFilter] = useState<'all' | 'HĐBT' | 'MF'>('all')
+  const [sortField, setSortField] = useState<'ma_may' | 'loai_hd' | 'model' | 'lich' | 'theo_hd' | 'da_lam' | 'thieu'>('ma_may')
+  const [sortAsc, setSortAsc] = useState(true)
+
+  const handleSort = (f: typeof sortField) => {
+    if (sortField === f) setSortAsc(v => !v)
+    else { setSortField(f); setSortAsc(true) }
+  }
 
   useEffect(() => {
     if (months.length === 0) return
@@ -71,34 +85,56 @@ export function HdbtDoiChieuModal({
   }, [records])
 
   const nowYm = currentYmVN()
-  const tenKhach = getContractName(contract)
-  const cumObj = Array.isArray(contract.soct_khach_cum) ? contract.soct_khach_cum[0] : contract.soct_khach_cum
+  const tenKhach = primary ? getContractName(primary) : ''
+  const cumObj = primary
+    ? (Array.isArray(primary.soct_khach_cum) ? primary.soct_khach_cum[0] : primary.soct_khach_cum)
+    : null
 
-  const rows = useMemo(() => {
-    const items = contract.soct_hdbt_may || []
-    return items
-      .map(it => {
+  const allRows = useMemo(() => {
+    const list = contracts.flatMap(hd =>
+      (hd.soct_hdbt_may || []).map(it => {
         const kh = unwrapKhach(it)
         const byYm = recMap.get(String(it.ma_may || '').toLowerCase()) || new Map<string, BaoTriRecord>()
         const dc = doiChieuKy(
           {
             ma_may: it.ma_may,
-            loai_hd: contract.loai_hd,
+            loai_hd: hd.loai_hd,
             thang_bao_tri: it.thang_bao_tri,
             bat_dau_tu_thang: it.bat_dau_tu_thang,
             tam_dung_tu_thang: it.tam_dung_tu_thang,
             tam_dung_den_thang: it.tam_dung_den_thang,
-            tam_hoan_cum_tu_thang: contract.tam_hoan_tu_thang,
-            tam_hoan_cum_den_thang: contract.tam_hoan_den_thang,
+            tam_hoan_cum_tu_thang: hd.tam_hoan_tu_thang,
+            tam_hoan_cum_den_thang: hd.tam_hoan_den_thang,
           },
           months,
           new Set(byYm.keys()),
           nowYm
         )
-        return { it, kh, byYm, ...dc }
+        return { hd, it, kh, byYm, ...dc }
       })
-      .sort((a, b) => String(a.it.ma_may).localeCompare(String(b.it.ma_may), 'vi', { numeric: true }))
-  }, [contract, months, recMap, nowYm])
+    )
+    return list
+  }, [contracts, months, recMap, nowYm])
+
+  const hdbtCount = useMemo(() => allRows.filter(r => r.hd.loai_hd === 'HĐBT').length, [allRows])
+  const mfCount = useMemo(() => allRows.filter(r => r.hd.loai_hd === 'MF').length, [allRows])
+  const hasBothTypes = hdbtCount > 0 && mfCount > 0
+
+  const rows = useMemo(() => {
+    const filtered = loaiFilter === 'all' ? allRows : allRows.filter(r => r.hd.loai_hd === loaiFilter)
+    return [...filtered].sort((a, b) => {
+      let cmp = 0
+      if (sortField === 'ma_may') cmp = String(a.it.ma_may).localeCompare(String(b.it.ma_may), 'vi', { numeric: true })
+      else if (sortField === 'loai_hd') cmp = a.hd.loai_hd.localeCompare(b.hd.loai_hd, 'vi')
+      else if (sortField === 'model') cmp = String(a.kh?.model || '').localeCompare(String(b.kh?.model || ''), 'vi', { numeric: true })
+      else if (sortField === 'lich') cmp = moTaLichBaoTri(a.it.thang_bao_tri).localeCompare(moTaLichBaoTri(b.it.thang_bao_tri), 'vi')
+      else if (sortField === 'theo_hd') cmp = a.theo_hd - b.theo_hd
+      else if (sortField === 'da_lam') cmp = a.da_lam - b.da_lam
+      else if (sortField === 'thieu') cmp = a.thieu - b.thieu
+      if (cmp === 0) cmp = String(a.it.ma_may).localeCompare(String(b.it.ma_may), 'vi', { numeric: true })
+      return sortAsc ? cmp : -cmp
+    })
+  }, [allRows, loaiFilter, sortField, sortAsc])
 
   const totals = useMemo(
     () =>
@@ -114,9 +150,15 @@ export function HdbtDoiChieuModal({
     [rows]
   )
 
+  if (!primary) return null
+
+  const soHddvList = Array.from(new Set(contracts.map(c => c.so_hddv).filter(Boolean))) as string[]
+  const pausedHdList = contracts.filter(c => !!c.tam_hoan_tu_thang)
+
   const exportExcel = async () => {
     const headers = [
       'Mã máy',
+      'Loại HĐ',
       'Khách hàng / Điểm máy',
       'Model',
       'Lịch bảo trì',
@@ -136,14 +178,15 @@ export function HdbtDoiChieuModal({
           `Dừng lẻ từ ${fmtThang(r.it.tam_dung_tu_thang)}${r.it.tam_dung_den_thang ? `→${fmtThang(r.it.tam_dung_den_thang)}` : ''}`
         )
       }
-      if (contract.tam_hoan_tu_thang) {
+      if (r.hd.tam_hoan_tu_thang) {
         notes.push(
-          `Hoãn cả HĐ từ ${fmtThang(contract.tam_hoan_tu_thang)}${contract.tam_hoan_den_thang ? `→${fmtThang(contract.tam_hoan_den_thang)}` : ''}`
+          `Hoãn cả HĐ từ ${fmtThang(r.hd.tam_hoan_tu_thang)}${r.hd.tam_hoan_den_thang ? `→${fmtThang(r.hd.tam_hoan_den_thang)}` : ''}`
         )
       }
       if (r.it.ghi_chu_bao_tri) notes.push(r.it.ghi_chu_bao_tri)
       return [
         r.it.ma_may,
+        r.hd.loai_hd,
         r.kh?.ten_khach_hang || tenKhach,
         r.kh?.model || '',
         moTaLichBaoTri(r.it.thang_bao_tri),
@@ -156,7 +199,7 @@ export function HdbtDoiChieuModal({
         notes.join(' · '),
       ]
     })
-    const safeHd = (contract.so_hddv || contract.ma_khach_cum || contract.id.slice(0, 8)).replace(/[^A-Za-z0-9_-]+/g, '_')
+    const safeHd = (soHddvList[0] || primary.ma_khach_cum || primary.id.slice(0, 8)).replace(/[^A-Za-z0-9_-]+/g, '_')
     await exportRowsToExcel(`doi-chieu-${safeHd}-${months[0] || ''}`, headers, dataRows)
   }
 
@@ -164,10 +207,10 @@ export function HdbtDoiChieuModal({
     const mays: MayInfo[] = rows.map(r => ({
       ma_may: r.it.ma_may,
       model: r.kh?.model || '',
-      loai_hd: contract.loai_hd,
+      loai_hd: r.hd.loai_hd,
       serial: r.kh?.serial || '',
-      ngay_bat_dau: contract.ngay_bat_dau,
-      ngay_het_han_hdbt: contract.ngay_ket_thuc,
+      ngay_bat_dau: r.hd.ngay_bat_dau,
+      ngay_het_han_hdbt: r.hd.ngay_ket_thuc,
       ten_khach_hang: r.kh?.ten_khach_hang || tenKhach,
       dia_chi: r.kh?.dia_chi || cumObj?.dia_chi || '',
       vi_tri_dat_may: r.kh?.vi_tri_dat_may || '',
@@ -177,35 +220,44 @@ export function HdbtDoiChieuModal({
     setPrinting(true)
     try {
       const res = await printSoTheoDoiBatch(mays, window.location.origin, {
-        hdTu: contract.ngay_bat_dau,
-        hdDen: contract.ngay_ket_thuc,
+        hdTu: primary.ngay_bat_dau,
+        hdDen: primary.ngay_ket_thuc,
       })
       if (!res.ok) showNotification('error', res.err || 'Không in được sổ')
-      else showNotification('success', `Đã dựng ${res.n} sổ kỳ ${fmtDate(contract.ngay_bat_dau)} → ${fmtDate(contract.ngay_ket_thuc)}.`)
+      else showNotification('success', `Đã dựng ${res.n} sổ kỳ ${fmtDate(primary.ngay_bat_dau)} → ${fmtDate(primary.ngay_ket_thuc)}.`)
     } finally {
       setPrinting(false)
     }
   }
 
   return (
-    <div className="fixed inset-0 z-[75] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-[75] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-3">
+      <div className="bg-white rounded-xl shadow-2xl w-[96vw] max-w-[1440px] max-h-[92vh] flex flex-col overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-base font-bold text-slate-800">{tenKhach}</h3>
-              <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${contract.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
-                {contract.loai_hd}
-              </span>
-              {contract.so_hddv && <span className="font-mono text-xs text-slate-500">HĐ {contract.so_hddv}</span>}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              Kỳ hợp đồng: <b className="text-slate-700">{fmtDate(contract.ngay_bat_dau)} → {fmtDate(contract.ngay_ket_thuc)}</b> ({months.length} tháng)
-              {contract.tam_hoan_tu_thang && (
-                <span className="ml-2 text-amber-700 font-semibold">
-                  · Tạm hoãn cả HĐ: {fmtThang(contract.tam_hoan_tu_thang)}{contract.tam_hoan_den_thang ? ` → ${fmtThang(contract.tam_hoan_den_thang)}` : ' → hết kỳ'}
+              {hdbtCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-blue-50 text-blue-700 border-blue-200">
+                  HĐBT ({hdbtCount})
                 </span>
               )}
+              {mfCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-xs font-semibold border bg-violet-50 text-violet-700 border-violet-200">
+                  MF ({mfCount})
+                </span>
+              )}
+              {soHddvList.length > 0 && (
+                <span className="font-mono text-xs text-slate-500">HĐ {soHddvList.join(', ')}</span>
+              )}
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              Kỳ hợp đồng: <b className="text-slate-700">{fmtDate(primary.ngay_bat_dau)} → {fmtDate(primary.ngay_ket_thuc)}</b> ({months.length} tháng)
+              {pausedHdList.map(c => (
+                <span key={c.id} className="ml-2 text-amber-700 font-semibold">
+                  · Tạm hoãn {c.loai_hd}: {fmtThang(c.tam_hoan_tu_thang)}{c.tam_hoan_den_thang ? ` → ${fmtThang(c.tam_hoan_den_thang)}` : ' → hết kỳ'}
+                </span>
+              ))}
             </div>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700 p-1"><X className="w-5 h-5" /></button>
@@ -221,6 +273,26 @@ export function HdbtDoiChieuModal({
               <span><b className="text-slate-600">N</b> Tạm dừng / Hoãn</span>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
+              {hasBothTypes && (
+                <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                  {([
+                    ['all', `Tất cả (${allRows.length})`],
+                    ['HĐBT', `HĐBT (${hdbtCount})`],
+                    ['MF', `MF (${mfCount})`],
+                  ] as const).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setLoaiFilter(k)}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition ${
+                        loaiFilter === k ? 'bg-white text-blue-700 shadow-xs font-semibold' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              )}
               <Button variant="outline" onClick={exportExcel} disabled={loading || rows.length === 0} className="h-8 px-3 text-xs gap-1.5">
                 <Download className="w-3.5 h-3.5" /> Xuất Excel kỳ này
               </Button>
@@ -239,30 +311,50 @@ export function HdbtDoiChieuModal({
 
           <div className="border border-slate-200 rounded-lg overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 text-slate-500 font-semibold uppercase border-b border-slate-200">
+              <thead className="bg-slate-50 text-slate-500 font-semibold uppercase border-b border-slate-200 select-none">
                 <tr>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Mã máy</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Model</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Lịch</th>
+                  <th onClick={() => handleSort('ma_may')} className={`px-2.5 py-2.5 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'ma_may' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    Mã máy <ModalSortIcon active={sortField === 'ma_may'} asc={sortAsc} />
+                  </th>
+                  <th onClick={() => handleSort('loai_hd')} className={`px-2 py-2.5 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'loai_hd' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    Loại <ModalSortIcon active={sortField === 'loai_hd'} asc={sortAsc} />
+                  </th>
+                  <th onClick={() => handleSort('model')} className={`px-2.5 py-2.5 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'model' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    Model <ModalSortIcon active={sortField === 'model'} asc={sortAsc} />
+                  </th>
+                  <th onClick={() => handleSort('lich')} className={`px-2 py-2.5 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'lich' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    Lịch <ModalSortIcon active={sortField === 'lich'} asc={sortAsc} />
+                  </th>
                   {months.map(m => (
-                    <th key={m} className="px-1.5 py-2.5 text-center whitespace-nowrap font-mono">{fmtThangShort(m)}</th>
+                    <th key={m} className="px-1 py-2.5 text-center whitespace-nowrap font-mono text-[11px]">{fmtThangShort(m)}</th>
                   ))}
-                  <th className="px-2 py-2.5 text-center whitespace-nowrap">Theo HĐ</th>
-                  <th className="px-2 py-2.5 text-center whitespace-nowrap">Đã làm</th>
-                  <th className="px-2 py-2.5 text-center whitespace-nowrap">Thiếu</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Lý do tạm dừng / Ghi chú</th>
+                  <th onClick={() => handleSort('theo_hd')} className={`px-1.5 py-2.5 text-center whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'theo_hd' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    HĐ <ModalSortIcon active={sortField === 'theo_hd'} asc={sortAsc} />
+                  </th>
+                  <th onClick={() => handleSort('da_lam')} className={`px-1.5 py-2.5 text-center whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'da_lam' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    Làm <ModalSortIcon active={sortField === 'da_lam'} asc={sortAsc} />
+                  </th>
+                  <th onClick={() => handleSort('thieu')} className={`px-1.5 py-2.5 text-center whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortField === 'thieu' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    Thiếu <ModalSortIcon active={sortField === 'thieu'} asc={sortAsc} />
+                  </th>
+                  <th className="px-2.5 py-2.5 whitespace-nowrap">Lý do tạm dừng / Ghi chú</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
-                  <tr><td colSpan={months.length + 7} className="py-8 text-center text-slate-400">Đang tải dữ liệu bảo trì…</td></tr>
+                  <tr><td colSpan={months.length + 8} className="py-8 text-center text-slate-400">Đang tải dữ liệu bảo trì…</td></tr>
                 ) : rows.length === 0 ? (
-                  <tr><td colSpan={months.length + 7} className="py-8 text-center text-slate-400">Chưa có máy nào trong hợp đồng này.</td></tr>
+                  <tr><td colSpan={months.length + 8} className="py-8 text-center text-slate-400">Chưa có máy nào trong kỳ hợp đồng này.</td></tr>
                 ) : rows.map(r => (
-                  <tr key={r.it.id} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 font-mono font-semibold text-slate-800 whitespace-nowrap">{r.it.ma_may}</td>
-                    <td className="px-3 py-2 whitespace-nowrap text-slate-500">{r.kh?.model || '—'}</td>
-                    <td className="px-3 py-2 whitespace-nowrap text-slate-500">{moTaLichBaoTri(r.it.thang_bao_tri)}</td>
+                  <tr key={`${r.hd.id}-${r.it.id}`} className="hover:bg-slate-50">
+                    <td className="px-2.5 py-2 font-mono font-semibold text-slate-800 whitespace-nowrap">{r.it.ma_may}</td>
+                    <td className="px-2 py-2 whitespace-nowrap">
+                      <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${r.hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                        {r.hd.loai_hd}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-2 whitespace-nowrap text-slate-500">{r.kh?.model || '—'}</td>
+                    <td className="px-2 py-2 whitespace-nowrap text-slate-500">{moTaLichBaoTri(r.it.thang_bao_tri)}</td>
                     {r.cells.map((cell, idx) => {
                       const ym = months[idx]
                       const rec = r.byYm.get(ym)
@@ -273,7 +365,7 @@ export function HdbtDoiChieuModal({
                         <td
                           key={ym}
                           title={tip}
-                          className={`px-1.5 py-2 text-center font-bold ${
+                          className={`px-1 py-2 text-center font-bold ${
                             cell === CELL_DA_LAM ? 'text-emerald-600'
                               : cell === CELL_THIEU ? 'text-amber-600'
                                 : cell === CELL_CHUA_TOI ? 'text-slate-300'
@@ -285,20 +377,20 @@ export function HdbtDoiChieuModal({
                         </td>
                       )
                     })}
-                    <td className="px-2 py-2 text-center font-medium">{r.theo_hd}</td>
-                    <td className="px-2 py-2 text-center font-semibold text-emerald-700">{r.da_lam}</td>
-                    <td className={`px-2 py-2 text-center font-semibold ${r.thieu > 0 ? 'text-amber-700' : 'text-slate-300'}`}>{r.thieu}</td>
-                    <td className="px-3 py-2 text-slate-500 max-w-[240px]">
+                    <td className="px-1.5 py-2 text-center font-medium">{r.theo_hd}</td>
+                    <td className="px-1.5 py-2 text-center font-semibold text-emerald-700">{r.da_lam}</td>
+                    <td className={`px-1.5 py-2 text-center font-semibold ${r.thieu > 0 ? 'text-amber-700' : 'text-slate-300'}`}>{r.thieu}</td>
+                    <td className="px-2.5 py-2 text-slate-500 min-w-[200px] max-w-[300px]">
                       <div className="flex flex-wrap items-center gap-1">
                         {r.it.bat_dau_tu_thang && (
-                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-semibold">Lắp {fmtThang(r.it.bat_dau_tu_thang)}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-semibold whitespace-nowrap">Lắp {fmtThang(r.it.bat_dau_tu_thang)}</span>
                         )}
                         {r.it.tam_dung_tu_thang && (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold whitespace-nowrap">
                             Dừng {fmtThang(r.it.tam_dung_tu_thang)}{r.it.tam_dung_den_thang ? `→${fmtThang(r.it.tam_dung_den_thang)}` : ''}
                           </span>
                         )}
-                        {r.it.ghi_chu_bao_tri && <span className="truncate" title={r.it.ghi_chu_bao_tri}>{r.it.ghi_chu_bao_tri}</span>}
+                        {r.it.ghi_chu_bao_tri && <span className="break-words" title={r.it.ghi_chu_bao_tri}>{r.it.ghi_chu_bao_tri}</span>}
                         {!r.it.bat_dau_tu_thang && !r.it.tam_dung_tu_thang && !r.it.ghi_chu_bao_tri && <span className="text-slate-300">—</span>}
                       </div>
                     </td>
