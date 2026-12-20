@@ -452,8 +452,8 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
 
       {/* MODAL CHỈNH GIÁ / SỐ HĐDV / SỐ THÁNG (OFFICE) */}
       {editHd && (
-        <div className="fixed inset-0 z-[75] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3" onClick={() => setEditHd(null)}>
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[75] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold text-slate-800">Cấu hình phí bảo trì — {editHd.ten_khach}</h3>
@@ -565,8 +565,8 @@ export default function PhiBaoTriModule({ showNotification }: { showNotification
 
       {/* MODAL ĐẨY KANBAN */}
       {billModal && (
-        <div className="fixed inset-0 z-[80] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3" onClick={() => setBillModal(null)}>
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[80] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold text-slate-800">Đẩy phí bảo trì sang Kanban</h3>
