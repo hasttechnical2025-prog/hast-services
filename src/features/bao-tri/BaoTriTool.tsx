@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import {
   Search, RefreshCw, Download, Trash2, ChevronUp, ChevronDown,
-  FileText, AlertTriangle, PauseCircle, Plus, Printer, ClipboardCheck, Clock,
+  FileText, AlertTriangle, PauseCircle, Plus, Printer, ClipboardCheck, Clock, Pencil,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -140,7 +140,7 @@ export function BaoTriTool({
   // Modal Hợp đồng & Đối chiếu (hỗ trợ gộp toàn bộ HĐBT + MF cùng khách cụm)
   const [dcModalContracts, setDcModalContracts] = useState<HdbtContract[] | null>(null)
   const [editModal, setEditModal] = useState<{ mode: 'create' | 'edit' | 'renew'; hd?: HdbtContract | null } | null>(null)
-  const [pickerContracts, setPickerContracts] = useState<{ tenKhach: string; contracts: HdbtContract[] } | null>(null)
+  const [pickerContracts, setPickerContracts] = useState<{ tenKhach: string; contracts: HdbtContract[]; action: 'edit' | 'renew' } | null>(null)
 
   // Bộ lọc từng tab con
   const [daSearch, setDaSearch] = useState('')
@@ -1709,7 +1709,6 @@ export function BaoTriTool({
                       <tr><td colSpan={7} className="py-8 text-center text-slate-400">Không có hợp đồng nào khớp bộ lọc.</td></tr>
                     ) : pagedHd.pageItems.map(g => {
                       const st = hdbtStatus(g.minNgayKetThuc)
-                      const isSimplePair = g.contracts.length === 2 && g.hdbtContracts.length === 1 && g.mfContracts.length === 1
                       return (
                         <tr key={g.key} onClick={() => setDcModalContracts(g.contracts)} className="cursor-pointer hover:bg-blue-50/35">
                           <td className="px-3 py-2.5">
@@ -1797,53 +1796,36 @@ export function BaoTriTool({
                                 <ClipboardCheck className="w-4 h-4" />
                               </button>
                               {isAdmin && (
-                                g.contracts.length === 1 ? (
-                                  <>
-                                    <Button size="sm" variant="outline" onClick={() => setEditModal({ mode: 'edit', hd: g.primary })} className="h-7 px-2.5 text-[11px] font-normal">
-                                      Sửa HĐ
-                                    </Button>
-                                    {g.trangThai === 'hieu_luc' && (
-                                      <Button
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => setEditModal({ mode: 'renew', hd: g.primary })}
-                                        className="h-7 px-2.5 text-[11px] font-normal border-amber-300 text-amber-700 hover:bg-amber-50"
-                                        title="Nhân bản danh sách máy sang kỳ HĐ tiếp theo"
-                                      >
-                                        Tái ký
-                                      </Button>
-                                    )}
-                                  </>
-                                ) : isSimplePair ? (
-                                  <>
-                                    <Button size="sm" variant="outline" onClick={() => setEditModal({ mode: 'edit', hd: g.hdbtContract })} className="h-7 px-2 text-[11px] font-normal">
-                                      Sửa HĐBT
-                                    </Button>
-                                    <Button size="sm" variant="outline" onClick={() => setEditModal({ mode: 'edit', hd: g.mfContract })} className="h-7 px-2 text-[11px] font-normal border-violet-200 text-violet-700 hover:bg-violet-50">
-                                      Sửa MF
-                                    </Button>
-                                    {g.trangThai === 'hieu_luc' && g.hdbtContract && (
-                                      <Button
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => setEditModal({ mode: 'renew', hd: g.hdbtContract })}
-                                        className="h-7 px-2 text-[11px] font-normal border-amber-300 text-amber-700 hover:bg-amber-50"
-                                        title="Tái ký hợp đồng HĐBT sang kỳ tiếp theo"
-                                      >
-                                        Tái ký
-                                      </Button>
-                                    )}
-                                  </>
-                                ) : (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setPickerContracts({ tenKhach: g.tenKhach, contracts: g.contracts })}
-                                    className="h-7 px-2.5 text-[11px] font-normal"
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      g.contracts.length === 1
+                                        ? setEditModal({ mode: 'edit', hd: g.primary })
+                                        : setPickerContracts({ tenKhach: g.tenKhach, contracts: g.contracts, action: 'edit' })
+                                    }
+                                    title={g.contracts.length === 1 ? 'Sửa hợp đồng' : `Chọn hợp đồng để sửa (${g.contracts.length} HĐ)`}
+                                    aria-label="Sửa hợp đồng"
+                                    className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200 transition"
                                   >
-                                    Sửa HĐ ({g.contracts.length})
-                                  </Button>
-                                )
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  {g.trangThai === 'hieu_luc' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        g.contracts.length === 1
+                                          ? setEditModal({ mode: 'renew', hd: g.primary })
+                                          : setPickerContracts({ tenKhach: g.tenKhach, contracts: g.contracts, action: 'renew' })
+                                      }
+                                      title={g.contracts.length === 1 ? 'Tái ký sang kỳ tiếp theo' : `Chọn hợp đồng để tái ký (${g.contracts.length} HĐ)`}
+                                      aria-label="Tái ký hợp đồng"
+                                      className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 transition"
+                                    >
+                                      <RefreshCw className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </>
                               )}
                             </div>
                           </td>
@@ -1939,7 +1921,9 @@ export function BaoTriTool({
         <div className="fixed inset-0 bg-slate-900/50 z-[78] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-800">Chọn hợp đồng cần sửa — {pickerContracts.tenKhach}</h3>
+              <h3 className="text-sm font-semibold text-slate-800">
+                {pickerContracts.action === 'renew' ? 'Chọn hợp đồng cần tái ký' : 'Chọn hợp đồng cần sửa'} — {pickerContracts.tenKhach}
+              </h3>
               <button onClick={() => setPickerContracts(null)} className="text-slate-400 hover:text-slate-600">✕</button>
             </div>
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
@@ -1956,23 +1940,25 @@ export function BaoTriTool({
                     {hd.so_hddv && <div className="font-mono text-[11px] text-slate-400 mt-0.5">HĐ {hd.so_hddv}</div>}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <Button
-                      size="sm"
-                      variant="outline"
+                    <button
+                      type="button"
                       onClick={() => { setPickerContracts(null); setEditModal({ mode: 'edit', hd }) }}
-                      className="h-7 px-2.5 text-[11px] font-normal"
+                      title="Sửa hợp đồng"
+                      aria-label="Sửa hợp đồng"
+                      className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200 transition"
                     >
-                      Sửa HĐ
-                    </Button>
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
                     {hd.trang_thai === 'hieu_luc' && (
-                      <Button
-                        size="sm"
-                        variant="outline"
+                      <button
+                        type="button"
                         onClick={() => { setPickerContracts(null); setEditModal({ mode: 'renew', hd }) }}
-                        className="h-7 px-2.5 text-[11px] font-normal border-amber-300 text-amber-700 hover:bg-amber-50"
+                        title="Tái ký sang kỳ tiếp theo"
+                        aria-label="Tái ký hợp đồng"
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 transition"
                       >
-                        Tái ký
-                      </Button>
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
                     )}
                   </div>
                 </div>
