@@ -486,9 +486,16 @@ interface DraftMay {
   so_thang_bt?: number | null
 }
 
+export interface HdbtCreatePrefill {
+  loai_hd?: 'HĐBT' | 'MF'
+  ma_khach_cum?: string | null
+  khachId?: string | null
+}
+
 export function HdbtEditModal({
   mode,
   initial,
+  prefill,
   customers,
   clusters,
   onClose,
@@ -498,6 +505,7 @@ export function HdbtEditModal({
 }: {
   mode: 'create' | 'edit' | 'renew'
   initial?: HdbtContract | null
+  prefill?: HdbtCreatePrefill | null
   customers: CustomerRef[]
   clusters: ClusterOption[]
   onClose: () => void
@@ -516,8 +524,16 @@ export function HdbtEditModal({
     return { ngay_bat_dau: `${y}-01-01`, ngay_ket_thuc: `${y}-12-31` }
   }, [mode, initial])
 
-  const [maCum, setMaCum] = useState(initial?.ma_khach_cum || '')
-  const [loaiHd, setLoaiHd] = useState<'HĐBT' | 'MF'>(initial?.loai_hd || 'HĐBT')
+  const prefillCust = mode === 'create' && prefill?.khachId
+    ? customers.find(c => c.id === prefill.khachId)
+    : undefined
+
+  const [maCum, setMaCum] = useState(
+    initial?.ma_khach_cum || (mode === 'create' ? (prefill?.ma_khach_cum || prefillCust?.ma_khach_cum || '') : '')
+  )
+  const [loaiHd, setLoaiHd] = useState<'HĐBT' | 'MF'>(
+    initial?.loai_hd || (mode === 'create' && prefill?.loai_hd === 'MF' ? 'MF' : 'HĐBT')
+  )
   const [soHddv, setSoHddv] = useState(mode === 'edit' ? (initial?.so_hddv || '') : '')
   const [ngayKy, setNgayKy] = useState(mode === 'edit' ? (initial?.ngay_ky_hddv || '') : '')
   const [ngayBatDau, setNgayBatDau] = useState(defaultPeriod.ngay_bat_dau)
@@ -529,6 +545,21 @@ export function HdbtEditModal({
   const [dongKyTruoc, setDongKyTruoc] = useState(true)
 
   const [items, setItems] = useState<DraftMay[]>(() => {
+    if (mode === 'create' && prefillCust) {
+      return [
+        {
+          id_khach_hang: prefillCust.id,
+          ma_may: String(prefillCust.ma_may || ''),
+          ten_khach_hang: prefillCust.ten_khach_hang || '',
+          model: prefillCust.model || '',
+          thang_bao_tri: prefillCust.thang_bao_tri || '',
+          bat_dau_tu_thang: '',
+          tam_dung_tu_thang: '',
+          tam_dung_den_thang: '',
+          ghi_chu_bao_tri: '',
+        },
+      ]
+    }
     if (!initial?.soct_hdbt_may?.length) return []
     return initial.soct_hdbt_may
       // Khi Tái ký: tự bỏ qua máy đã tạm dừng vô hạn (máy hỏng/bỏ hẳn ở kỳ cũ)
@@ -720,7 +751,9 @@ export function HdbtEditModal({
             <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
               {mode === 'renew' ? <RefreshCw className="w-4 h-4 text-amber-600" /> : <CalendarClock className="w-4 h-4 text-blue-600" />}
               {mode === 'renew' ? 'Tái ký Hợp đồng Bảo trì kỳ mới' : mode === 'edit' ? 'Chỉnh sửa Hợp đồng Bảo trì' : 'Tạo Hợp đồng Bảo trì mới'}
-              <span className="t3 font-normal px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">Chỉ Admin</span>
+              {mode !== 'create' && (
+                <span className="t3 font-normal px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">Chỉ Admin</span>
+              )}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Kỳ hợp đồng hỗ trợ vắt ngang 2 năm (VD 01/07/2026 → 30/06/2027). Đơn giá phí bảo trì của Office vẫn được giữ nguyên khi sửa HĐ.

@@ -33,7 +33,9 @@ export async function GET(request: Request) {
     const lite = new URL(request.url).searchParams.get('lite') === '1'
     let session = await requireTab('quan_ly', 'quan_ly.khach_cum')
     if (!session && lite) {
-      session = await requireTab('quan_ly', 'quan_ly.khach_hang')
+      session =
+        (await requireTab('quan_ly', 'quan_ly.khach_hang')) ||
+        (await requireTab('theo_doi_may', 'theo_doi_may.bao_tri'))
     }
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
 

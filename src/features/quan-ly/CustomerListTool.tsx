@@ -608,7 +608,16 @@ export function CustomerListTool({
                               <span>Chưa nằm trong Hợp đồng bảo trì nào</span>
                               <button
                                 type="button"
-                                onClick={() => { setEditing(null); router.push('/qlkt/theo-doi-may/bao-tri') }}
+                                onClick={() => {
+                                  const loai = LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim())
+                                    ? String(editing.loai_hd).trim()
+                                    : 'HĐBT'
+                                  const params = new URLSearchParams({ create: '1', loai })
+                                  if (editing.id) params.set('kh', editing.id)
+                                  if (editing.ma_khach_cum) params.set('cum', editing.ma_khach_cum)
+                                  setEditing(null)
+                                  router.push(`/qlkt/theo-doi-may/bao-tri?${params.toString()}`)
+                                }}
                                 className="shrink-0 text-blue-600 hover:underline font-semibold"
                               >
                                 Tạo ở Bảo trì →

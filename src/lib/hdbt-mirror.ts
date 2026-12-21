@@ -77,6 +77,7 @@ export async function mirrorActiveHdbtToKhachHang(idKhachHangs: string[]): Promi
       await supabaseAdmin
         .from('soct_khach_hang')
         .update({
+          loai_hd: hd.loai_hd,
           ngay_het_han_hdbt: hd.ngay_ket_thuc,
           so_hddv: hd.so_hddv || null,
           ngay_ky_hddv: hd.ngay_ky_hddv || hd.ngay_bat_dau || null,

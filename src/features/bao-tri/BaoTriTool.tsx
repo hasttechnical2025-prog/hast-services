@@ -29,7 +29,7 @@ import {
   getContractName, unwrapKhach,
   type BaoTriRecord, type ClusterOption, type CustomerRef, type HdbtContract, type HdbtMayItem,
 } from './types'
-import { HdbtDoiChieuModal, HdbtEditModal } from './HdbtModals'
+import { HdbtDoiChieuModal, HdbtEditModal, type HdbtCreatePrefill } from './HdbtModals'
 
 // Cố ý tách theo TAB hoặc dấu gạch ngang '-' vì mã máy là dãy số liền mạch (vd 35971-125000).
 function parseBaoTriInput(text: string): { ma_may: string; counter: string }[] {
@@ -96,11 +96,13 @@ function SortIcon({ active, asc }: { active: boolean; asc: boolean }) {
 export function BaoTriTool({
   customers,
   showNotification,
+  onCustomersChanged,
   canSub,
   role,
 }: {
   customers: CustomerRef[]
   showNotification: (type: 'success' | 'error', msg: string) => void
+  onCustomersChanged?: () => void
   canSub?: (g: string) => boolean
   role?: string
 }) {
@@ -139,7 +141,7 @@ export function BaoTriTool({
 
   // Modal Hợp đồng & Đối chiếu (hỗ trợ gộp toàn bộ HĐBT + MF cùng khách cụm)
   const [dcModalContracts, setDcModalContracts] = useState<HdbtContract[] | null>(null)
-  const [editModal, setEditModal] = useState<{ mode: 'create' | 'edit' | 'renew'; hd?: HdbtContract | null } | null>(null)
+  const [editModal, setEditModal] = useState<{ mode: 'create' | 'edit' | 'renew'; hd?: HdbtContract | null; prefill?: HdbtCreatePrefill | null } | null>(null)
   const [pickerContracts, setPickerContracts] = useState<{ tenKhach: string; contracts: HdbtContract[]; action: 'edit' | 'renew' } | null>(null)
 
   // Bộ lọc từng tab con
@@ -235,16 +237,41 @@ export function BaoTriTool({
     return () => clearTimeout(t)
   }, [fetchContracts])
 
-  // Nạp danh mục Khách cụm khi Admin mở màn (phục vụ modal Tạo / Sửa HĐ)
+  // Nạp danh mục Khách cụm gọn (?lite=1) để phục vụ modal Tạo / Sửa HĐ cho mọi role được phép
   useEffect(() => {
-    if (!isAdmin) return
     let ok = true
-    fetch('/api/admin/khach-cum')
+    fetch('/api/admin/khach-cum?lite=1')
       .then(r => (r.ok ? r.json() : null))
       .then(j => { if (ok && j?.data) setClusters(j.data) })
       .catch(() => {})
     return () => { ok = false }
-  }, [isAdmin])
+  }, [])
+
+  // Mở sẵn modal Tạo HĐ mới khi đi từ Form Điểm máy (?create=1&kh=<id>&loai=<HĐBT|MF>)
+  const openedCreateRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (searchParams.get('create') !== '1') return
+    const khId = (searchParams.get('kh') || '').trim()
+    const loaiRaw = (searchParams.get('loai') || '').trim()
+    const cumParam = (searchParams.get('cum') || '').trim()
+    const key = `${khId}|${loaiRaw}|${cumParam}`
+    if (openedCreateRef.current === key) return
+    if (khId && customers.length === 0) return
+    openedCreateRef.current = key
+    const cust = khId ? customers.find(c => c.id === khId) : undefined
+    const loai: 'HĐBT' | 'MF' = loaiRaw === 'MF' ? 'MF' : 'HĐBT'
+    const maCum = cumParam || cust?.ma_khach_cum || null
+    const t = setTimeout(() => {
+      setMainTab('ds')
+      setSubTab('doi_chieu')
+      setEditModal({
+        mode: 'create',
+        hd: null,
+        prefill: { loai_hd: loai, ma_khach_cum: maCum, khachId: cust?.id || null },
+      })
+    }, 0)
+    return () => clearTimeout(t)
+  }, [searchParams, customers])
 
   // Mở thẳng Hợp đồng khi đi từ Form Điểm máy (?hdbt=<id>)
   const openedParamRef = useRef<string | null>(null)
@@ -1961,14 +1988,15 @@ export function BaoTriTool({
         </div>
       )}
 
-      {editModal && isAdmin && (
+      {editModal && (editModal.mode === 'create' || isAdmin) && (
         <HdbtEditModal
           mode={editModal.mode}
           initial={editModal.hd}
+          prefill={editModal.prefill}
           customers={customers}
           clusters={clusters}
           onClose={() => setEditModal(null)}
-          onSaved={() => { void fetchContracts(true) }}
+          onSaved={() => { void fetchContracts(true); onCustomersChanged?.() }}
           showNotification={showNotification}
           confirm={confirm}
         />

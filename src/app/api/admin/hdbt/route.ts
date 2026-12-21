@@ -88,13 +88,21 @@ export async function GET(request: Request) {
   }
 }
 
-// POST: Tạo mới hoặc Tái ký Hợp đồng Bảo trì — CHỈ ADMIN.
+// POST: Tạo mới Hợp đồng Bảo trì (mọi role có quyền tab Bảo trì / Khách hàng) hoặc Tái ký (chỉ admin).
 export async function POST(request: Request) {
   try {
-    const session = await requireRole('admin')
-    if (!session) return NextResponse.json({ error: 'Chỉ admin được tạo hoặc tái ký hợp đồng bảo trì' }, { status: 403 })
-
     const body = await request.json()
+    const ky_truoc_id = String(body.ky_truoc_id || '').trim() || null
+    const session = ky_truoc_id
+      ? await requireRole('admin')
+      : (await requireTab('theo_doi_may', 'theo_doi_may.bao_tri')) ||
+        (await requireTab('quan_ly', 'quan_ly.khach_hang'))
+    if (!session) {
+      return NextResponse.json(
+        { error: ky_truoc_id ? 'Chỉ admin được tái ký hợp đồng bảo trì' : 'Không có quyền tạo hợp đồng bảo trì' },
+        { status: 403 }
+      )
+    }
     const loai_hd = LOAI_HD_BAO_TRI.includes(String(body.loai_hd || '').trim()) ? String(body.loai_hd).trim() : 'HĐBT'
     const ngay_bat_dau = cleanDate(body.ngay_bat_dau)
     const ngay_ket_thuc = cleanDate(body.ngay_ket_thuc)
@@ -132,7 +140,6 @@ export async function POST(request: Request) {
       null
     const so_hddv = String(body.so_hddv || '').trim() || null
     const ngay_ky_hddv = cleanDate(body.ngay_ky_hddv)
-    const ky_truoc_id = String(body.ky_truoc_id || '').trim() || null
 
     const { data: created, error: cErr } = await supabaseAdmin
       .from('soct_hdbt')
