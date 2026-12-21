@@ -1,146 +1,225 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
-import { requireRole } from '@/lib/session'
+import { requireTab } from '@/lib/session'
 import { logAudit } from '@/lib/audit'
-import { onAirFromFob, isExpired, vnTodayISO } from '@/lib/bao-hanh'
+import { errMsg } from '@/lib/err-msg'
+import { onAirFromFob, isExpired, vnTodayISO, parseBhDateISO } from '@/lib/bao-hanh'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
-function toISODate(v: any): string | null {
+type Body = Record<string, unknown>
+
+const str = (v: unknown): string | null => {
   const s = String(v ?? '').trim()
-  if (!s) return null
-  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); if (m) return `${m[1]}-${m[2]}-${m[3]}`
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s)
-  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
-  return null
+  return s || null
 }
-const str = (v: any) => { const s = String(v ?? '').trim(); return s || null }
-const bool = (v: any) => v === true || v === 'true' || v === 1
+const strUpper = (v: unknown): string | null => {
+  const s = String(v ?? '').trim().toUpperCase()
+  return s || null
+}
+const bool = (v: unknown): boolean => v === true || v === 'true' || v === 1
+
+const LEGACY_BOOL_KEYS = [
+  'judg_install', 'judg_tech', 'judg_goods', 'judg_info',
+  'att_invoice', 'att_mhc', 'att_faulty', 'att_sample', 'att_po', 'att_license',
+] as const
+
+const DATE_FIELDS: { key: string; label: string }[] = [
+  { key: 'ngay', label: 'Ngày lập' },
+  { key: 'fob_date', label: 'Ngày FOB' },
+  { key: 'defect_date', label: 'Ngày hỏng' },
+  { key: 'goods_received_date', label: 'Ngày hàng về' },
+  { key: 'ngay_hen_tra', label: 'Ngày hẹn trả' },
+]
 
 // Dựng payload ghi DB từ body (chỉ field hợp lệ). Tự tính on_air từ fob_date.
-function buildPayload(b: any) {
-  const fob = toISODate(b.fob_date)
-  const p: any = {
-    ngay: toISODate(b.ngay), ktv: str(b.ktv),
-    serial: str(b.serial), item_no: str(b.item_no), model: str(b.model),
-    fob_date: fob, invoice_no: str(b.invoice_no), do_no: str(b.do_no),
-    on_air: onAirFromFob(fob) || null,
-    product_code: str(b.product_code), ten_claim: str(b.ten_claim), don_vi: str(b.don_vi),
-    defect_date: toISODate(b.defect_date), contents: str(b.contents), possible_cause: str(b.possible_cause),
-    tinh_trang_vi: str(b.tinh_trang_vi), nguyen_nhan_vi: str(b.nguyen_nhan_vi),
-    judg_install: bool(b.judg_install), judg_tech: bool(b.judg_tech), judg_goods: bool(b.judg_goods), judg_info: bool(b.judg_info),
-    att_invoice: bool(b.att_invoice), att_mhc: bool(b.att_mhc), att_faulty: bool(b.att_faulty),
-    att_sample: bool(b.att_sample), att_po: bool(b.att_po), att_license: bool(b.att_license),
-    co_claim: bool(b.co_claim), co_ban_giao: bool(b.co_ban_giao),
-    claim_sent: bool(b.claim_sent), fbvn_claim_no: str(b.fbvn_claim_no),
-    goods_received: bool(b.goods_received), goods_received_date: toISODate(b.goods_received_date),
-    ma_tra_ve: str(b.ma_tra_ve),  // mã hãng trả về (nếu khác mã gửi); trống = trả đúng mã
-    back_to_customer: bool(b.back_to_customer),
-    customer: str(b.customer), dia_chi: str(b.dia_chi), nguoi_lien_he: str(b.nguoi_lien_he),
-    dien_thoai: str(b.dien_thoai), counter: str(b.counter),
-    huong_giai_quyet: str(b.huong_giai_quyet), ngay_hen_tra: toISODate(b.ngay_hen_tra), ghi_chu: str(b.ghi_chu),
+function buildPayload(b: Body): { payload?: Record<string, unknown>; error?: string } {
+  const dates: Record<string, string | null> = {}
+  for (const df of DATE_FIELDS) {
+    const raw = b[df.key]
+    if (raw != null && String(raw).trim() !== '') {
+      const parsed = parseBhDateISO(raw)
+      if (!parsed) return { error: `${df.label} không hợp lệ: "${String(raw)}"` }
+      dates[df.key] = parsed
+    } else {
+      dates[df.key] = null
+    }
   }
-  return p
+
+  const fob = dates.fob_date
+  const payload: Record<string, unknown> = {
+    ngay: dates.ngay,
+    ktv: str(b.ktv),
+    serial: str(b.serial),
+    item_no: str(b.item_no),
+    model: str(b.model),
+    fob_date: fob,
+    invoice_no: str(b.invoice_no),
+    do_no: str(b.do_no),
+    on_air: onAirFromFob(fob) || null,
+    product_code: strUpper(b.product_code),
+    ten_claim: str(b.ten_claim),
+    don_vi: str(b.don_vi),
+    defect_date: dates.defect_date,
+    contents: str(b.contents),
+    possible_cause: str(b.possible_cause),
+    tinh_trang_vi: str(b.tinh_trang_vi),
+    nguyen_nhan_vi: str(b.nguyen_nhan_vi),
+    co_claim: bool(b.co_claim),
+    co_ban_giao: bool(b.co_ban_giao),
+    claim_sent: bool(b.claim_sent),
+    fbvn_claim_no: strUpper(b.fbvn_claim_no),
+    goods_received: bool(b.goods_received),
+    goods_received_date: dates.goods_received_date,
+    ma_tra_ve: strUpper(b.ma_tra_ve),
+    back_to_customer: bool(b.back_to_customer),
+    customer: str(b.customer),
+    dia_chi: str(b.dia_chi),
+    nguoi_lien_he: str(b.nguoi_lien_he),
+    dien_thoai: str(b.dien_thoai),
+    counter: str(b.counter),
+    huong_giai_quyet: str(b.huong_giai_quyet),
+    ngay_hen_tra: dates.ngay_hen_tra,
+    ghi_chu: str(b.ghi_chu),
+  }
+
+  // Chỉ ghi các cột judg_*/att_* cũ nếu client thực sự truyền lên (tránh ghi đè false lên dữ liệu lịch sử).
+  for (const k of LEGACY_BOOL_KEYS) {
+    if (k in b) payload[k] = bool(b[k])
+  }
+
+  return { payload }
 }
 
 // Chặn lập claim khi NGÀY LẬP CLAIM (p.ngay, mặc định hôm nay) đã quá On-air — chỉ khi có mặt Claim.
-// So theo ngày lập (không phải hôm nay) để nhập được danh sách cũ còn hạn tại thời điểm lập.
-function expiredError(p: any): string | null {
-  if (p.co_claim && p.on_air) {
-    const claimRef = p.ngay || vnTodayISO()
-    if (isExpired(p.on_air, claimRef)) {
-      return `Ngày lập claim (${claimRef}) đã quá hạn bảo hành (On-air ${p.on_air}) — không lập claim được.`
+function expiredError(p: Record<string, unknown>): string | null {
+  const onAir = typeof p.on_air === 'string' ? p.on_air : ''
+  if (p.co_claim && onAir) {
+    const claimRef = (typeof p.ngay === 'string' && p.ngay) ? p.ngay : vnTodayISO()
+    if (isExpired(onAir, claimRef)) {
+      return `Ngày lập claim (${claimRef}) đã quá hạn bảo hành (On-air ${onAir}) — không lập claim được.`
     }
   }
   return null
 }
 
 // Cột cho DANH SÁCH Sổ bảo hành: ĐỦ để hiển thị bảng + lọc/tìm + CSV + nút thao tác.
-// CỐ Ý BỎ các cột chỉ form Sửa dùng (contents/possible_cause/tinh_trang_vi/nguyen_nhan_vi,
-// item_no/fob_date/invoice_no/do_no/don_vi/defect_date, dia_chi/counter/huong_giai_quyet/
-// nguoi_lien_he/dien_thoai/ngay_hen_tra/ghi_chu) + các cột judg_*/att_* đã CHẾT + metadata.
-// Form Sửa nạp full dòng qua GET ?id=; route Xuất Form A/BB tự query theo id. Giảm egress đường
-// nạp Sổ (được gọi mỗi lần mở module + mỗi lần reload sau thao tác).
-const LIST_COLS = [
-  'id', 'ngay', 'ktv', 'serial', 'model', 'product_code', 'on_air',
-  'so_form_a', 'so_bb', 'fbvn_claim_no', 'customer', 'ten_claim', 'ma_tra_ve', 'goods_received_date',
-  'claim_sent', 'goods_received', 'back_to_customer', 'co_claim', 'co_ban_giao',
-  'lap_tra', 'lap_tra_ma', 'lap_tra_sl', 'lap_tra_luc',
-].join(', ')
+const LIST_COLS = 'id, ngay, ktv, serial, model, product_code, on_air, so_form_a, so_bb, fbvn_claim_no, customer, ten_claim, ma_tra_ve, goods_received_date, claim_sent, goods_received, back_to_customer, co_claim, co_ban_giao, lap_tra, lap_tra_ma, lap_tra_sl, lap_tra_luc'
 
 export async function GET(request: Request) {
   try {
-    const session = await requireRole('admin')
+    const session = await requireTab('bao_hanh_hang', 'bao_hanh_hang.fbvn')
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
-    // ?id= : nạp FULL 1 dòng (cho form Sửa — cần mọi cột, kể cả các cột bỏ khỏi danh sách).
+
     const id = new URL(request.url).searchParams.get('id')
     if (id) {
-      const { data, error } = await supabaseAdmin.from('soct_bh_fbvn').select('*').eq('id', id).single()
+      const { data, error } = await supabaseAdmin.from('soct_bh_fbvn').select('*').eq('id', id).maybeSingle()
       if (error) throw error
+      if (!data) return NextResponse.json({ error: 'Không tìm thấy ca bảo hành' }, { status: 404 })
       return NextResponse.json({ data })
     }
-    const rows = await selectAll<any>((from, to) =>
+
+    const rows = await selectAll<Record<string, unknown>>((from, to) =>
       supabaseAdmin.from('soct_bh_fbvn').select(LIST_COLS).order('id', { ascending: false }).range(from, to))
     return NextResponse.json({ data: rows || [] })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error GET bh/fbvn:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const session = await requireRole('admin')
+    const session = await requireTab('bao_hanh_hang', 'bao_hanh_hang.fbvn')
     if (!session) return NextResponse.json({ error: 'Không có quyền' }, { status: 401 })
-    const b = await request.json()
-    const p = buildPayload(b)
-    if (!p.serial && !p.customer) return NextResponse.json({ error: 'Bản ghi rỗng — cần ít nhất Serial hoặc Khách hàng.' }, { status: 400 })
+
+    const b = (await request.json()) as Body
+    const built = buildPayload(b)
+    if (built.error || !built.payload) return NextResponse.json({ error: built.error || 'Dữ liệu không hợp lệ' }, { status: 400 })
+    const p = built.payload
+
+    if (!p.co_claim && !p.co_ban_giao) {
+      return NextResponse.json({ error: 'Cần bật ít nhất 1 mặt: Claim hãng hoặc Bàn giao khách.' }, { status: 400 })
+    }
+    if (!p.serial && !p.customer) {
+      return NextResponse.json({ error: 'Bản ghi rỗng — cần ít nhất Serial hoặc Khách hàng.' }, { status: 400 })
+    }
     const err = expiredError(p)
     if (err) return NextResponse.json({ error: err }, { status: 400 })
+
     p.created_by = session.full_name || null
     const { data, error } = await supabaseAdmin.from('soct_bh_fbvn').insert(p).select('id').single()
     if (error) throw error
-    await logAudit(session, 'Thêm ca bảo hành FBVN', `serial ${p.serial || '-'}`)
+
+    await logAudit(session, 'Thêm ca bảo hành FBVN', `serial ${String(p.serial || '-')}${p.customer ? ` · ${String(p.customer)}` : ''}`)
     return NextResponse.json({ success: true, id: data?.id })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error POST bh/fbvn:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    const session = await requireRole('admin')
+    const session = await requireTab('bao_hanh_hang', 'bao_hanh_hang.fbvn')
     if (!session) return NextResponse.json({ error: 'Không có quyền' }, { status: 401 })
-    const b = await request.json()
+
+    const b = (await request.json()) as Body
     const id = b.id
     if (!id) return NextResponse.json({ error: 'Thiếu id' }, { status: 400 })
-    const p = buildPayload(b)
+
+    const built = buildPayload(b)
+    if (built.error || !built.payload) return NextResponse.json({ error: built.error || 'Dữ liệu không hợp lệ' }, { status: 400 })
+    const p = built.payload
+
+    if (!p.co_claim && !p.co_ban_giao) {
+      return NextResponse.json({ error: 'Cần bật ít nhất 1 mặt: Claim hãng hoặc Bàn giao khách.' }, { status: 400 })
+    }
     const err = expiredError(p)
     if (err) return NextResponse.json({ error: err }, { status: 400 })
+
     p.updated_at = new Date().toISOString()
-    const { error } = await supabaseAdmin.from('soct_bh_fbvn').update(p).eq('id', id)
+    const { data, error } = await supabaseAdmin
+      .from('soct_bh_fbvn')
+      .update(p)
+      .eq('id', id)
+      .select('id, serial, customer')
+      .maybeSingle()
     if (error) throw error
-    await logAudit(session, 'Sửa ca bảo hành FBVN', `id ${id}`)
+    if (!data) return NextResponse.json({ error: 'Không tìm thấy ca bảo hành' }, { status: 404 })
+
+    await logAudit(session, 'Sửa ca bảo hành FBVN', `serial ${data.serial || '-'} · id ${String(id)}`)
     return NextResponse.json({ success: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error PUT bh/fbvn:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }
 
 export async function DELETE(request: Request) {
   try {
-    const session = await requireRole('admin')
+    const session = await requireTab('bao_hanh_hang', 'bao_hanh_hang.fbvn')
     if (!session) return NextResponse.json({ error: 'Không có quyền' }, { status: 401 })
+
     const id = new URL(request.url).searchParams.get('id')
     if (!id) return NextResponse.json({ error: 'Thiếu id' }, { status: 400 })
-    const { error } = await supabaseAdmin.from('soct_bh_fbvn').delete().eq('id', id)
+
+    const { data, error } = await supabaseAdmin
+      .from('soct_bh_fbvn')
+      .delete()
+      .eq('id', id)
+      .select('id, serial, customer, so_form_a')
+      .maybeSingle()
     if (error) throw error
-    await logAudit(session, 'Xóa ca bảo hành FBVN', id)
+    if (!data) return NextResponse.json({ error: 'Không tìm thấy ca bảo hành' }, { status: 404 })
+
+    const desc = [data.so_form_a, data.serial ? `serial ${data.serial}` : null, data.customer].filter(Boolean).join(' · ') || `id ${id}`
+    await logAudit(session, 'Xóa ca bảo hành FBVN', desc)
     return NextResponse.json({ success: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error DELETE bh/fbvn:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }

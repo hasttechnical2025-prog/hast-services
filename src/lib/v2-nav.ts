@@ -106,11 +106,10 @@ export const V2_NAV: V2Parent[] = [
   },
   {
     // Bảo hành hãng: cụm riêng, mỗi hãng 1 menu con (nay chỉ FBVN; chừa chỗ hãng khác).
-    // Phase 1 CHỈ admin (adminOnly) — non-admin ẩn do permKey 'bao_hanh_hang' không có trong
-    // DEFAULT_TAB_VIS (tabVisible=false). Mở cho tech_admin/staff sau: bỏ adminOnly + khai perm.
+    // Phân quyền theo tab_visibility (mặc định tắt với non-admin, admin bật theo role trong Cài đặt).
     slug: 'bao-hanh-hang', label: 'Bảo hành hãng', icon: 'shield-check', permKey: 'bao_hanh_hang',
     children: [
-      { slug: 'fbvn', label: 'FBVN', permParent: 'bao_hanh_hang', permSub: 'fbvn', adminOnly: true },
+      { slug: 'fbvn', label: 'FBVN', permParent: 'bao_hanh_hang', permSub: 'fbvn' },
     ],
   },
   {
@@ -201,6 +200,9 @@ export const V2_PERM_ROWS: V2PermRow[] = [
   { label: 'Báo cáo tháng', key: 'quan_ly.bao_cao', level: 2, deps: ['quan_ly'] },
   { label: 'Nghỉ phép', key: 'quan_ly.nghi_phep', level: 2, deps: ['quan_ly'] },
   { label: 'Làm thêm giờ', key: 'quan_ly.lam_them_gio', level: 2, deps: ['quan_ly'] },
+
+  { label: 'Bảo hành hãng', key: 'bao_hanh_hang', level: 1 },
+  { label: 'FBVN', key: 'bao_hanh_hang.fbvn', level: 2, deps: ['bao_hanh_hang'] },
 
   { label: 'Trợ lý AI', key: 'tro_ly', level: 1 },
 ]
