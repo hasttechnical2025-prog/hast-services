@@ -23,6 +23,8 @@ export const THUECPC_TOPIC = 'soct_thuecpc'
 export const LENHXUAT_TOPIC = 'soct_lenhxuat'
 // CSKH — nhật ký chăm sóc / việc hẹn / khách tiềm năng -> module CSKH + chuông "đến hẹn" tự cập nhật.
 export const CSKH_TOPIC = 'soct_cskh'
+// Phiếu đề nghị (BM38) — topic RIÊNG để tạo/sửa phiếu nháp không kích refetch toàn bảng kho hàng.
+export const PHIEUDENGHI_TOPIC = 'soct_phieudenghi'
 export const DATA_EVENT = 'changed'
 
 async function broadcast(topic: string, event: string): Promise<void> {
@@ -93,4 +95,8 @@ export function broadcastLenhXuatChanged(): Promise<void> {
 
 export function broadcastCskhChanged(): Promise<void> {
   return broadcast(CSKH_TOPIC, DATA_EVENT)
+}
+
+export function broadcastPhieuDeNghiChanged(): Promise<void> {
+  return broadcast(PHIEUDENGHI_TOPIC, DATA_EVENT)
 }

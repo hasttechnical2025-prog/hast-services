@@ -5,10 +5,15 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import DateField from "@/components/DateField"
 import { useConfirm } from "@/components/ConfirmDialog"
-import { usePaged, ListFrame, DateRangeField, SearchInput, ClearFilters } from "@/ui"
+import { usePaged, ListFrame, DateRangeField, SearchInput, ClearFilters, normVi, compareVi } from "@/ui"
+import { todayIsoVN } from "@/lib/bao-tri"
+import { exportRowsToExcel } from "@/lib/excel"
+import { PHIEUDENGHI_TOPIC, DATA_EVENT } from "@/lib/realtime"
+import { useRealtimeRefetch } from "@/lib/useRealtime"
 import {
-  FileText, Plus, Printer, PenSquare, Trash2,
-  RefreshCw, X, Save, ArrowUpDown, ChevronUp, ChevronDown
+  FileText, Plus, Printer, PenSquare, Trash2, Eye,
+  RefreshCw, X, Save, ArrowUpDown, ChevronUp, ChevronDown,
+  CheckCircle2, RotateCcw, Download, History
 } from "lucide-react"
 
 export type PhieuDeNghiCt = {
@@ -51,21 +56,47 @@ export type PhieuDeNghi = {
   soct_phieu_de_nghi_ct?: PhieuDeNghiCt[]
 }
 
+type SortKey =
+  | 'so_phieu'
+  | 'ngay_lap'
+  | 'ten_may'
+  | 'ma_may'
+  | 'serial'
+  | 'kho_may'
+  | 'so_px'
+  | 'vat_tu'
+  | 'nguoi_lap'
+  | 'trang_thai'
+
 const fmtDate = (s?: string | null) => {
   if (!s) return ''
   const p = String(s).slice(0, 10).split('-')
   return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : ''
 }
 
-const esc = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const fmtDateTimeVN = (iso?: string | null) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d)
+  const get = (t: string) => parts.find(p => p.type === t)?.value || ''
+  return `${get('day')}/${get('month')}/${get('year')} ${get('hour')}:${get('minute')}`
+}
 
-// In phiếu đề nghị A4 dọc theo biểu mẫu BM38-NC ĐT.01
-export function printPhieuDeNghiA4(phieu: PhieuDeNghi, origin: string) {
+const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+// In phiếu đề nghị A4 dọc theo biểu mẫu BM38-NC ĐT.01. Trả về false nếu trình duyệt chặn popup.
+export function printPhieuDeNghiA4(phieu: PhieuDeNghi, origin: string): boolean {
   const w = window.open('', '_blank')
-  if (!w) {
-    alert('Trình duyệt chặn mở cửa sổ in. Vui lòng cho phép popup để in phiếu.')
-    return
-  }
+  if (!w) return false
 
   const pNgay = phieu.ngay_lap ? phieu.ngay_lap.slice(0, 10).split('-') : []
   const ngayStr = pNgay.length === 3
@@ -73,26 +104,28 @@ export function printPhieuDeNghiA4(phieu: PhieuDeNghi, origin: string) {
     : `Siêu Thanh, ngày ..... tháng ..... năm 20....`
 
   const allCt = phieu.soct_phieu_de_nghi_ct || []
-  const xuat = allCt.filter(c => c.loai_hang === 'xuat_ra')
-  const nhap = allCt.filter(c => c.loai_hang === 'nhap_lai')
+  const xuat = allCt.filter(c => c.loai_hang === 'xuat_ra').sort((a, b) => (a.stt || 0) - (b.stt || 0))
+  const nhap = allCt.filter(c => c.loai_hang === 'nhap_lai').sort((a, b) => (a.stt || 0) - (b.stt || 0))
 
-  // Đảm bảo tối thiểu 6 dòng theo yêu cầu người dùng
+  // Đảm bảo tối thiểu 6 dòng theo biểu mẫu BM38
   const rowCount = Math.max(6, xuat.length, nhap.length)
 
   let rowsHtml = ''
   for (let i = 0; i < rowCount; i++) {
     const x = xuat[i]
     const n = nhap[i]
+    const xSl = x?.so_luong != null && x.so_luong !== '' ? Number(x.so_luong).toLocaleString('vi-VN') : ''
+    const nSl = n?.so_luong != null && n.so_luong !== '' ? Number(n.so_luong).toLocaleString('vi-VN') : ''
 
     rowsHtml += `
       <tr>
         <td class="c-stt">${i + 1}</td>
         <td class="c-ma">${x?.ma_hang ? esc(x.ma_hang) : ''}</td>
         <td class="c-ten">${x?.ten_hang ? esc(x.ten_hang) : ''}</td>
-        <td class="c-sl">${x?.so_luong != null ? esc(x.so_luong) : ''}</td>
+        <td class="c-sl">${esc(xSl)}</td>
         <td class="c-ma">${n?.ma_hang ? esc(n.ma_hang) : ''}</td>
         <td class="c-ten">${n?.ten_hang ? esc(n.ten_hang) : ''}</td>
-        <td class="c-sl">${n?.so_luong != null ? esc(n.so_luong) : ''}</td>
+        <td class="c-sl">${esc(nSl)}</td>
       </tr>
     `
   }
@@ -242,7 +275,7 @@ export function printPhieuDeNghiA4(phieu: PhieuDeNghi, origin: string) {
     .c-ma  { width: 16%; text-align: center; }
     .c-ten { width: 21.5%; }
     .c-sl  { width: 6%; text-align: center; font-weight: bold; }
-    td.c-ma { text-align: left; }   /* ô dữ liệu mã hàng căn trái (tiêu đề vẫn canh giữa) */
+    td.c-ma { text-align: left; }
     td.c-ten {
       line-height: 1.15;
       word-break: break-word;
@@ -387,51 +420,96 @@ export function printPhieuDeNghiA4(phieu: PhieuDeNghi, origin: string) {
   w.document.open()
   w.document.write(html)
   w.document.close()
+  return true
 }
 
-// Combobox riêng cho ô "Mã hàng (máy)" của BM38: tra GỘP cả kho VẬT TƯ và danh mục MÁY,
-// mỗi gợi ý gắn nhãn nguồn [Máy]/[Vật tư]; chọn -> điền tên; vẫn gõ tự do. (Chỉ dùng ở BM38.)
-// Combobox tra GỘP kho VẬT TƯ + danh mục MÁY (nhãn [Máy]/[Vật tư]) cho MỌI ô mã hàng của BM38
-// (mã máy có thể xuất hiện ở bất kỳ dòng nào). Dropdown FIXED bám ô -> không bị modal cắt. [[ui-dropdown-overflow-gotcha]]
-function MaMayUnionCombo({ value, inventory, mayList, onChangeMa, onPick, dense }: {
+type ItemLookup = { ma_hang?: string | null; ten_hang?: string | null }
+
+// Combobox tra GỘP kho VẬT TƯ + danh mục MÁY (nhãn [Máy]/[Vật tư]), hỗ trợ tìm không dấu
+// và tự lật lên trên nếu gần đáy viewport.
+function MaMayUnionCombo({ value, inventory, mayList, onChangeMa, onPick, dense, disabled }: {
   value: string
-  inventory: any[]
-  mayList: any[]
+  inventory: ItemLookup[]
+  mayList: ItemLookup[]
   onChangeMa: (ma: string) => void
   onPick: (ma: string, ten: string) => void
   dense?: boolean
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [kw, setKw] = useState('')
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null)
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => {
     const h = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false) }
-    document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h)
+    document.addEventListener('mousedown', h)
+    return () => document.removeEventListener('mousedown', h)
   }, [])
-  const place = () => { const r = boxRef.current?.getBoundingClientRect(); if (r) setPos({ top: r.bottom + 2, left: r.left, width: Math.max(r.width, 300) }) }
+
+  const place = () => {
+    const r = boxRef.current?.getBoundingClientRect()
+    if (!r) return
+    const width = Math.max(r.width, 320)
+    const left = Math.min(r.left, Math.max(8, window.innerWidth - width - 8))
+    const spaceBelow = window.innerHeight - r.bottom
+    if (spaceBelow < 240 && r.top > spaceBelow) {
+      setPos({ bottom: window.innerHeight - r.top + 2, left, width })
+    } else {
+      setPos({ top: r.bottom + 2, left, width })
+    }
+  }
+
+  const allItems = useMemo(() => {
+    const may = (Array.isArray(mayList) ? mayList : []).map((it) => {
+      const ma = String(it?.ma_hang || '')
+      const ten = String(it?.ten_hang || '')
+      return { src: 'Máy' as const, ma, ten, search: normVi(`${ma} ${ten}`) }
+    })
+    const vt = (Array.isArray(inventory) ? inventory : []).map((it) => {
+      const ma = String(it?.ma_hang || '')
+      const ten = String(it?.ten_hang || '')
+      return { src: 'Vật tư' as const, ma, ten, search: normVi(`${ma} ${ten}`) }
+    })
+    return [...may, ...vt] // ưu tiên MÁY trước
+  }, [inventory, mayList])
+
   const matches = useMemo(() => {
-    const s = (kw || value).trim().toLowerCase()
-    const may = (Array.isArray(mayList) ? mayList : []).map((it: any) => ({ src: 'Máy' as const, ma: String(it?.ma_hang || ''), ten: String(it?.ten_hang || '') }))
-    const vt = (Array.isArray(inventory) ? inventory : []).map((it: any) => ({ src: 'Vật tư' as const, ma: String(it?.ma_hang || ''), ten: String(it?.ten_hang || '') }))
-    const all = [...may, ...vt]   // ưu tiên MÁY trước
-    if (!s) return all.slice(0, 30)
-    return all.filter(x => x.ma.toLowerCase().includes(s) || x.ten.toLowerCase().includes(s)).slice(0, 30)
-  }, [kw, value, inventory, mayList])
+    const s = normVi(kw || value)
+    if (!s) return allItems.slice(0, 30)
+    return allItems.filter(x => x.search.includes(s)).slice(0, 30)
+  }, [kw, value, allItems])
+
   return (
     <div ref={boxRef} className="relative">
-      <Input value={value}
-        onChange={e => { const v = e.target.value.toUpperCase(); onChangeMa(v); setKw(v); place(); setOpen(true) }}
-        onFocus={() => { place(); setOpen(true) }} placeholder={dense ? 'Mã' : 'Mã hàng / mã máy...'}
-        className={`${dense ? 'h-7' : 'h-8'} text-xs font-mono uppercase bg-white`} />
-      {open && pos && matches.length > 0 && (
-        <div className="fixed z-[80] max-h-56 overflow-auto rounded-md border border-slate-200 bg-white shadow-lg text-xs" style={{ top: pos.top, left: pos.left, width: pos.width }}>
+      <Input
+        value={value}
+        disabled={disabled}
+        onChange={e => {
+          const v = e.target.value.toUpperCase()
+          onChangeMa(v)
+          setKw(v)
+          place()
+          setOpen(true)
+        }}
+        onFocus={() => { if (!disabled) { place(); setOpen(true) } }}
+        placeholder={dense ? 'Mã' : 'Mã hàng / mã máy...'}
+        className={`${dense ? 'h-7' : 'h-8'} t2 font-mono font-bold uppercase bg-white disabled:bg-slate-50`}
+      />
+      {!disabled && open && pos && matches.length > 0 && (
+        <div
+          className="fixed z-[110] max-h-56 overflow-auto rounded-md border border-slate-200 bg-white shadow-lg text-xs"
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width }}
+        >
           {matches.map((it, i) => (
-            <button key={i} type="button"
+            <button
+              key={`${it.src}-${it.ma}-${i}`}
+              type="button"
               onMouseDown={(e) => { e.preventDefault(); onPick(it.ma, it.ten); setOpen(false); setKw('') }}
-              className="w-full text-left px-2 py-1.5 hover:bg-slate-100 flex items-center gap-2">
+              className="w-full text-left px-2 py-1.5 hover:bg-slate-100 flex items-center gap-2"
+            >
               <span className={`shrink-0 text-[9px] font-semibold px-1 py-0.5 rounded border ${it.src === 'Máy' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>{it.src}</span>
-              <span className="font-mono font-semibold text-slate-800 shrink-0">{it.ma}</span>
+              <span className="font-mono t2 font-bold text-slate-800 shrink-0">{it.ma}</span>
               <span className="text-slate-500 truncate">{it.ten}</span>
             </button>
           ))}
@@ -441,50 +519,100 @@ function MaMayUnionCombo({ value, inventory, mayList, onChangeMa, onPick, dense 
   )
 }
 
+function SortTh({
+  field,
+  label,
+  sortField,
+  sortAsc,
+  onSort,
+  align = 'left',
+  className = '',
+}: {
+  field: SortKey
+  label: string
+  sortField: SortKey
+  sortAsc: boolean
+  onSort: (f: SortKey) => void
+  align?: 'left' | 'center'
+  className?: string
+}) {
+  const active = sortField === field
+  return (
+    <th
+      onClick={() => onSort(field)}
+      className={`px-2.5 py-2.5 whitespace-nowrap cursor-pointer hover:bg-slate-100 transition ${align === 'center' ? 'text-center' : 'text-left'} ${active ? 'text-blue-600 font-bold bg-blue-50/60' : ''} ${className}`}
+    >
+      <div className={`flex items-center gap-1 ${align === 'center' ? 'justify-center' : ''}`}>
+        {label}
+        {active
+          ? (sortAsc ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />)
+          : <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />}
+      </div>
+    </th>
+  )
+}
+
+const makeEmptyLine = (loai_hang: 'xuat_ra' | 'nhap_lai', stt: number): PhieuDeNghiCt => ({
+  loai_hang,
+  stt,
+  ten_hang: '',
+  ma_hang: '',
+  dvt: 'Cái',
+  so_luong: '',
+  ghi_chu: '',
+  tinh_ton: false,
+})
+
 export default function PhieuDeNghiModule({
   showNotification,
-  currentUserRole = 'admin',
+  currentUserRole = '',
   currentUserName = '',
   inventory = [],
   khoMayOptions = [],
-  v2Layout = false,
+  v2Layout = true,
 }: {
   showNotification: (t: 'success' | 'error', m: string) => void
   currentUserRole?: string
   currentUserName?: string
-  customers?: any[]
-  inventory?: any[]
+  inventory?: ItemLookup[]
   khoMayOptions?: string[]
-  /** v2: bỏ header card (tiêu đề + mô tả), dời nút Tạo phiếu / Tải lại xuống hàng lọc. Admin giữ nguyên. */
   v2Layout?: boolean
 }) {
+  const isAdmin = currentUserRole === 'admin'
   const { confirm, confirmNode } = useConfirm()
+
   const [rows, setRows] = useState<PhieuDeNghi[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [tuNgay, setTuNgay] = useState('')
   const [denNgay, setDenNgay] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'nhap' | 'da_thuc_hien'>('all')
+  const [khoFilter, setKhoFilter] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const [olderCount, setOlderCount] = useState(0)
+  const [windowDays, setWindowDays] = useState<number | null>(90)
   const [nextSoPhieu, setNextSoPhieu] = useState('5758')
 
   // Danh mục MÁY (soct_hang_hoa) để union vào ô "Mã hàng (máy)". Đọc 1 lần.
-  const [mayList, setMayList] = useState<any[]>([])
+  const [mayList, setMayList] = useState<ItemLookup[]>([])
   useEffect(() => {
     fetch('/api/admin/hang-hoa').then(r => r.ok ? r.json() : { data: [] }).then(j => setMayList(j.data || [])).catch(() => {})
   }, [])
 
-  // Sorting
-  const [sortField, setSortField] = useState<'so_phieu' | 'ngay_lap' | 'ten_may' | 'ma_may'>('so_phieu')
-  const [sortAsc, setSortAsc] = useState<boolean>(false) // Mặc định số phiếu mới nhất lên đầu
+  // Sorting — hỗ trợ tất cả các cột
+  const [sortField, setSortField] = useState<SortKey>('so_phieu')
+  const [sortAsc, setSortAsc] = useState<boolean>(false)
 
-  // Modal thêm/sửa
+  // Modal thêm / sửa / xem chi tiết
   const [modalOpen, setModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [viewOnly, setViewOnly] = useState(false)
+  const [viewingRow, setViewingRow] = useState<PhieuDeNghi | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  // Form state
   const [form, setForm] = useState({
     so_phieu: '',
-    ngay_lap: new Date().toISOString().slice(0, 10),
+    ngay_lap: todayIsoVN(),
     ten_may: '',
     ma_may: '',
     serial: '',
@@ -497,45 +625,41 @@ export default function PhieuDeNghiModule({
     ky_bgd: 'Nguyễn Nhân',
     ky_ktt: 'Phạm Thị Phương',
     ky_pkt: 'Trần Kiên',
-    nguoi_lap: currentUserName || 'Admin',
+    nguoi_lap: currentUserName || '',
     tac_dong_ton: true,
   })
 
-  // Detail lines
   const [linesXuat, setLinesXuat] = useState<PhieuDeNghiCt[]>([])
   const [linesNhap, setLinesNhap] = useState<PhieuDeNghiCt[]>([])
-
-  // Modal xóa
-  const [deleteTarget, setDeleteTarget] = useState<PhieuDeNghi | null>(null)
-  const [deleting, setDeleting] = useState(false)
-
-  // Thực hiện / hoàn tác
   const [actingId, setActingId] = useState<string | null>(null)
 
-  // Popover xem nhanh vật tư khi rê chuột (fixed để không bị cắt bởi overflow của bảng)
-  const [vtHover, setVtHover] = useState<{ x: number; y: number; xuat: PhieuDeNghiCt[]; nhap: PhieuDeNghiCt[] } | null>(null)
+  // Popover xem nhanh vật tư khi rê chuột (tự clamp trong viewport)
+  const [vtHover, setVtHover] = useState<{ left: number; top?: number; bottom?: number; xuat: PhieuDeNghiCt[]; nhap: PhieuDeNghiCt[] } | null>(null)
 
-  // Tập mã hàng có trong kho (để auto bật cờ "tính tồn" cho dòng vật tư)
+  // Tập mã hàng có trong kho (auto bật cờ "tính tồn" cho dòng vật tư)
   const khoSet = useMemo(
-    () => new Set((Array.isArray(inventory) ? inventory : []).map((i: any) => String(i?.ma_hang || '').toUpperCase())),
+    () => new Set((Array.isArray(inventory) ? inventory : []).map((i) => String(i?.ma_hang || '').trim().toUpperCase())),
     [inventory]
   )
-  const inKho = useCallback((ma?: string | null) => khoSet.has(String(ma || '').toUpperCase()), [khoSet])
+  const inKho = useCallback((ma?: string | null) => khoSet.has(String(ma || '').trim().toUpperCase()), [khoSet])
 
-  // Tải danh sách
-  const load = useCallback(async () => {
-    setLoading(true)
+  // Tải danh sách (CHỈ phụ thuộc khoảng ngày & showAll — lọc q tại client để không spam API)
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const p = new URLSearchParams()
       if (tuNgay) p.set('tuNgay', tuNgay)
       if (denNgay) p.set('denNgay', denNgay)
-      if (q.trim()) p.set('q', q.trim())
+      if (showAll) p.set('all', '1')
 
-      const res = await fetch(`/api/admin/phieu-de-nghi?${p.toString()}`)
+      const qs = p.toString()
+      const res = await fetch(`/api/admin/phieu-de-nghi${qs ? `?${qs}` : ''}`)
       const j = await res.json()
       if (res.ok) {
         setRows(j.data || [])
         if (j.next_so_phieu) setNextSoPhieu(j.next_so_phieu)
+        setOlderCount(Number(j.olderCount) || 0)
+        setWindowDays(j.windowDays ?? null)
       } else {
         showNotification('error', j.error || 'Lỗi tải danh sách phiếu đề nghị')
       }
@@ -544,55 +668,124 @@ export default function PhieuDeNghiModule({
     } finally {
       setLoading(false)
     }
-  }, [tuNgay, denNgay, q, showNotification])
+  }, [tuNgay, denNgay, showAll, showNotification])
 
   useEffect(() => {
-    load()
+    const t = setTimeout(() => { void load(false) }, 0)
+    return () => clearTimeout(t)
   }, [load])
 
-  // Sắp xếp tự nhiên (Natural/Alphanumeric sort) cho số phiếu
+  // Realtime sync giữa nhiều tab / người dùng
+  useRealtimeRefetch(PHIEUDENGHI_TOPIC, DATA_EVENT, () => { void load(true) }, true, 0, undefined, 45000)
+
+  // Danh sách tùy chọn Kho máy cho bộ lọc
+  const khoFilterOptions = useMemo(() => {
+    const s = new Set<string>(khoMayOptions)
+    for (const r of rows) {
+      if (r.kho_may && r.kho_may.trim()) s.add(r.kho_may.trim())
+    }
+    return Array.from(s).sort(compareVi)
+  }, [khoMayOptions, rows])
+
+  // Lọc client-side không dấu (normVi) — quét cả mã/tên vật tư trong chi tiết
+  const filteredRows = useMemo(() => {
+    const kw = normVi(q)
+    return rows.filter(r => {
+      if (statusFilter === 'nhap' && r.trang_thai === 'da_thuc_hien') return false
+      if (statusFilter === 'da_thuc_hien' && r.trang_thai !== 'da_thuc_hien') return false
+      if (khoFilter && (r.kho_may || '').trim() !== khoFilter) return false
+      if (kw) {
+        const ctText = (r.soct_phieu_de_nghi_ct || [])
+          .map(c => `${c.ma_hang || ''} ${c.ten_hang || ''}`)
+          .join(' ')
+        const hay = normVi([
+          r.so_phieu, r.ten_may, r.ma_may, r.serial, r.kho_may,
+          r.ma_kho, r.so_px, r.so_report, r.the_kho, r.ly_do, r.nguoi_lap, ctText,
+        ].filter(Boolean).join(' '))
+        if (!hay.includes(kw)) return false
+      }
+      return true
+    })
+  }, [rows, q, statusFilter, khoFilter])
+
+  // Sắp xếp tự nhiên trên tất cả các cột
   const sortedRows = useMemo(() => {
-    const list = [...rows]
+    const list = [...filteredRows]
+    const countCt = (r: PhieuDeNghi) => {
+      const ct = r.soct_phieu_de_nghi_ct || []
+      const x = ct.filter(c => c.loai_hang === 'xuat_ra').length
+      const n = ct.filter(c => c.loai_hang === 'nhap_lai').length
+      return { total: x + n, x }
+    }
+
     list.sort((a, b) => {
       let cmp = 0
-      if (sortField === 'so_phieu') {
-        if (a.so_phieu_num !== b.so_phieu_num) {
-          cmp = a.so_phieu_num - b.so_phieu_num
-        } else {
-          cmp = String(a.so_phieu_sub || '').localeCompare(String(b.so_phieu_sub || ''), 'vi', { numeric: true })
+      switch (sortField) {
+        case 'so_phieu':
+          cmp = a.so_phieu_num !== b.so_phieu_num
+            ? a.so_phieu_num - b.so_phieu_num
+            : compareVi(a.so_phieu_sub || '', b.so_phieu_sub || '')
+          break
+        case 'ngay_lap':
+          cmp = String(a.ngay_lap || '').localeCompare(String(b.ngay_lap || ''))
+          break
+        case 'ten_may':
+          cmp = compareVi(a.ten_may || '', b.ten_may || '')
+          break
+        case 'ma_may':
+          cmp = compareVi(a.ma_may || '', b.ma_may || '')
+          break
+        case 'serial':
+          cmp = compareVi(a.serial || '', b.serial || '')
+          break
+        case 'kho_may':
+          cmp = compareVi(`${a.kho_may || ''} ${a.ma_kho || ''}`, `${b.kho_may || ''} ${b.ma_kho || ''}`)
+          break
+        case 'so_px':
+          cmp = compareVi(a.so_px || '', b.so_px || '')
+          break
+        case 'vat_tu': {
+          const ca = countCt(a)
+          const cb = countCt(b)
+          cmp = ca.total !== cb.total ? ca.total - cb.total : ca.x - cb.x
+          break
         }
-      } else if (sortField === 'ngay_lap') {
-        cmp = String(a.ngay_lap || '').localeCompare(String(b.ngay_lap || ''))
-      } else if (sortField === 'ten_may') {
-        cmp = String(a.ten_may || '').localeCompare(String(b.ten_may || ''), 'vi')
-      } else if (sortField === 'ma_may') {
-        cmp = String(a.ma_may || '').localeCompare(String(b.ma_may || ''), 'vi')
+        case 'nguoi_lap':
+          cmp = compareVi(a.nguoi_lap || '', b.nguoi_lap || '')
+          break
+        case 'trang_thai':
+          cmp = (a.trang_thai === 'da_thuc_hien' ? 1 : 0) - (b.trang_thai === 'da_thuc_hien' ? 1 : 0)
+          break
       }
 
       if (cmp === 0) {
-        cmp = a.so_phieu_num - b.so_phieu_num
+        cmp = a.so_phieu_num !== b.so_phieu_num
+          ? a.so_phieu_num - b.so_phieu_num
+          : compareVi(a.so_phieu_sub || '', b.so_phieu_sub || '')
       }
       return sortAsc ? cmp : -cmp
     })
     return list
-  }, [rows, sortField, sortAsc])
+  }, [filteredRows, sortField, sortAsc])
+
   const paged = usePaged(sortedRows)
 
-  const handleSort = (f: 'so_phieu' | 'ngay_lap' | 'ten_may' | 'ma_may') => {
+  const handleSort = (f: SortKey) => {
     if (sortField === f) {
       setSortAsc(!sortAsc)
     } else {
       setSortField(f)
-      setSortAsc(f === 'so_phieu' ? false : true)
+      setSortAsc(f === 'so_phieu' || f === 'ngay_lap' ? false : true)
     }
   }
 
-  // Khởi tạo form tạo mới
   const openCreateModal = () => {
     setEditingId(null)
+    setViewOnly(false)
+    setViewingRow(null)
     setForm({
       so_phieu: nextSoPhieu,
-      ngay_lap: new Date().toISOString().slice(0, 10),
+      ngay_lap: todayIsoVN(),
       ten_may: '',
       ma_may: '',
       serial: '',
@@ -608,39 +801,18 @@ export default function PhieuDeNghiModule({
       nguoi_lap: currentUserName || 'Admin',
       tac_dong_ton: true,
     })
-
-    // Khởi tạo sẵn 2 dòng trống cho mỗi vế (thêm khi cần); bản in vẫn đệm tối thiểu 6
-    setLinesXuat(
-      Array.from({ length: 2 }, (_, i) => ({
-        loai_hang: 'xuat_ra',
-        stt: i + 1,
-        ten_hang: '',
-        ma_hang: '',
-        dvt: 'Cái',
-        so_luong: '',
-        ghi_chu: '',
-      }))
-    )
-    setLinesNhap(
-      Array.from({ length: 2 }, (_, i) => ({
-        loai_hang: 'nhap_lai',
-        stt: i + 1,
-        ten_hang: '',
-        ma_hang: '',
-        dvt: 'Cái',
-        so_luong: '',
-        ghi_chu: '',
-      }))
-    )
+    setLinesXuat([makeEmptyLine('xuat_ra', 1), makeEmptyLine('xuat_ra', 2)])
+    setLinesNhap([makeEmptyLine('nhap_lai', 1), makeEmptyLine('nhap_lai', 2)])
     setModalOpen(true)
   }
 
-  // Mở modal sửa phiếu
-  const openEditModal = async (phieu: PhieuDeNghi) => {
-    setEditingId(phieu.id)
+  const openDetailModal = async (phieu: PhieuDeNghi, readOnly: boolean) => {
+    setEditingId(readOnly ? null : phieu.id)
+    setViewOnly(readOnly)
+    setViewingRow(phieu)
     setForm({
       so_phieu: phieu.so_phieu || '',
-      ngay_lap: phieu.ngay_lap ? phieu.ngay_lap.slice(0, 10) : new Date().toISOString().slice(0, 10),
+      ngay_lap: phieu.ngay_lap ? phieu.ngay_lap.slice(0, 10) : todayIsoVN(),
       ten_may: phieu.ten_may || '',
       ma_may: phieu.ma_may || '',
       serial: phieu.serial || '',
@@ -653,127 +825,63 @@ export default function PhieuDeNghiModule({
       ky_bgd: phieu.ky_bgd || 'Nguyễn Nhân',
       ky_ktt: phieu.ky_ktt || 'Phạm Thị Phương',
       ky_pkt: phieu.ky_pkt || 'Trần Kiên',
-      nguoi_lap: phieu.nguoi_lap || currentUserName || 'Admin',
+      nguoi_lap: phieu.nguoi_lap || currentUserName || '',
       tac_dong_ton: phieu.tac_dong_ton !== false,
     })
 
-    // Fetch chi tiết phiếu đầy đủ
+    const applyLines = (ct: PhieuDeNghiCt[]) => {
+      const xList = ct.filter(c => c.loai_hang === 'xuat_ra').sort((a, b) => (a.stt || 0) - (b.stt || 0)).map(c => ({ ...c }))
+      const nList = ct.filter(c => c.loai_hang === 'nhap_lai').sort((a, b) => (a.stt || 0) - (b.stt || 0)).map(c => ({ ...c }))
+      if (!readOnly) {
+        while (xList.length < 2) xList.push(makeEmptyLine('xuat_ra', xList.length + 1))
+        while (nList.length < 2) nList.push(makeEmptyLine('nhap_lai', nList.length + 1))
+      }
+      setLinesXuat(xList)
+      setLinesNhap(nList)
+    }
+
+    // Hiển thị nhanh dữ liệu có sẵn trước khi đồng bộ bản mới nhất từ server
+    applyLines(phieu.soct_phieu_de_nghi_ct || [])
+    setModalOpen(true)
+
     try {
       const res = await fetch(`/api/admin/phieu-de-nghi?id=${phieu.id}`)
       const j = await res.json()
       if (res.ok && j.data) {
-        const ct: PhieuDeNghiCt[] = j.data.soct_phieu_de_nghi_ct || []
-        const xList = ct.filter(c => c.loai_hang === 'xuat_ra')
-        const nList = ct.filter(c => c.loai_hang === 'nhap_lai')
-
-        // Đệm thêm dòng trống nếu ít hơn 2 (giữ form gọn; bản in tự đệm tới 6)
-        while (xList.length < 2) {
-          xList.push({
-            loai_hang: 'xuat_ra',
-            stt: xList.length + 1,
-            ten_hang: '',
-            ma_hang: '',
-            dvt: 'Cái',
-            so_luong: '',
-            ghi_chu: '',
-          })
-        }
-        while (nList.length < 2) {
-          nList.push({
-            loai_hang: 'nhap_lai',
-            stt: nList.length + 1,
-            ten_hang: '',
-            ma_hang: '',
-            dvt: 'Cái',
-            so_luong: '',
-            ghi_chu: '',
-          })
-        }
-
-        setLinesXuat(xList)
-        setLinesNhap(nList)
-      } else {
-        showNotification('error', j.error || 'Lỗi tải chi tiết phiếu')
+        setViewingRow(j.data)
+        applyLines(j.data.soct_phieu_de_nghi_ct || [])
       }
     } catch {
-      showNotification('error', 'Lỗi tải chi tiết phiếu')
+      // Giữ dữ liệu đã có trên bảng
     }
-
-    setModalOpen(true)
   }
 
-  // Thêm dòng mới
   const addLine = (type: 'xuat_ra' | 'nhap_lai') => {
-    if (type === 'xuat_ra') {
-      setLinesXuat(prev => [
-        ...prev,
-        {
-          loai_hang: 'xuat_ra',
-          stt: prev.length + 1,
-          ten_hang: '',
-          ma_hang: '',
-          dvt: 'Cái',
-          so_luong: '',
-          ghi_chu: '',
-        },
-      ])
-    } else {
-      setLinesNhap(prev => [
-        ...prev,
-        {
-          loai_hang: 'nhap_lai',
-          stt: prev.length + 1,
-          ten_hang: '',
-          ma_hang: '',
-          dvt: 'Cái',
-          so_luong: '',
-          ghi_chu: '',
-        },
-      ])
-    }
+    const setter = type === 'xuat_ra' ? setLinesXuat : setLinesNhap
+    setter(prev => [...prev, makeEmptyLine(type, prev.length + 1)])
   }
 
-  // Xóa dòng
   const removeLine = (type: 'xuat_ra' | 'nhap_lai', idx: number) => {
-    if (type === 'xuat_ra') {
-      setLinesXuat(prev => {
-        const next = prev.filter((_, i) => i !== idx)
-        return next.map((r, i) => ({ ...r, stt: i + 1 }))
-      })
-    } else {
-      setLinesNhap(prev => {
-        const next = prev.filter((_, i) => i !== idx)
-        return next.map((r, i) => ({ ...r, stt: i + 1 }))
-      })
-    }
+    const setter = type === 'xuat_ra' ? setLinesXuat : setLinesNhap
+    setter(prev => prev.filter((_, i) => i !== idx).map((r, i) => ({ ...r, stt: i + 1 })))
   }
 
-  // Cập nhật giá trị ô dòng chi tiết
-  const updateLine = (type: 'xuat_ra' | 'nhap_lai', idx: number, field: keyof PhieuDeNghiCt, val: any) => {
-    if (type === 'xuat_ra') {
-      setLinesXuat(prev => {
-        const next = [...prev]
-        next[idx] = { ...next[idx], [field]: val }
-        return next
-      })
-    } else {
-      setLinesNhap(prev => {
-        const next = [...prev]
-        next[idx] = { ...next[idx], [field]: val }
-        return next
-      })
-    }
+  const patchLine = (type: 'xuat_ra' | 'nhap_lai', idx: number, patch: Partial<PhieuDeNghiCt>) => {
+    const setter = type === 'xuat_ra' ? setLinesXuat : setLinesNhap
+    setter(prev => {
+      const next = [...prev]
+      if (!next[idx]) return prev
+      next[idx] = { ...next[idx], ...patch }
+      return next
+    })
   }
 
-  // Dòng đầu (TT 1) của Hàng xuất ra & Hàng nhập lại thường trùng Mã hàng (máy).
-  // Tự điền theo mã máy, chỉ khi dòng đầu còn trống hoặc đang "bám" theo mã máy cũ
-  // (người dùng sửa tay dòng đầu khác đi thì dừng bám).
-  const mirrorRow0 = (rows: PhieuDeNghiCt[], oldMa: string, ma: string, ten?: string) => {
-    if (!rows.length) return rows
-    const r0 = rows[0]
+  const mirrorRow0 = (list: PhieuDeNghiCt[], oldMa: string, ma: string, ten?: string) => {
+    if (!list.length) return list
+    const r0 = list[0]
     const following = !r0.ma_hang || r0.ma_hang === oldMa
-    if (!following) return rows
-    const next = [...rows]
+    if (!following) return list
+    const next = [...list]
     next[0] = {
       ...r0,
       ma_hang: ma,
@@ -784,36 +892,47 @@ export default function PhieuDeNghiModule({
     return next
   }
 
-  // Đổi Mã hàng (máy) — uppercase + mirror xuống dòng đầu 2 bảng
   const setMachineMa = (raw: string, ten?: string) => {
     const ma = (raw || '').toUpperCase()
     const oldMa = form.ma_may || ''
-    setForm({ ...form, ma_may: ma, ...(ten != null ? { ten_may: ten } : {}) })
+    setForm(prev => ({ ...prev, ma_may: ma, ...(ten != null ? { ten_may: ten } : {}) }))
     setLinesXuat(prev => mirrorRow0(prev, oldMa, ma, ten))
     setLinesNhap(prev => mirrorRow0(prev, oldMa, ma, ten))
   }
 
-  // Đổi Tên hàng (máy) — mirror tên xuống dòng đầu nếu đang bám theo mã máy
   const setMachineTen = (ten: string) => {
     const curMa = form.ma_may || ''
-    const mirrorTen = (rows: PhieuDeNghiCt[]) => {
-      if (!rows.length) return rows
-      const r0 = rows[0]
-      if (r0.ma_hang && r0.ma_hang !== curMa) return rows
-      const next = [...rows]
+    const mirrorTen = (list: PhieuDeNghiCt[]) => {
+      if (!list.length) return list
+      const r0 = list[0]
+      if (r0.ma_hang && r0.ma_hang !== curMa) return list
+      const next = [...list]
       next[0] = { ...r0, ten_hang: ten }
       return next
     }
-    setForm({ ...form, ten_may: ten })
+    setForm(prev => ({ ...prev, ten_may: ten }))
     setLinesXuat(prev => mirrorTen(prev))
     setLinesNhap(prev => mirrorTen(prev))
   }
 
-  // Lưu phiếu (Tạo mới hoặc Sửa)
   const handleSave = async () => {
     if (!form.so_phieu.trim()) {
       showNotification('error', 'Vui lòng nhập số phiếu đề nghị')
       return
+    }
+    // Validate số lượng nguyên dương trước khi gửi
+    for (const [label, list] of [['Hàng xuất ra', linesXuat], ['Hàng nhập lại', linesNhap]] as const) {
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i]
+        if (!r.ma_hang?.trim() && !r.ten_hang?.trim()) continue
+        if (r.so_luong !== '' && r.so_luong != null) {
+          const n = Number(r.so_luong)
+          if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
+            showNotification('error', `${label} dòng ${i + 1}: Số lượng phải là số nguyên dương`)
+            return
+          }
+        }
+      }
     }
 
     setSubmitting(true)
@@ -846,18 +965,20 @@ export default function PhieuDeNghiModule({
     }
   }
 
-  // Xóa phiếu
-  const handleDelete = async () => {
-    if (!deleteTarget) return
-    setDeleting(true)
+  // Xóa phiếu — thống nhất dùng useConfirm(), cảnh báo rõ hoàn tồn nếu đã thực hiện
+  const handleDelete = async (row: PhieuDeNghi) => {
+    const isExec = row.trang_thai === 'da_thuc_hien'
+    const msg = isExec
+      ? `Xóa phiếu đề nghị số ${row.so_phieu} (ĐÃ THỰC HIỆN)?\n\nHệ thống sẽ tự HOÀN TỒN KHO của phiếu này trước khi xóa vĩnh viễn. Thao tác không thể khôi phục.`
+      : `Xác nhận xóa phiếu đề nghị số ${row.so_phieu}?\n\nToàn bộ thông tin phiếu và các dòng vật tư liên quan sẽ bị xóa vĩnh viễn.`
+    if (!(await confirm(msg, { confirmLabel: 'Xóa phiếu', danger: true }))) return
+
+    setActingId(row.id)
     try {
-      const res = await fetch(`/api/admin/phieu-de-nghi?id=${deleteTarget.id}`, {
-        method: 'DELETE',
-      })
+      const res = await fetch(`/api/admin/phieu-de-nghi?id=${row.id}`, { method: 'DELETE' })
       const j = await res.json()
       if (res.ok) {
-        showNotification('success', `Đã xóa phiếu đề nghị số ${deleteTarget.so_phieu}`)
-        setDeleteTarget(null)
+        showNotification('success', `Đã xóa phiếu đề nghị số ${row.so_phieu}${isExec ? ' (đã hoàn tồn kho)' : ''}`)
         load()
       } else {
         showNotification('error', j.error || 'Lỗi xóa phiếu')
@@ -865,13 +986,11 @@ export default function PhieuDeNghiModule({
     } catch {
       showNotification('error', 'Lỗi kết nối khi xóa phiếu')
     } finally {
-      setDeleting(false)
+      setActingId(null)
     }
   }
 
-  // Xác nhận thực hiện (áp tồn). Nếu gặp mã chưa có trong kho -> hỏi tạo nhanh rồi thử lại.
   const doExecute = async (row: PhieuDeNghi, autoCreate = false) => {
-    // Hộp xác nhận (chỉ ở lần bấm đầu, không lặp lại khi tạo-nhanh-rồi-thử-lại)
     if (!autoCreate) {
       const ct = row.soct_phieu_de_nghi_ct || []
       if (row.tac_dong_ton !== false) {
@@ -879,7 +998,7 @@ export default function PhieuDeNghiModule({
         if (aff.length === 0) {
           if (!(await confirm(`Xác nhận THỰC HIỆN phiếu ${row.so_phieu}?\n\nKhông có dòng nào tick cột "Tồn" → tồn kho KHÔNG đổi, chỉ chuyển trạng thái "Đã thực hiện".`, { confirmLabel: 'Thực hiện', danger: false }))) return
         } else {
-          const dsTxt = aff.map(c => `  ${c.loai_hang === 'xuat_ra' ? '−' : '+'}${c.so_luong} ${c.ma_hang}`).join('\n')
+          const dsTxt = aff.map(c => `  ${c.loai_hang === 'xuat_ra' ? '−' : '+'}${c.so_luong ?? 0} ${c.ma_hang}`).join('\n')
           if (!(await confirm(`Xác nhận THỰC HIỆN phiếu ${row.so_phieu}?\n\nTỒN KHO sẽ thay đổi:\n${dsTxt}\n\n(− giảm khi xuất · + tăng khi nhập). Có thể Hoàn tác lại sau.`, { confirmLabel: 'Thực hiện', danger: false }))) return
         }
       } else {
@@ -895,12 +1014,12 @@ export default function PhieuDeNghiModule({
       })
       const j = await res.json()
       if (res.ok) {
-        showNotification('success', `Đã thực hiện phiếu số ${row.so_phieu}${row.tac_dong_ton ? ' — đã cập nhật tồn kho' : ''}`)
+        showNotification('success', `Đã thực hiện phiếu số ${row.so_phieu}${row.tac_dong_ton !== false ? ' — đã cập nhật tồn kho' : ''}`)
         load()
         return
       }
       if (res.status === 409 && j.error === 'missing_kho' && Array.isArray(j.missing)) {
-        const list = j.missing.map((m: any) => `• ${m.ma_hang}${m.ten_hang ? ' — ' + m.ten_hang : ''}`).join('\n')
+        const list = (j.missing as { ma_hang: string; ten_hang?: string }[]).map((m) => `• ${m.ma_hang}${m.ten_hang ? ' — ' + m.ten_hang : ''}`).join('\n')
         if (await confirm(`Các mã sau CHƯA có trong kho:\n\n${list}\n\nTạo nhanh (tồn = 0) rồi thực hiện phiếu?`, { confirmLabel: 'Tạo & thực hiện', danger: false })) {
           await doExecute(row, true)
         }
@@ -914,7 +1033,6 @@ export default function PhieuDeNghiModule({
     }
   }
 
-  // Hoàn tác thực hiện (đảo tồn)
   const doUndo = async (row: PhieuDeNghi) => {
     if (!(await confirm(`Hoàn tác thực hiện phiếu số ${row.so_phieu}? Tồn kho sẽ được trả về như trước.`, { confirmLabel: 'Hoàn tác', danger: false }))) return
     setActingId(row.id)
@@ -938,279 +1056,381 @@ export default function PhieuDeNghiModule({
     }
   }
 
-  // In nhanh từ danh sách
   const handlePrint = async (row: PhieuDeNghi) => {
+    let target = row
     try {
       const res = await fetch(`/api/admin/phieu-de-nghi?id=${row.id}`)
       const j = await res.json()
-      if (res.ok && j.data) {
-        printPhieuDeNghiA4(j.data, window.location.origin)
-      } else {
-        printPhieuDeNghiA4(row, window.location.origin)
-      }
+      if (res.ok && j.data) target = j.data
     } catch {
-      printPhieuDeNghiA4(row, window.location.origin)
+      // Dùng dữ liệu có sẵn trên bảng
+    }
+    const ok = printPhieuDeNghiA4(target, window.location.origin)
+    if (!ok) {
+      showNotification('error', 'Trình duyệt đang chặn cửa sổ bật lên (popup). Vui lòng cho phép để in phiếu.')
     }
   }
 
+  const handleExportExcel = async () => {
+    if (sortedRows.length === 0) return
+    const fmtCtList = (ct: PhieuDeNghiCt[], loai: 'xuat_ra' | 'nhap_lai') =>
+      ct
+        .filter(c => c.loai_hang === loai)
+        .sort((a, b) => (a.stt || 0) - (b.stt || 0))
+        .map(c => `${c.ma_hang ? `[${c.ma_hang}] ` : ''}${c.ten_hang || ''}${c.so_luong != null ? ` (×${c.so_luong})` : ''}`.trim())
+        .join('; ')
+
+    const headers = [
+      'Số phiếu', 'Ngày lập', 'Mã máy', 'Tên hàng / Model', 'Serial',
+      'Kho máy', 'Mã kho', 'Số PX', 'Số report', 'Thẻ kho',
+      'Hàng xuất ra', 'Hàng nhập lại', 'Lý do', 'Người lập', 'Trạng thái', 'Tác động tồn',
+    ]
+    const excelRows = sortedRows.map(r => {
+      const ct = r.soct_phieu_de_nghi_ct || []
+      return [
+        r.so_phieu,
+        fmtDate(r.ngay_lap),
+        r.ma_may || '',
+        r.ten_may || '',
+        r.serial || '',
+        r.kho_may || '',
+        r.ma_kho || '',
+        r.so_px || '',
+        r.so_report || '',
+        r.the_kho || '',
+        fmtCtList(ct, 'xuat_ra'),
+        fmtCtList(ct, 'nhap_lai'),
+        r.ly_do || '',
+        r.nguoi_lap || '',
+        r.trang_thai === 'da_thuc_hien' ? 'Đã thực hiện' : 'Nháp',
+        r.tac_dong_ton === false ? 'Không' : 'Có',
+      ]
+    })
+    await exportRowsToExcel('phieu-de-nghi-bm38', headers, excelRows)
+  }
+
+  const hasFilters = !!(q || tuNgay || denNgay || statusFilter !== 'all' || khoFilter)
+
   return (
     <div className="space-y-4">
-      {/* Header card — chỉ admin; v2 bỏ tiêu đề, dời nút xuống hàng lọc */}
       {!v2Layout && (
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
-            <FileText className="w-5 h-5" />
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                Phiếu đề nghị (BM38-NC ĐT.01)
+                <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                  {sortedRows.length} phiếu
+                </span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                Biểu mẫu đề nghị chuyển đổi - tháo vật tư - hoàn thiện máy giữa kho và phòng kỹ thuật. Khổ A4 dọc.
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              Phiếu đề nghị (BM38-NC ĐT.01)
-              <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                {sortedRows.length} phiếu
-              </span>
-            </h2>
-            <p className="text-xs text-slate-500">
-              Biểu mẫu đề nghị chuyển đổi - tháo vật tư - hoàn thiện máy giữa kho và phòng kỹ thuật. Khổ A4 dọc.
-            </p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button onClick={openCreateModal} className="h-9 px-4 text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white">
+              <Plus className="w-4 h-4" /> Tạo phiếu mới
+            </Button>
+            <Button variant="outline" onClick={() => load()} disabled={loading} title="Tải lại danh sách" className="h-9 px-3 gap-1.5 text-xs font-medium">
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : 'text-slate-600'}`} /> Tải lại
+            </Button>
           </div>
         </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            onClick={openCreateModal}
-            className="h-9 px-4 text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            <Plus className="w-4 h-4" /> Tạo phiếu mới
-          </Button>
-          <Button
-            variant="outline"
-            onClick={load}
-            disabled={loading}
-            title="Tải lại danh sách"
-            className="h-9 px-3 gap-1.5 text-xs font-medium"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : 'text-slate-600'}`} /> Tải lại
-          </Button>
-        </div>
-      </div>
       )}
 
-      {/* Filter toolbar + bảng — khung chuẩn ListFrame */}
-      <ListFrame paged={paged} unit="phiếu" toolbar={<div className="flex flex-wrap items-center gap-2.5">
-        <SearchInput value={q} onChange={setQ} placeholder="Tìm số phiếu, model, serial, PX..." className="w-full sm:w-64" />
+      <ListFrame
+        paged={paged}
+        unit="phiếu"
+        toolbar={
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchInput
+              value={q}
+              onChange={setQ}
+              placeholder="Tìm số phiếu, máy, serial, PX, vật tư..."
+              className="w-full sm:w-64"
+            />
 
-        <DateRangeField from={tuNgay} to={denNgay} onFrom={setTuNgay} onTo={setDenNgay} width="w-32" />
+            <DateRangeField from={tuNgay} to={denNgay} onFrom={setTuNgay} onTo={setDenNgay} width="w-32" />
 
-        <ClearFilters show={!!tuNgay || !!denNgay || !!q} onClear={() => { setTuNgay(''); setDenNgay(''); setQ('') }} />
-        {v2Layout && (
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-xs text-slate-400 whitespace-nowrap">{sortedRows.length} phiếu</span>
-            <Button onClick={openCreateModal} className="h-9 px-4 text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"><Plus className="w-4 h-4" /> Tạo phiếu mới</Button>
-            <Button variant="outline" onClick={load} disabled={loading} title="Tải lại danh sách" className="h-9 px-3 gap-1.5 text-xs font-medium"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : 'text-slate-600'}`} /> Tải lại</Button>
+            <select
+              value={statusFilter}
+              onChange={e => setStatusFilter(e.target.value as 'all' | 'nhap' | 'da_thuc_hien')}
+              aria-label="Lọc trạng thái"
+              className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-200"
+            >
+              <option value="all">Trạng thái: Tất cả</option>
+              <option value="nhap">Nháp</option>
+              <option value="da_thuc_hien">Đã thực hiện</option>
+            </select>
+
+            {khoFilterOptions.length > 0 && (
+              <select
+                value={khoFilter}
+                onChange={e => setKhoFilter(e.target.value)}
+                aria-label="Lọc kho máy"
+                className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-200"
+              >
+                <option value="">Kho máy: Tất cả</option>
+                {khoFilterOptions.map(k => (
+                  <option key={k} value={k}>{k}</option>
+                ))}
+              </select>
+            )}
+
+            <ClearFilters
+              show={hasFilters}
+              onClear={() => {
+                setTuNgay('')
+                setDenNgay('')
+                setQ('')
+                setStatusFilter('all')
+                setKhoFilter('')
+              }}
+            />
+
+            {v2Layout && (
+              <div className="ml-auto flex items-center gap-2 flex-wrap">
+                {olderCount > 0 && !showAll && !tuNgay && !denNgay && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setShowAll(true)}
+                    title={`Đang hiển thị phiếu ${windowDays || 90} ngày gần nhất + mọi phiếu Nháp. Bấm để tải thêm ${olderCount} phiếu cũ hơn.`}
+                    className="h-9 px-2.5 gap-1.5 text-xs font-medium text-slate-600"
+                  >
+                    <History className="w-3.5 h-3.5" /> +{olderCount} cũ hơn
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  onClick={handleExportExcel}
+                  disabled={sortedRows.length === 0}
+                  title="Xuất danh sách đang hiển thị ra Excel"
+                  className="h-9 px-3 gap-1.5 text-xs font-medium"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-600" /> Xuất Excel
+                </Button>
+                <Button onClick={openCreateModal} className="h-9 px-3.5 text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white">
+                  <Plus className="w-4 h-4" /> Tạo phiếu mới
+                </Button>
+                <Button variant="outline" onClick={() => load()} disabled={loading} title="Tải lại danh sách" aria-label="Tải lại danh sách" className="h-9 w-9 p-0">
+                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : 'text-slate-600'}`} />
+                </Button>
+              </div>
+            )}
           </div>
-        )}
-      </div>}>
-          <table className="w-full text-xs text-slate-600">
-            <thead className="bg-slate-50 text-slate-500 t2 font-semibold uppercase border-b border-slate-200 select-none">
+        }
+      >
+        <table className="w-full text-xs text-slate-600">
+          <thead className="bg-slate-50 text-slate-500 t2 font-semibold uppercase border-b border-slate-200 select-none">
+            <tr>
+              <SortTh field="so_phieu" label="Số phiếu" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} className="px-3" />
+              <SortTh field="ngay_lap" label="Ngày lập" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} align="center" className="px-3" />
+              <SortTh field="ten_may" label="Tên hàng / Model" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} className="px-3" />
+              <SortTh field="ma_may" label="Mã máy" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} />
+              <SortTh field="serial" label="Serial" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} />
+              <SortTh field="kho_may" label="Kho máy / Mã kho" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} />
+              <SortTh field="so_px" label="Số PX" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} />
+              <SortTh field="vat_tu" label="Vật tư (Xuất / Nhập)" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} align="center" />
+              <SortTh field="nguoi_lap" label="Người lập" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} />
+              <SortTh field="trang_thai" label="Trạng thái" sortField={sortField} sortAsc={sortAsc} onSort={handleSort} align="center" />
+              <th className="px-3 py-2.5 text-center whitespace-nowrap">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading && sortedRows.length === 0 ? (
               <tr>
-                <th
-                  onClick={() => handleSort('so_phieu')}
-                  className={`px-3 py-2.5 text-left whitespace-nowrap cursor-pointer hover:bg-slate-100 transition ${sortField === 'so_phieu' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}
-                >
-                  <div className="flex items-center gap-1">
-                    Số phiếu
-                    {sortField === 'so_phieu' ? (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />) : <ArrowUpDown className="w-3 h-3 text-slate-400" />}
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('ngay_lap')}
-                  className={`px-3 py-2.5 text-center whitespace-nowrap cursor-pointer hover:bg-slate-100 transition ${sortField === 'ngay_lap' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}
-                >
-                  <div className="flex items-center justify-center gap-1">
-                    Ngày lập
-                    {sortField === 'ngay_lap' ? (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />) : <ArrowUpDown className="w-3 h-3 text-slate-400" />}
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('ten_may')}
-                  className={`px-3 py-2.5 text-left cursor-pointer hover:bg-slate-100 transition ${sortField === 'ten_may' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}
-                >
-                  <div className="flex items-center gap-1">
-                    Tên hàng / Model
-                    {sortField === 'ten_may' ? (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />) : <ArrowUpDown className="w-3 h-3 text-slate-400" />}
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('ma_may')}
-                  className={`px-2.5 py-2.5 text-left cursor-pointer hover:bg-slate-100 transition ${sortField === 'ma_may' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}
-                >
-                  <div className="flex items-center gap-1">
-                    Mã máy
-                    {sortField === 'ma_may' ? (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />) : <ArrowUpDown className="w-3 h-3 text-slate-400" />}
-                  </div>
-                </th>
-                <th className="px-2.5 py-2.5 text-left">Serial</th>
-                <th className="px-2.5 py-2.5 text-left">Kho máy / Mã kho</th>
-                <th className="px-2.5 py-2.5 text-left">Số PX</th>
-                <th className="px-2.5 py-2.5 text-center">Vật tư (Xuất / Nhập)</th>
-                <th className="px-2.5 py-2.5 text-left">Người lập</th>
-                <th className="px-2.5 py-2.5 text-center">Trạng thái</th>
-                <th className="px-3 py-2.5 text-center w-36">Thao tác</th>
+                <td colSpan={11} className="px-4 py-8 text-center text-sm text-slate-400">
+                  <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-1.5 text-blue-600" />
+                  Đang tải danh sách phiếu đề nghị...
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading && sortedRows.length === 0 ? (
-                <tr>
-                  <td colSpan={11} className="px-4 py-8 text-center text-sm text-slate-400">
-                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-1.5 text-blue-600" />
-                    Đang tải danh sách phiếu đề nghị...
-                  </td>
-                </tr>
-              ) : sortedRows.length === 0 ? (
-                <tr>
-                  <td colSpan={11} className="px-4 py-8 text-center text-slate-400">
-                    Không tìm thấy phiếu đề nghị nào phù hợp.
-                  </td>
-                </tr>
-              ) : (
-                paged.pageItems.map(row => {
-                  const ct = row.soct_phieu_de_nghi_ct || []
-                  const xuatList = ct.filter(c => c.loai_hang === 'xuat_ra').sort((a, b) => (a.stt || 0) - (b.stt || 0))
-                  const nhapList = ct.filter(c => c.loai_hang === 'nhap_lai').sort((a, b) => (a.stt || 0) - (b.stt || 0))
-                  const countXuat = xuatList.length
-                  const countNhap = nhapList.length
+            ) : sortedRows.length === 0 ? (
+              <tr>
+                <td colSpan={11} className="px-4 py-8 text-center text-slate-400">
+                  Không tìm thấy phiếu đề nghị nào phù hợp.
+                  {olderCount > 0 && !showAll && !tuNgay && !denNgay && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAll(true)}
+                      className="ml-2 text-blue-600 hover:underline font-medium"
+                    >
+                      Tải thêm {olderCount} phiếu cũ hơn
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ) : (
+              paged.pageItems.map(row => {
+                const ct = row.soct_phieu_de_nghi_ct || []
+                const xuatList = ct.filter(c => c.loai_hang === 'xuat_ra').sort((a, b) => (a.stt || 0) - (b.stt || 0))
+                const nhapList = ct.filter(c => c.loai_hang === 'nhap_lai').sort((a, b) => (a.stt || 0) - (b.stt || 0))
+                const countXuat = xuatList.length
+                const countNhap = nhapList.length
+                const isExec = row.trang_thai === 'da_thuc_hien'
+                const busy = actingId === row.id
 
-                  return (
-                    <tr key={row.id} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-3 py-2.5 font-mono font-bold text-blue-700 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200">
-                          {row.so_phieu}
+                return (
+                  <tr key={row.id} className="hover:bg-slate-50 transition-colors">
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 font-mono t2 font-bold text-blue-700">
+                        {row.so_phieu}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-center whitespace-nowrap text-slate-700">
+                      {fmtDate(row.ngay_lap)}
+                    </td>
+                    <td className="px-3 py-2.5 font-normal text-slate-800">
+                      {row.ten_may || <span className="text-slate-300">—</span>}
+                    </td>
+                    <td className="px-2.5 py-2.5 font-mono t2 font-bold text-slate-800 whitespace-nowrap">
+                      {row.ma_may || <span className="font-sans font-normal text-slate-300">—</span>}
+                    </td>
+                    <td className="px-2.5 py-2.5 font-mono t2 font-bold text-slate-800 whitespace-nowrap">
+                      {row.serial || <span className="font-sans font-normal text-slate-300">—</span>}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-slate-600">
+                      {row.kho_may || row.ma_kho ? `${row.kho_may || ''}${row.ma_kho ? ` (${row.ma_kho})` : ''}`.trim() : <span className="text-slate-300">—</span>}
+                    </td>
+                    <td className="px-2.5 py-2.5 font-mono t2 font-bold text-slate-800 whitespace-nowrap">
+                      {row.so_px || <span className="font-sans font-normal text-slate-300">—</span>}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
+                      <span
+                        className="inline-flex items-center gap-1.5 t2 cursor-default"
+                        onMouseEnter={(countXuat > 0 || countNhap > 0) ? (e) => {
+                          const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                          const popW = 288
+                          const left = Math.min(Math.max(r.left + r.width / 2, popW / 2 + 8), window.innerWidth - popW / 2 - 8)
+                          const spaceBelow = window.innerHeight - r.bottom
+                          if (spaceBelow < 220 && r.top > spaceBelow) {
+                            setVtHover({ left, bottom: window.innerHeight - r.top + 6, xuat: xuatList, nhap: nhapList })
+                          } else {
+                            setVtHover({ left, top: r.bottom + 6, xuat: xuatList, nhap: nhapList })
+                          }
+                        } : undefined}
+                        onMouseLeave={() => setVtHover(null)}
+                      >
+                        <span className="px-1.5 py-0.5 rounded font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          Xuất: {countXuat}
                         </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-center whitespace-nowrap text-slate-700">
-                        {fmtDate(row.ngay_lap)}
-                      </td>
-                      <td className="px-3 py-2.5 font-medium text-slate-800">
-                        {row.ten_may || <span className="text-slate-300">—</span>}
-                      </td>
-                      <td className="px-2.5 py-2.5 font-mono text-slate-700">
-                        {row.ma_may || <span className="text-slate-300">—</span>}
-                      </td>
-                      <td className="px-2.5 py-2.5 font-mono text-slate-600">
-                        {row.serial || <span className="text-slate-300">—</span>}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-slate-600">
-                        {row.kho_may || row.ma_kho ? `${row.kho_may || ''} ${row.ma_kho ? `(${row.ma_kho})` : ''}` : <span className="text-slate-300">—</span>}
-                      </td>
-                      <td className="px-2.5 py-2.5 font-mono text-slate-600">
-                        {row.so_px || <span className="text-slate-300">—</span>}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
+                        <span className="px-1.5 py-0.5 rounded font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Nhập: {countNhap}
+                        </span>
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-2.5 text-slate-600">
+                      {row.nguoi_lap || <span className="text-slate-300">—</span>}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
+                      {isExec ? (
                         <span
-                          className="inline-flex items-center gap-1.5 t2 cursor-default"
-                          onMouseEnter={(countXuat > 0 || countNhap > 0) ? (e) => {
-                            const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-                            setVtHover({ x: r.left + r.width / 2, y: r.bottom + 6, xuat: xuatList, nhap: nhapList })
-                          } : undefined}
-                          onMouseLeave={() => setVtHover(null)}
+                          className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 t2 font-semibold"
+                          title={row.thuc_hien_luc ? `Thực hiện: ${fmtDateTimeVN(row.thuc_hien_luc)}` : ''}
                         >
-                          <span className="px-1.5 py-0.5 rounded font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            Xuất: {countXuat}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            Nhập: {countNhap}
-                          </span>
+                          Đã thực hiện
                         </span>
-                      </td>
-                      <td className="px-2.5 py-2.5 text-slate-600">
-                        {row.nguoi_lap || <span className="text-slate-300">—</span>}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
-                        {row.trang_thai === 'da_thuc_hien' ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 t2 font-semibold" title={row.thuc_hien_luc ? `Thực hiện: ${fmtDate(row.thuc_hien_luc)}` : ''}>
-                            Đã thực hiện
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 t2 font-semibold">
-                            Nháp
-                          </span>
-                        )}
-                        {row.tac_dong_ton === false && (
-                          <span className="block t3 text-slate-400 mt-0.5">không tác động tồn</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-1">
-                          <Button
-                            variant="ghost"
-                            onClick={() => handlePrint(row)}
-                            title="In phiếu A4 (BM38)"
-                            className="h-8 w-8 p-0 text-blue-600 hover:text-blue-800 hover:bg-blue-50"
-                          >
-                            <Printer className="w-4 h-4" />
-                          </Button>
-                          {row.trang_thai === 'da_thuc_hien' ? (
-                            // Hoàn tác = đụng tồn -> chỉ admin
-                            currentUserRole === 'admin' && (
-                              <Button
-                                variant="ghost"
-                                onClick={() => doUndo(row)}
-                                disabled={actingId === row.id}
-                                title="Hoàn tác thực hiện (trả tồn kho)"
-                                className="h-8 w-8 p-0 text-orange-600 hover:text-orange-800 hover:bg-orange-50"
-                              >
-                                <RefreshCw className={`w-4 h-4 ${actingId === row.id ? 'animate-spin' : ''}`} />
-                              </Button>
-                            )
-                          ) : (
-                            <>
-                              {/* Xác nhận thực hiện = áp tồn -> chỉ admin */}
-                              {currentUserRole === 'admin' && (
-                                <Button
-                                  variant="ghost"
-                                  onClick={() => doExecute(row)}
-                                  disabled={actingId === row.id}
-                                  title="Xác nhận thực hiện (áp tồn kho)"
-                                  className="h-8 w-8 p-0 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50"
-                                >
-                                  <Save className={`w-4 h-4 ${actingId === row.id ? 'animate-pulse' : ''}`} />
-                                </Button>
-                              )}
-                              <Button
-                                variant="ghost"
-                                onClick={() => openEditModal(row)}
-                                title="Chỉnh sửa phiếu"
-                                className="h-8 w-8 p-0 text-amber-600 hover:text-amber-800 hover:bg-amber-50"
-                              >
-                                <PenSquare className="w-4 h-4" />
-                              </Button>
-                            </>
-                          )}
-                          {currentUserRole === 'admin' && (
-                            <Button
-                              variant="ghost"
-                              onClick={() => setDeleteTarget(row)}
-                              title="Xóa phiếu"
-                              className="h-8 w-8 p-0 text-rose-600 hover:text-rose-800 hover:bg-rose-50"
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 t2 font-semibold">
+                          Nháp
+                        </span>
+                      )}
+                      {row.tac_dong_ton === false && (
+                        <span className="block t3 text-slate-400 mt-0.5">không tác động tồn</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                      <div className="inline-flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handlePrint(row)}
+                          title="In phiếu A4 (BM38)"
+                          aria-label={`In phiếu ${row.so_phieu}`}
+                          className="w-7 h-7 inline-flex items-center justify-center rounded border border-blue-200 bg-blue-50/50 text-blue-600 hover:bg-blue-100 transition"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+
+                        {isExec ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openDetailModal(row, true)}
+                              title="Xem chi tiết phiếu"
+                              aria-label={`Xem chi tiết phiếu ${row.so_phieu}`}
+                              className="w-7 h-7 inline-flex items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition"
                             >
-                              <Trash2 className="w-4 h-4" />
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => doUndo(row)}
+                                disabled={busy}
+                                title="Hoàn tác thực hiện (trả tồn kho)"
+                                aria-label={`Hoàn tác phiếu ${row.so_phieu}`}
+                                className="w-7 h-7 inline-flex items-center justify-center rounded border border-orange-200 bg-orange-50/50 text-orange-600 hover:bg-orange-100 transition disabled:opacity-40"
+                              >
+                                <RotateCcw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => doExecute(row)}
+                                disabled={busy}
+                                title="Xác nhận thực hiện (áp tồn kho)"
+                                aria-label={`Xác nhận thực hiện phiếu ${row.so_phieu}`}
+                                className="w-7 h-7 inline-flex items-center justify-center rounded border border-emerald-200 bg-emerald-50/50 text-emerald-600 hover:bg-emerald-100 transition disabled:opacity-40"
+                              >
+                                <CheckCircle2 className={`w-3.5 h-3.5 ${busy ? 'animate-pulse' : ''}`} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openDetailModal(row, false)}
+                              title="Chỉnh sửa phiếu"
+                              aria-label={`Chỉnh sửa phiếu ${row.so_phieu}`}
+                              className="w-7 h-7 inline-flex items-center justify-center rounded border border-amber-200 bg-amber-50/50 text-amber-600 hover:bg-amber-100 transition"
+                            >
+                              <PenSquare className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(row)}
+                            disabled={busy}
+                            title="Xóa phiếu"
+                            aria-label={`Xóa phiếu ${row.so_phieu}`}
+                            className="w-7 h-7 inline-flex items-center justify-center rounded border border-rose-200 bg-rose-50/50 text-rose-600 hover:bg-rose-100 transition disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })
+            )}
+          </tbody>
+        </table>
       </ListFrame>
 
-      {/* Popover xem nhanh vật tư (fixed, không bị overflow của bảng cắt) */}
+      {/* Popover xem nhanh vật tư (fixed + clamp trong viewport) */}
       {vtHover && (
         <div
           className="fixed z-[80] w-72 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2.5 pointer-events-none"
-          style={{ left: vtHover.x, top: vtHover.y }}
+          style={{ left: vtHover.left, top: vtHover.top, bottom: vtHover.bottom }}
         >
           <div>
             <div className="font-semibold text-indigo-700 mb-1 t2 uppercase">Hàng xuất ra ({vtHover.xuat.length})</div>
@@ -1220,8 +1440,8 @@ export default function PhieuDeNghiModule({
               <ul className="space-y-0.5">
                 {vtHover.xuat.map((c, i) => (
                   <li key={i} className="flex items-center gap-1.5 text-xs">
-                    <span className="font-mono text-slate-500 shrink-0">{c.ma_hang || '—'}</span>
-                    <span className="text-slate-700 truncate">{c.ten_hang}</span>
+                    <span className="font-mono t2 font-bold text-slate-700 shrink-0">{c.ma_hang || '—'}</span>
+                    <span className="text-slate-600 truncate">{c.ten_hang}</span>
                     <span className="ml-auto font-semibold text-slate-800 shrink-0">×{c.so_luong ?? ''}</span>
                   </li>
                 ))}
@@ -1236,8 +1456,8 @@ export default function PhieuDeNghiModule({
               <ul className="space-y-0.5">
                 {vtHover.nhap.map((c, i) => (
                   <li key={i} className="flex items-center gap-1.5 text-xs">
-                    <span className="font-mono text-slate-500 shrink-0">{c.ma_hang || '—'}</span>
-                    <span className="text-slate-700 truncate">{c.ten_hang}</span>
+                    <span className="font-mono t2 font-bold text-slate-700 shrink-0">{c.ma_hang || '—'}</span>
+                    <span className="text-slate-600 truncate">{c.ten_hang}</span>
                     <span className="ml-auto font-semibold text-slate-800 shrink-0">×{c.so_luong ?? ''}</span>
                   </li>
                 ))}
@@ -1247,7 +1467,7 @@ export default function PhieuDeNghiModule({
         </div>
       )}
 
-      {/* Modal Thêm / Sửa Phiếu Đề Nghị */}
+      {/* Modal Thêm / Sửa / Xem Chi Tiết (KHÔNG đóng khi bấm nền tối) */}
       {modalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 z-[90] flex items-center justify-center p-3 overflow-y-auto">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-6xl my-6 flex flex-col max-h-[90vh] overflow-hidden border border-slate-200">
@@ -1256,13 +1476,23 @@ export default function PhieuDeNghiModule({
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-blue-600" />
                 <h3 className="text-base font-bold text-slate-800">
-                  {editingId ? `Sửa phiếu đề nghị số ${form.so_phieu}` : 'Tạo phiếu đề nghị mới (BM38-NC ĐT.01)'}
+                  {viewOnly
+                    ? `Chi tiết phiếu đề nghị số ${form.so_phieu} (Đã thực hiện)`
+                    : editingId
+                      ? `Sửa phiếu đề nghị số ${form.so_phieu}`
+                      : 'Tạo phiếu đề nghị mới (BM38-NC ĐT.01)'}
                 </h3>
+                {viewOnly && viewingRow?.thuc_hien_luc && (
+                  <span className="t2 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
+                    Thực hiện: {fmtDateTimeVN(viewingRow.thuc_hien_luc)}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
                 disabled={submitting}
+                aria-label="Đóng"
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
               >
                 <X className="w-5 h-5" />
@@ -1271,7 +1501,6 @@ export default function PhieuDeNghiModule({
 
             {/* Modal Body */}
             <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
-              {/* Khối Thông tin chung & Số phiếu */}
               <div className="bg-slate-50/80 p-3.5 rounded-lg border border-slate-200 space-y-3">
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
                   <div>
@@ -1280,24 +1509,29 @@ export default function PhieuDeNghiModule({
                     </label>
                     <Input
                       value={form.so_phieu}
-                      onChange={e => setForm({ ...form, so_phieu: e.target.value.toUpperCase().slice(0, 6) })}
+                      disabled={viewOnly}
+                      onChange={e => setForm({ ...form, so_phieu: e.target.value.toUpperCase().slice(0, 10) })}
                       placeholder="VD: 5758A"
-                      maxLength={6}
-                      className="h-8 w-full font-mono font-bold text-blue-700 bg-white uppercase"
+                      maxLength={10}
+                      className="h-8 w-full font-mono t2 font-bold text-blue-700 bg-white uppercase disabled:bg-slate-50"
                     />
-                    <span className="t3 text-slate-400 mt-0.5 block">Tối đa 6 ký tự, tự IN HOA</span>
+                    {!viewOnly && <span className="t3 text-slate-400 mt-0.5 block">Tự IN HOA (VD: 5758A)</span>}
                   </div>
 
                   <div>
                     <label className="block text-slate-600 font-semibold mb-1">
                       Ngày lập phiếu <span className="text-rose-500">*</span>
                     </label>
-                    <DateField
-                      value={form.ngay_lap}
-                      onChange={v => setForm({ ...form, ngay_lap: v })}
-                      heightClass="h-8"
-                      className="w-full"
-                    />
+                    {viewOnly ? (
+                      <Input value={fmtDate(form.ngay_lap)} disabled className="h-8 bg-slate-50" />
+                    ) : (
+                      <DateField
+                        value={form.ngay_lap}
+                        onChange={v => setForm({ ...form, ngay_lap: v })}
+                        heightClass="h-8"
+                        className="w-full"
+                      />
+                    )}
                   </div>
 
                   <div>
@@ -1306,6 +1540,7 @@ export default function PhieuDeNghiModule({
                       value={form.ma_may}
                       inventory={inventory}
                       mayList={mayList}
+                      disabled={viewOnly}
                       onChangeMa={(v) => setMachineMa(v)}
                       onPick={(ma, ten) => setMachineMa(ma, ten)}
                     />
@@ -1315,9 +1550,10 @@ export default function PhieuDeNghiModule({
                     <label className="block text-slate-600 font-semibold mb-1">Tên hàng (máy)</label>
                     <Input
                       value={form.ten_may}
+                      disabled={viewOnly}
                       onChange={e => setMachineTen(e.target.value)}
                       placeholder="VD: bizhub 308e..."
-                      className="h-8 bg-white"
+                      className="h-8 bg-white disabled:bg-slate-50"
                     />
                   </div>
                 </div>
@@ -1327,9 +1563,10 @@ export default function PhieuDeNghiModule({
                     <label className="block text-slate-600 font-semibold mb-1">Serial</label>
                     <Input
                       value={form.serial}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, serial: e.target.value.toUpperCase() })}
                       placeholder="Serial..."
-                      className="h-8 font-mono bg-white uppercase"
+                      className="h-8 font-mono t2 font-bold bg-white uppercase disabled:bg-slate-50"
                     />
                   </div>
 
@@ -1337,8 +1574,9 @@ export default function PhieuDeNghiModule({
                     <label className="block text-slate-600 font-semibold mb-1">Kho máy</label>
                     <select
                       value={form.kho_may}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, kho_may: e.target.value })}
-                      className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                      className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:bg-slate-50"
                     >
                       <option value="">— Chọn kho —</option>
                       {form.kho_may && !khoMayOptions.includes(form.kho_may) && (
@@ -1354,9 +1592,10 @@ export default function PhieuDeNghiModule({
                     <label className="block text-slate-600 font-semibold mb-1">Số PX</label>
                     <Input
                       value={form.so_px}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, so_px: e.target.value })}
                       placeholder="Số PX..."
-                      className="h-8 font-mono bg-white"
+                      className="h-8 font-mono bg-white disabled:bg-slate-50"
                     />
                   </div>
 
@@ -1364,9 +1603,10 @@ export default function PhieuDeNghiModule({
                     <label className="block text-slate-600 font-semibold mb-1">Mã kho</label>
                     <Input
                       value={form.ma_kho}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, ma_kho: e.target.value })}
                       placeholder="Mã kho..."
-                      className="h-8 bg-white"
+                      className="h-8 bg-white disabled:bg-slate-50"
                     />
                   </div>
 
@@ -1374,9 +1614,10 @@ export default function PhieuDeNghiModule({
                     <label className="block text-slate-600 font-semibold mb-1">Số report</label>
                     <Input
                       value={form.so_report}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, so_report: e.target.value })}
                       placeholder="Report..."
-                      className="h-8 font-mono bg-white"
+                      className="h-8 font-mono bg-white disabled:bg-slate-50"
                     />
                   </div>
 
@@ -1384,9 +1625,10 @@ export default function PhieuDeNghiModule({
                     <label className="block text-slate-600 font-semibold mb-1">Thẻ kho</label>
                     <Input
                       value={form.the_kho}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, the_kho: e.target.value })}
                       placeholder="Thẻ kho..."
-                      className="h-8 bg-white"
+                      className="h-8 bg-white disabled:bg-slate-50"
                     />
                   </div>
                 </div>
@@ -1395,29 +1637,30 @@ export default function PhieuDeNghiModule({
                   <label className="block text-slate-600 font-semibold mb-1">Lý do &amp; Diễn giải</label>
                   <Input
                     value={form.ly_do}
+                    disabled={viewOnly}
                     onChange={e => setForm({ ...form, ly_do: e.target.value })}
                     placeholder="Lý do chuyển đổi / tháo vật tư / hoàn thiện máy..."
-                    className="h-8 bg-white"
+                    className="h-8 bg-white disabled:bg-slate-50"
                   />
                 </div>
               </div>
 
-              {/* Công tắc tác động tồn kho (cấp phiếu) */}
-              <label className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 cursor-pointer select-none">
+              {/* Công tắc tác động tồn kho */}
+              <label className={`flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 select-none ${viewOnly || !isAdmin ? 'cursor-default' : 'cursor-pointer'}`}>
                 <input
                   type="checkbox"
                   checked={form.tac_dong_ton}
-                  disabled={currentUserRole !== 'admin'}
+                  disabled={viewOnly || !isAdmin}
                   onChange={e => setForm({ ...form, tac_dong_ton: e.target.checked })}
                   className="w-4 h-4 accent-amber-600 disabled:opacity-50"
                 />
                 <span className="text-xs text-amber-900 font-semibold">Phiếu này tác động tồn kho</span>
                 <span className="t2 text-amber-700/80">
-                  — bật cột <b>Tồn</b> ở 2 bảng (mã có trong kho tự bật). Tắt nếu chỉ là giấy tờ (vd gộp mã theo khách). Tồn chỉ trừ/cộng khi bấm <b>Xác nhận thực hiện</b>.
+                  — bật cột <b>Tồn</b> ở 2 bảng (mã có trong kho tự bật). Tắt nếu chỉ là giấy tờ. Tồn chỉ trừ/cộng khi Admin bấm <b>Xác nhận thực hiện</b>.
                 </span>
               </label>
 
-              {/* Bảng đối ứng 2 vế (Side-by-side tables) */}
+              {/* Bảng đối ứng 2 vế */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* VẾ TRÁI: HÀNG XUẤT RA */}
                 <div className="border border-indigo-200 rounded-lg p-3 bg-indigo-50/20 space-y-2">
@@ -1426,14 +1669,16 @@ export default function PhieuDeNghiModule({
                       <span className="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
                       1. Hàng xuất ra ({linesXuat.length} dòng)
                     </span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => addLine('xuat_ra')}
-                      className="h-7 t2 px-2 text-indigo-700 border-indigo-200 hover:bg-indigo-100/50"
-                    >
-                      <Plus className="w-3.5 h-3.5 mr-1" /> Thêm dòng xuất
-                    </Button>
+                    {!viewOnly && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => addLine('xuat_ra')}
+                        className="h-7 t2 px-2 text-indigo-700 border-indigo-200 hover:bg-indigo-100/50"
+                      >
+                        <Plus className="w-3.5 h-3.5 mr-1" /> Thêm dòng xuất
+                      </Button>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
@@ -1445,7 +1690,9 @@ export default function PhieuDeNghiModule({
                       <div className="col-span-1 text-center" title="Tính vào tồn kho">Tồn</div>
                       <div className="col-span-1"></div>
                     </div>
-                    {linesXuat.map((ln, idx) => (
+                    {linesXuat.length === 0 ? (
+                      <div className="text-center py-3 text-slate-400 italic">— Không có dòng xuất ra —</div>
+                    ) : linesXuat.map((ln, idx) => (
                       <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
                         <div className="col-span-1 text-center t2 font-semibold text-indigo-700">{idx + 1}</div>
                         <div className="col-span-3">
@@ -1454,46 +1701,63 @@ export default function PhieuDeNghiModule({
                             inventory={inventory}
                             mayList={mayList}
                             dense
-                            onChangeMa={(v) => { updateLine('xuat_ra', idx, 'ma_hang', v); updateLine('xuat_ra', idx, 'tinh_ton', inKho(v)); if (v && (ln.so_luong === '' || ln.so_luong == null)) updateLine('xuat_ra', idx, 'so_luong', 1) }}
-                            onPick={(ma, ten) => { updateLine('xuat_ra', idx, 'ma_hang', ma); updateLine('xuat_ra', idx, 'ten_hang', ten); updateLine('xuat_ra', idx, 'tinh_ton', inKho(ma)); if (ln.so_luong === '' || ln.so_luong == null) updateLine('xuat_ra', idx, 'so_luong', 1) }}
+                            disabled={viewOnly}
+                            onChangeMa={(v) => patchLine('xuat_ra', idx, {
+                              ma_hang: v,
+                              tinh_ton: inKho(v),
+                              ...(v && (ln.so_luong === '' || ln.so_luong == null) ? { so_luong: 1 } : {}),
+                            })}
+                            onPick={(ma, ten) => patchLine('xuat_ra', idx, {
+                              ma_hang: ma,
+                              ten_hang: ten,
+                              tinh_ton: inKho(ma),
+                              ...(ln.so_luong === '' || ln.so_luong == null ? { so_luong: 1 } : {}),
+                            })}
                           />
                         </div>
                         <div className="col-span-4">
                           <Input
                             value={ln.ten_hang}
-                            onChange={e => updateLine('xuat_ra', idx, 'ten_hang', e.target.value)}
+                            disabled={viewOnly}
+                            onChange={e => patchLine('xuat_ra', idx, { ten_hang: e.target.value })}
                             placeholder="Tên hàng / vật tư..."
-                            className="h-7 text-xs"
+                            className="h-7 text-xs disabled:bg-slate-50"
                           />
                         </div>
                         <div className="col-span-2">
                           <Input
                             type="number"
+                            min={1}
+                            step={1}
+                            disabled={viewOnly}
                             value={ln.so_luong ?? ''}
-                            onChange={e => updateLine('xuat_ra', idx, 'so_luong', e.target.value)}
+                            onChange={e => patchLine('xuat_ra', idx, { so_luong: e.target.value })}
                             placeholder="SL"
-                            className="h-7 text-xs text-center font-bold text-indigo-700 px-1"
+                            className="h-7 text-xs text-center font-bold text-indigo-700 px-1 disabled:bg-slate-50"
                           />
                         </div>
                         <div className="col-span-1 flex justify-center">
                           <input
                             type="checkbox"
                             checked={!!ln.tinh_ton}
-                            disabled={!form.tac_dong_ton || currentUserRole !== 'admin'}
-                            onChange={e => updateLine('xuat_ra', idx, 'tinh_ton', e.target.checked)}
+                            disabled={viewOnly || !form.tac_dong_ton || !isAdmin}
+                            onChange={e => patchLine('xuat_ra', idx, { tinh_ton: e.target.checked })}
                             title={form.tac_dong_ton ? 'Trừ tồn kho khi thực hiện' : 'Phiếu không tác động tồn kho'}
                             className="w-3.5 h-3.5 accent-indigo-600 disabled:opacity-40"
                           />
                         </div>
                         <div className="col-span-1 flex justify-center">
-                          <button
-                            type="button"
-                            onClick={() => removeLine('xuat_ra', idx)}
-                            className="text-slate-300 hover:text-rose-600 shrink-0"
-                            title="Xóa dòng này"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
+                          {!viewOnly && (
+                            <button
+                              type="button"
+                              onClick={() => removeLine('xuat_ra', idx)}
+                              className="text-slate-300 hover:text-rose-600 shrink-0"
+                              title="Xóa dòng này"
+                              aria-label={`Xóa dòng xuất ${idx + 1}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1507,14 +1771,16 @@ export default function PhieuDeNghiModule({
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
                       2. Hàng nhập lại ({linesNhap.length} dòng)
                     </span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => addLine('nhap_lai')}
-                      className="h-7 t2 px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-100/50"
-                    >
-                      <Plus className="w-3.5 h-3.5 mr-1" /> Thêm dòng nhập
-                    </Button>
+                    {!viewOnly && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => addLine('nhap_lai')}
+                        className="h-7 t2 px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-100/50"
+                      >
+                        <Plus className="w-3.5 h-3.5 mr-1" /> Thêm dòng nhập
+                      </Button>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
@@ -1526,7 +1792,9 @@ export default function PhieuDeNghiModule({
                       <div className="col-span-1 text-center" title="Tính vào tồn kho">Tồn</div>
                       <div className="col-span-1"></div>
                     </div>
-                    {linesNhap.map((ln, idx) => (
+                    {linesNhap.length === 0 ? (
+                      <div className="text-center py-3 text-slate-400 italic">— Không có dòng nhập lại —</div>
+                    ) : linesNhap.map((ln, idx) => (
                       <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
                         <div className="col-span-1 text-center t2 font-semibold text-emerald-700">{idx + 1}</div>
                         <div className="col-span-3">
@@ -1535,46 +1803,63 @@ export default function PhieuDeNghiModule({
                             inventory={inventory}
                             mayList={mayList}
                             dense
-                            onChangeMa={(v) => { updateLine('nhap_lai', idx, 'ma_hang', v); updateLine('nhap_lai', idx, 'tinh_ton', inKho(v)); if (v && (ln.so_luong === '' || ln.so_luong == null)) updateLine('nhap_lai', idx, 'so_luong', 1) }}
-                            onPick={(ma, ten) => { updateLine('nhap_lai', idx, 'ma_hang', ma); updateLine('nhap_lai', idx, 'ten_hang', ten); updateLine('nhap_lai', idx, 'tinh_ton', inKho(ma)); if (ln.so_luong === '' || ln.so_luong == null) updateLine('nhap_lai', idx, 'so_luong', 1) }}
+                            disabled={viewOnly}
+                            onChangeMa={(v) => patchLine('nhap_lai', idx, {
+                              ma_hang: v,
+                              tinh_ton: inKho(v),
+                              ...(v && (ln.so_luong === '' || ln.so_luong == null) ? { so_luong: 1 } : {}),
+                            })}
+                            onPick={(ma, ten) => patchLine('nhap_lai', idx, {
+                              ma_hang: ma,
+                              ten_hang: ten,
+                              tinh_ton: inKho(ma),
+                              ...(ln.so_luong === '' || ln.so_luong == null ? { so_luong: 1 } : {}),
+                            })}
                           />
                         </div>
                         <div className="col-span-4">
                           <Input
                             value={ln.ten_hang}
-                            onChange={e => updateLine('nhap_lai', idx, 'ten_hang', e.target.value)}
+                            disabled={viewOnly}
+                            onChange={e => patchLine('nhap_lai', idx, { ten_hang: e.target.value })}
                             placeholder="Tên hàng / vật tư..."
-                            className="h-7 text-xs"
+                            className="h-7 text-xs disabled:bg-slate-50"
                           />
                         </div>
                         <div className="col-span-2">
                           <Input
                             type="number"
+                            min={1}
+                            step={1}
+                            disabled={viewOnly}
                             value={ln.so_luong ?? ''}
-                            onChange={e => updateLine('nhap_lai', idx, 'so_luong', e.target.value)}
+                            onChange={e => patchLine('nhap_lai', idx, { so_luong: e.target.value })}
                             placeholder="SL"
-                            className="h-7 text-xs text-center font-bold text-emerald-700 px-1"
+                            className="h-7 text-xs text-center font-bold text-emerald-700 px-1 disabled:bg-slate-50"
                           />
                         </div>
                         <div className="col-span-1 flex justify-center">
                           <input
                             type="checkbox"
                             checked={!!ln.tinh_ton}
-                            disabled={!form.tac_dong_ton || currentUserRole !== 'admin'}
-                            onChange={e => updateLine('nhap_lai', idx, 'tinh_ton', e.target.checked)}
+                            disabled={viewOnly || !form.tac_dong_ton || !isAdmin}
+                            onChange={e => patchLine('nhap_lai', idx, { tinh_ton: e.target.checked })}
                             title={form.tac_dong_ton ? 'Cộng tồn kho khi thực hiện' : 'Phiếu không tác động tồn kho'}
                             className="w-3.5 h-3.5 accent-emerald-600 disabled:opacity-40"
                           />
                         </div>
                         <div className="col-span-1 flex justify-center">
-                          <button
-                            type="button"
-                            onClick={() => removeLine('nhap_lai', idx)}
-                            className="text-slate-300 hover:text-rose-600 shrink-0"
-                            title="Xóa dòng này"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
+                          {!viewOnly && (
+                            <button
+                              type="button"
+                              onClick={() => removeLine('nhap_lai', idx)}
+                              className="text-slate-300 hover:text-rose-600 shrink-0"
+                              title="Xóa dòng này"
+                              aria-label={`Xóa dòng nhập ${idx + 1}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1592,32 +1877,36 @@ export default function PhieuDeNghiModule({
                     <label className="block text-slate-500 font-medium mb-1 t2">Ban Tổng Giám đốc</label>
                     <Input
                       value={form.ky_bgd}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, ky_bgd: e.target.value })}
-                      className="h-8 bg-white"
+                      className="h-8 bg-white disabled:bg-slate-50"
                     />
                   </div>
                   <div>
                     <label className="block text-slate-500 font-medium mb-1 t2">Kế toán trưởng</label>
                     <Input
                       value={form.ky_ktt}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, ky_ktt: e.target.value })}
-                      className="h-8 bg-white"
+                      className="h-8 bg-white disabled:bg-slate-50"
                     />
                   </div>
                   <div>
                     <label className="block text-slate-500 font-medium mb-1 t2">Phòng Kỹ thuật</label>
                     <Input
                       value={form.ky_pkt}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, ky_pkt: e.target.value })}
-                      className="h-8 bg-white"
+                      className="h-8 bg-white disabled:bg-slate-50"
                     />
                   </div>
                   <div>
                     <label className="block text-slate-500 font-medium mb-1 t2">Người lập biểu</label>
                     <Input
                       value={form.nguoi_lap}
+                      disabled={viewOnly}
                       onChange={e => setForm({ ...form, nguoi_lap: e.target.value })}
-                      className="h-8 bg-white"
+                      className="h-8 bg-white disabled:bg-slate-50"
                     />
                   </div>
                 </div>
@@ -1626,65 +1915,38 @@ export default function PhieuDeNghiModule({
 
             {/* Modal Footer */}
             <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5 shrink-0">
+              {viewOnly && viewingRow && (
+                <Button
+                  variant="outline"
+                  onClick={() => handlePrint(viewingRow)}
+                  className="h-9 px-4 text-xs gap-1.5 text-blue-600 border-blue-200 hover:bg-blue-50"
+                >
+                  <Printer className="w-4 h-4" /> In phiếu A4
+                </Button>
+              )}
               <Button
                 variant="outline"
                 onClick={() => setModalOpen(false)}
                 disabled={submitting}
                 className="h-9 px-4 text-xs"
               >
-                Hủy
+                {viewOnly ? 'Đóng' : 'Hủy'}
               </Button>
-              <Button
-                onClick={handleSave}
-                disabled={submitting}
-                className="h-9 px-4 text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
-              >
-                <Save className="w-4 h-4" />
-                {submitting ? 'Đang lưu...' : (editingId ? 'Lưu cập nhật' : 'Tạo phiếu')}
-              </Button>
+              {!viewOnly && (
+                <Button
+                  onClick={handleSave}
+                  disabled={submitting}
+                  className="h-9 px-4 text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  <Save className="w-4 h-4" />
+                  {submitting ? 'Đang lưu...' : (editingId ? 'Lưu cập nhật' : 'Tạo phiếu')}
+                </Button>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal Xác nhận Xóa */}
-      {deleteTarget && (
-        <div className="fixed inset-0 bg-slate-900/60 z-[95] flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4 border border-slate-200">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-800">Xác nhận xóa phiếu đề nghị</h3>
-                <p className="text-xs text-slate-500">
-                  Bạn có chắc chắn muốn xóa phiếu đề nghị số <b>{deleteTarget.so_phieu}</b> không?
-                </p>
-              </div>
-            </div>
-            <div className="bg-rose-50 text-rose-800 text-xs p-3 rounded-lg border border-rose-200">
-              Thao tác này sẽ xóa toàn bộ thông tin phiếu và các dòng vật tư liên quan, không thể khôi phục.
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <Button
-                variant="outline"
-                onClick={() => setDeleteTarget(null)}
-                disabled={deleting}
-                className="h-9 text-xs"
-              >
-                Hủy
-              </Button>
-              <Button
-                onClick={handleDelete}
-                disabled={deleting}
-                className="h-9 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white"
-              >
-                {deleting ? 'Đang xóa...' : 'Xác nhận xóa'}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
       {confirmNode}
     </div>
   )
