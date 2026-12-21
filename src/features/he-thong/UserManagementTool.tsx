@@ -449,8 +449,6 @@ export function UserManagementTool({
           sub="tổng người dùng"
           icon={Users}
           tone="blue"
-          active={!hasFilters}
-          onClick={resetFilters}
         />
         <StatCard
           label="KTV"
@@ -458,11 +456,6 @@ export function UserManagementTool({
           sub="kỹ thuật viên"
           icon={Wrench}
           tone="indigo"
-          active={roleFilter === 'ktv' && statusFilter === 'all'}
-          onClick={() => {
-            setRoleFilter((prev) => (prev === 'ktv' ? 'all' : 'ktv'))
-            setStatusFilter('all')
-          }}
         />
         <StatCard
           label="Đang hoạt động"
@@ -470,8 +463,6 @@ export function UserManagementTool({
           sub="có thể đăng nhập"
           icon={CheckCircle2}
           tone="emerald"
-          active={statusFilter === 'active'}
-          onClick={() => setStatusFilter((prev) => (prev === 'active' ? 'all' : 'active'))}
         />
         <StatCard
           label="Ngừng hoạt động"
@@ -479,8 +470,6 @@ export function UserManagementTool({
           sub="đã khóa truy cập"
           icon={UserX}
           tone="amber"
-          active={statusFilter === 'inactive'}
-          onClick={() => setStatusFilter((prev) => (prev === 'inactive' ? 'all' : 'inactive'))}
         />
       </StatRow>
 
