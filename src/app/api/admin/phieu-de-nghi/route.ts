@@ -4,14 +4,11 @@ import { requireTab } from '@/lib/session'
 import { logAudit } from '@/lib/audit'
 import { todayIsoVN } from '@/lib/bao-tri'
 import { broadcastKhoChanged, broadcastPhieuDeNghiChanged } from '@/lib/realtime'
+import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
-
-function errMsg(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 type PdnCtDb = {
   id?: string

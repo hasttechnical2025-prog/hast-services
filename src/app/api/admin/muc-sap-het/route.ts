@@ -5,6 +5,7 @@ import { getCauHinh } from '@/lib/config'
 import { logAudit } from '@/lib/audit'
 import { chotSoDate } from '@/lib/thue-cpc'
 import { broadcastThueCpcChanged } from '@/lib/realtime'
+import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -90,10 +91,6 @@ type MucAlertOut = {
   du_phong: number
   trang_thai: 'da_gui' | 'du_phong' | 'canh_bao' | 'on'
   giao_gan_nhat: { so_phieu: string; ngay: string; so_luong: number } | null
-}
-
-function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
 }
 
 export async function GET(request: Request) {

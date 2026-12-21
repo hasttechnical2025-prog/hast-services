@@ -4,15 +4,12 @@ import { requireTab } from '@/lib/session'
 import { broadcastGiamDinhChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 import { todayIsoVN } from '@/lib/bao-tri'
+import { errMsg as getErrMsg } from '@/lib/err-msg'
 
 function isoDaysAgoVN(days: number): string {
   const vnNow = new Date(Date.now() + 7 * 3600_000)
   vnNow.setUTCDate(vnNow.getUTCDate() - days)
   return vnNow.toISOString().slice(0, 10)
-}
-
-function getErrMsg(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 interface VatTuInput {

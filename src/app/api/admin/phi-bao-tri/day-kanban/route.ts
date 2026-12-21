@@ -5,6 +5,7 @@ import { requireTab } from '@/lib/session'
 import { broadcastBaoTriChanged, broadcastJobsChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 import { demThangHieuLucKy, todayIsoVN } from '@/lib/bao-tri'
+import { errMsg } from '@/lib/err-msg'
 import {
   buildPhiBtInvoiceLines,
   isTheoMayEligible,
@@ -28,8 +29,8 @@ interface HdbtMayJoin {
   don_gia_bt: number | null
   so_thang_bt: number | null
   soct_khach_hang:
-    | { id: string; model?: string | null; ma_may?: string | null; id_cum?: string | null; ma_so_thue?: string | null; dia_chi?: string | null }
-    | { id: string; model?: string | null; ma_may?: string | null; id_cum?: string | null; ma_so_thue?: string | null; dia_chi?: string | null }[]
+    | { id: string; model?: string | null; ma_may?: string | null; ma_khach_cum?: string | null; ma_so_thue?: string | null; dia_chi?: string | null }
+    | { id: string; model?: string | null; ma_may?: string | null; ma_khach_cum?: string | null; ma_so_thue?: string | null; dia_chi?: string | null }[]
     | null
 }
 
@@ -42,7 +43,7 @@ function pickAnchorCustomerId(sortedList: HdbtMayJoin[]): string {
   const best =
     sortedList.find(m => {
       const kh = pickKh(m)
-      return !!(kh?.id_cum || (kh?.ma_so_thue && kh?.dia_chi))
+      return !!(kh?.ma_khach_cum || (kh?.ma_so_thue && kh?.dia_chi))
     }) ||
     sortedList.find(m => !!pickKh(m)?.dia_chi) ||
     sortedList[0]
@@ -97,7 +98,7 @@ export async function POST(request: Request) {
         soct_hdbt_may (
           id, id_khach_hang, ma_may, thang_bao_tri, bat_dau_tu_thang,
           tam_dung_tu_thang, tam_dung_den_thang, don_gia_bt, so_thang_bt,
-          soct_khach_hang ( id, model, ma_may, id_cum, ma_so_thue, dia_chi )
+          soct_khach_hang ( id, model, ma_may, ma_khach_cum, ma_so_thue, dia_chi )
         )
       `)
       .eq('id', hdbt_id)
@@ -253,6 +254,6 @@ export async function POST(request: Request) {
       await supabaseAdmin.from('soct_cong_viec').delete().eq('id', createdJobId)
     }
     console.error('Error day-kanban phi-bao-tri:', error)
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi máy chủ' }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }

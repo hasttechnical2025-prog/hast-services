@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireTab } from '@/lib/session'
 import { docSoTien } from '@/lib/report/bao-gia'
 import { chotSoLabel, kyNgayHoaDon, tinhBangKeGop, KhungBilling } from '@/lib/thue-cpc'
+import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -80,10 +81,6 @@ type CtExportRow = {
 }
 
 type KhungExportJoin = KhungBilling & { ten_hop_dong?: string | null }
-
-function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
 
 // GET ?id=&chan_trang=1|0 : xuất bảng kê .docx (rieng -> đơn máy, gop -> đa máy)
 export async function GET(request: Request) {

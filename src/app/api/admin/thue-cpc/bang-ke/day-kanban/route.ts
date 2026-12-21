@@ -7,6 +7,7 @@ import { logAudit } from '@/lib/audit'
 import { kyLabel, tinhBangKeGop, KhungBilling } from '@/lib/thue-cpc'
 import { lineMath, roundDec } from '@/lib/invoice-math'
 import { todayIsoVN } from '@/lib/bao-tri'
+import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -33,7 +34,7 @@ type KhCtJoin = {
   phi_thue_thang?: number | null
   ma_so_thue?: string | null
   dia_chi?: string | null
-  id_cum?: string | null
+  ma_khach_cum?: string | null
 }
 
 type BkCtRow = {
@@ -55,15 +56,11 @@ type KhungJoin = KhungBilling & {
   ten_dv_dau_doc?: string | null
 }
 
-function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
-
-// Chọn 1 máy đại diện ổn định (ưu tiên máy có MST + địa chỉ, rồi id_cum, rồi ma_may nhỏ nhất)
+// Chọn 1 máy đại diện ổn định (ưu tiên máy có MST + địa chỉ, rồi ma_khach_cum, rồi ma_may nhỏ nhất)
 function pickRepresentativeRow(rows: BkCtRow[]): BkCtRow {
   const score = (r: BkCtRow) => {
     const kh = r.soct_khach_hang
-    return (kh?.ma_so_thue ? 4 : 0) + (kh?.dia_chi ? 2 : 0) + (kh?.id_cum ? 1 : 0)
+    return (kh?.ma_so_thue ? 4 : 0) + (kh?.dia_chi ? 2 : 0) + (kh?.ma_khach_cum ? 1 : 0)
   }
   return [...rows].sort((a, b) => {
     const diff = score(b) - score(a)
@@ -112,7 +109,7 @@ export async function POST(request: Request) {
     const { data: ct, error: ctErr } = await supabaseAdmin
       .from('soct_thue_cpc_bk_ct')
       .select(
-        '*, soct_khach_hang(id, ten_khach_hang, ma_may, model, ten_may_hd, kieu_ky, chot_so_ngay, chot_so_cuoi_thang, don_gia_bw, don_gia_mau, phi_thue_thang, ma_so_thue, dia_chi, id_cum)'
+        '*, soct_khach_hang(id, ten_khach_hang, ma_may, model, ten_may_hd, kieu_ky, chot_so_ngay, chot_so_cuoi_thang, don_gia_bw, don_gia_mau, phi_thue_thang, ma_so_thue, dia_chi, ma_khach_cum)'
       )
       .eq('id_bk', id)
     if (ctErr) throw ctErr

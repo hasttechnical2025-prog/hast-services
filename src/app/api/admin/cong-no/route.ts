@@ -5,6 +5,7 @@ import { requireTab } from '@/lib/session'
 import { logAudit } from '@/lib/audit'
 import { broadcastCongNoChanged, broadcastJobsChanged } from '@/lib/realtime'
 import { ensureVatTuSnapshot } from '@/lib/vat-tu-snapshot'
+import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -12,10 +13,6 @@ export const revalidate = 0
 
 const CONG_NO_STATES = ['Chưa hóa đơn', 'Đã báo giá'] as const
 const BILLING_SOURCES = new Set(['thue_cpc', 'phi_bao_tri'])
-
-function errMsg(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 type VatTuDb = {
   id: string

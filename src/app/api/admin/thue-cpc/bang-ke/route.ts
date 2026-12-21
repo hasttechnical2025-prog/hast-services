@@ -4,6 +4,7 @@ import { requireTab } from '@/lib/session'
 import { tinhDongMay, tinhTongBangKe, tinhBangKeGop, kyTruoc, MayBilling, KhungBilling, CounterKy } from '@/lib/thue-cpc'
 import { broadcastThueCpcChanged, broadcastJobsChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
+import { errMsg } from '@/lib/err-msg'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -30,10 +31,6 @@ type CounterRow = {
   thang_nam: string
   so_bw: number | null
   so_mau: number | null
-}
-
-function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
 }
 
 // GET: danh sách bảng kê (?thang_nam) hoặc chi tiết 1 bảng kê (?id)

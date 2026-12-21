@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole, type SessionUser } from '@/lib/session'
 import { logAudit } from '@/lib/audit'
+import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,10 +16,6 @@ async function canManage(session: SessionUser): Promise<boolean> {
   if (session.role !== 'kinh_doanh') return false
   const { data } = await supabaseAdmin.from('soct_users').select('kd_quan_ly').eq('id', session.id).maybeSingle()
   return !!data?.kd_quan_ly
-}
-
-function errMsg(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 type HangHoaRow = {

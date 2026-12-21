@@ -4,6 +4,7 @@ import { requireTab } from '@/lib/session'
 import { KH_NUMERIC_FIELDS, KH_TEXT_FIELDS } from '@/lib/thue-cpc'
 import { broadcastThueCpcChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
+import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -17,10 +18,6 @@ const BILLING_SELECT =
   'cam_ket_toi_thieu_bw, cam_ket_toi_thieu_mau, vat_thue_cpc, trach_nhiem_ky_thuat, ' +
   'ten_doi_tac_ky_thuat, ngay_chot_so, chot_so_ngay, chot_so_cuoi_thang, kieu_ky, ten_may_hd, vi_tri_dat_may, nguoi_lien_he, email, ngay_lap_may, ngay_het_han_hdbt, nv_kinh_doanh, id_hop_dong_khung, ' +
   'ma_so_thue, email_ke_toan, ma_khach_cum, soct_khach_cum ( dia_chi, ma_so_thue, email_ke_toan )'
-
-function errMsg(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 // GET: danh sách máy loai_hd IN ('Máy thuê','Máy CPC') kèm toàn bộ field billing
 export async function GET() {

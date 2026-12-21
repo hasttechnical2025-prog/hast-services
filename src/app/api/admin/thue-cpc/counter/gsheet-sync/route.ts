@@ -5,6 +5,7 @@ import { getCauHinh } from '@/lib/config'
 import { readSheetGrid } from '@/lib/gsheet'
 import { broadcastThueCpcChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
+import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -22,10 +23,6 @@ const norm = (s: unknown) =>
 const onlyDigits = (x: unknown): number | null => {
   const d = String(x ?? '').replace(/[^\d]/g, '')
   return d ? parseInt(d, 10) : null
-}
-
-function errMsg(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 // Tách ô counter "bw/color": có "/" -> [bw, color]; 1 số -> bw (color trống); "-"/rỗng -> null (bỏ qua).
