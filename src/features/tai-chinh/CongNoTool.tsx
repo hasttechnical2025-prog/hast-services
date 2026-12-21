@@ -83,8 +83,6 @@ type CustGroup = {
   tickets: CongNoTicket[]
   totalAmount: number
   oldestDate: string
-  hasQuoted: boolean
-  hasUninvoiced: boolean
   searchText: string
 }
 
@@ -103,7 +101,6 @@ type DisplayLine = {
   mienPhi: boolean
 }
 
-type StatusFilter = 'all' | 'Chưa hóa đơn' | 'Đã báo giá'
 type CustSortKey = 'default' | 'name' | 'tickets' | 'amount' | 'oldest'
 type LineSortKey = 'ngay' | 'soPhieu' | 'ten' | 'dvt' | 'sl' | 'gia' | 'vat' | 'thanhTien'
 type SortDir = 'asc' | 'desc'
@@ -170,7 +167,6 @@ export function CongNoTool({
   const [selCustId, setSelCustId] = useState<string | null>(null)
   const [selPhieuIds, setSelPhieuIds] = useState<string[]>([])
   const [khSearch, setKhSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [custSort, setCustSort] = useState<CustSortKey>('default')
   const [lineSort, setLineSort] = useState<{ key: LineSortKey; dir: SortDir }>({
     key: 'ngay',
@@ -259,13 +255,9 @@ export function CongNoTool({
       const activeItems: { so_luong: number; don_gia: number; vat: number }[] = []
       const tokens: string[] = [c.ten, c.dia_chi]
       let oldestDate = ''
-      let hasQuoted = false
-      let hasUninvoiced = false
 
       for (const t of sortedTickets) {
         if (t.ngay && (!oldestDate || t.ngay < oldestDate)) oldestDate = t.ngay
-        if (t.trang_thai_hd === 'Đã báo giá') hasQuoted = true
-        else hasUninvoiced = true
         if (t.report) tokens.push(t.report)
         if (t.soct_khach_hang?.model) tokens.push(t.soct_khach_hang.model)
         if (t.soct_khach_hang?.ten_khach_hang) tokens.push(t.soct_khach_hang.ten_khach_hang)
@@ -288,8 +280,6 @@ export function CongNoTool({
         tickets: sortedTickets,
         totalAmount: custTotals.truocVat,
         oldestDate,
-        hasQuoted,
-        hasUninvoiced,
         searchText: normVi(tokens.join(' ')),
       }
     })
@@ -297,12 +287,7 @@ export function CongNoTool({
 
   const filteredCusts = useMemo(() => {
     const q = normVi(khSearch)
-    const filtered = custs.filter(c => {
-      if (statusFilter === 'Đã báo giá' && !c.hasQuoted) return false
-      if (statusFilter === 'Chưa hóa đơn' && !c.hasUninvoiced) return false
-      if (q && !c.searchText.includes(q)) return false
-      return true
-    })
+    const filtered = custs.filter(c => !q || c.searchText.includes(q))
     if (custSort === 'default') return filtered
     return [...filtered].sort((a, b) => {
       if (custSort === 'name') return compareVi(a.ten, b.ten)
@@ -310,9 +295,9 @@ export function CongNoTool({
       if (custSort === 'amount') return b.totalAmount - a.totalAmount || compareVi(a.ten, b.ten)
       return (a.oldestDate || '9999').localeCompare(b.oldestDate || '9999') || compareVi(a.ten, b.ten)
     })
-  }, [custs, khSearch, statusFilter, custSort])
+  }, [custs, khSearch, custSort])
 
-  const hasFilters = Boolean(khSearch.trim() || statusFilter !== 'all' || custSort !== 'default')
+  const hasFilters = Boolean(khSearch.trim() || custSort !== 'default')
 
   const selCust = useMemo(() => custs.find(c => c.id === selCustId) || null, [custs, selCustId])
   const selTickets = useMemo(() => (selCust ? selCust.tickets : []), [selCust])
@@ -939,16 +924,6 @@ export function CongNoTool({
 
           <div className="flex flex-wrap items-center gap-2 ml-auto w-full sm:w-auto">
             <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value as StatusFilter)}
-              aria-label="Lọc trạng thái công nợ"
-              className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-            >
-              <option value="all">Trạng thái: Tất cả</option>
-              <option value="Chưa hóa đơn">Chưa hóa đơn</option>
-              <option value="Đã báo giá">Đã báo giá</option>
-            </select>
-            <select
               value={custSort}
               onChange={e => setCustSort(e.target.value as CustSortKey)}
               aria-label="Sắp xếp danh sách khách hàng"
@@ -970,7 +945,6 @@ export function CongNoTool({
               show={hasFilters}
               onClear={() => {
                 setKhSearch('')
-                setStatusFilter('all')
                 setCustSort('default')
               }}
             />
