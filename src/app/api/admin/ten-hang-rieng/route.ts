@@ -6,6 +6,8 @@ import { logAudit } from '@/lib/audit'
 import { ensureVatTuSnapshot, restoreVatTuSnapshot } from '@/lib/vat-tu-snapshot'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 // Ghi đè TÊN + ĐƠN GIÁ hàng hóa cho hóa đơn. Ba phạm vi:
 //  - 'hoa_don' : ghi thẳng vào dòng phiếu (ten_hang_hd + don_gia THẬT). Dùng cho sửa lẻ + nhập Excel.

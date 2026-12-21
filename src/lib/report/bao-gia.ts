@@ -43,17 +43,24 @@ export type QuoteInput = {
 }
 
 // Tính 1 bảng theo % markup (0 = giá gốc). Giá cạnh tranh làm tròn đến nghìn.
+// Làm tròn tiền thuế từng dòng khớp chuẩn M-Invoice (lineMath).
 function buildTable(rows: QuoteRow[], markupPct: number) {
   const f = 1 + markupPct / 100
+  let cong = 0
+  let thue = 0
   const items = rows.map((r, i) => {
-    const gia = markupPct === 0 ? Math.round(r.gia) : Math.round(r.gia * f / 1000) * 1000
-    const tt = gia * (Number(r.sl) || 0)
-    return { stt: i + 1, ten: r.ten, dvt: r.dvt || 'Cái', sl: r.sl, gia: fmt(gia), tt: fmt(tt), gc: r.gc || '', _tt: tt, _vat: Number(r.vat) || 0 }
+    const sl = Number(r.sl) || 0
+    const rawGia = Number(r.gia) || 0
+    const gia = markupPct === 0 ? rawGia : Math.round(rawGia * f / 1000) * 1000
+    const tt = Math.round(gia * sl)
+    const vat = Number(r.vat) || 0
+    const thueDong = Math.round((gia * sl * vat) / 100)
+    cong += tt
+    thue += thueDong
+    return { stt: i + 1, ten: r.ten, dvt: r.dvt || 'Cái', sl, gia: fmt(Math.round(gia)), tt: fmt(tt), gc: r.gc || '' }
   })
-  const cong = items.reduce((s, x) => s + x._tt, 0)
-  const thue = Math.round(items.reduce((s, x) => s + x._tt * x._vat / 100, 0))
   const tong = cong + thue
-  return { items: items.map(({ _tt, _vat, ...x }) => x), cong, thue, tong }
+  return { items, cong, thue, tong }
 }
 
 // Dựng dữ liệu điền template báo giá (4 bảng: gốc + 3 cạnh tranh)

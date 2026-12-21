@@ -7,152 +7,258 @@ import { broadcastCongNoChanged, broadcastJobsChanged } from '@/lib/realtime'
 import { ensureVatTuSnapshot } from '@/lib/vat-tu-snapshot'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
-// Danh sách phiếu công nợ: có số phiếu + chưa lên hóa đơn (Chưa hóa đơn / Đã báo giá)
+const CONG_NO_STATES = ['Chưa hóa đơn', 'Đã báo giá'] as const
+const BILLING_SOURCES = new Set(['thue_cpc', 'phi_bao_tri'])
+
+function errMsg(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+type VatTuDb = {
+  id: string
+  da_tra: boolean | null
+  ma_hang: string | null
+  so_luong: number | null
+  don_gia: number | null
+  vat: number | null
+  don_vi_tinh: string | null
+  ten_hang_hd: string | null
+  soct_kho_hang?: { ten_hang: string | null } | { ten_hang: string | null }[] | null
+  ten_hd?: string | null
+}
+
+type TicketDb = {
+  id: string
+  ngay: string
+  report: string | null
+  ma_may: string | null
+  loai_cong_viec: string | null
+  trang_thai_hd: string
+  mien_phi: boolean | null
+  nguon: string | null
+  id_khach_hang: string
+  soct_khach_hang?: unknown
+  soct_chi_tiet_vat_tu?: VatTuDb[]
+}
+
+function khoTen(rel: VatTuDb['soct_kho_hang']): string | null {
+  if (!rel) return null
+  if (Array.isArray(rel)) return rel[0]?.ten_hang ?? null
+  return rel.ten_hang ?? null
+}
+
+// Danh sách phiếu công nợ: Hoàn thành, có số phiếu, đang ở 'Chưa hóa đơn' hoặc 'Đã báo giá'.
 export async function GET() {
   try {
     const session = await requireTab('tai_chinh', 'tai_chinh.cong_no')
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
 
-    const data = await selectAll((from, to) => supabaseAdmin
+    const data = await selectAll<TicketDb>((from, to) => supabaseAdmin
       .from('soct_cong_viec')
-      .select(`id, ngay, report, loai_cong_viec, trang_thai_hd, id_khach_hang,
-        soct_khach_hang ( ten_khach_hang, dia_chi, model, ma_khach_cum, soct_khach_cum ( ma_khach_hang, ten_khach_hang, dia_chi ) ),
+      .select(`id, ngay, report, ma_may, loai_cong_viec, trang_thai_hd, mien_phi, nguon, id_khach_hang,
+        soct_khach_hang ( ten_khach_hang, dia_chi, model, ma_may, ma_khach_cum, soct_khach_cum ( ma_khach_hang, ten_khach_hang, dia_chi ) ),
         soct_chi_tiet_vat_tu ( id, da_tra, ma_hang, so_luong, don_gia, vat, don_vi_tinh, ten_hang_hd, soct_kho_hang ( ten_hang ) )`)
       .eq('ket_qua', 'Hoàn thành')
       .not('report', 'is', null)
       .neq('report', '')
-      .not('trang_thai_hd', 'in', '("Chờ xuất HĐ","Đang xử lý HĐ","Đã lên hóa đơn","Đã thanh toán","Miễn phí")')
+      .in('trang_thai_hd', [...CONG_NO_STATES])
       .order('ngay', { ascending: true })
       .range(from, to))
 
-    // LỌC ĐỘNG: bỏ phiếu ĐÃ TRẢ KHO TOÀN BỘ (có ≥1 dòng vật tư và MỌI dòng đều da_tra) — không còn
-    // gì để xuất hóa đơn nên ngắt khỏi Công nợ. Phiếu 0 dòng vật tư vẫn giữ (để còn xử lý MF/xóa).
-    // Động: bỏ trả kho 1 dòng -> phiếu tự hiện lại. Phiếu vẫn nguyên ở Sổ công tác để đối soát.
-    const filtered = ((data || []) as any[]).filter((t: any) => {
+    // LỌC ĐỘNG:
+    //  - Bỏ phiếu nguồn billing tự động (thue_cpc / phi_bao_tri) phòng trường hợp dữ liệu cũ.
+    //  - Bỏ phiếu ĐÃ TRẢ KHO TOÀN BỘ (có ≥1 dòng vật tư và MỌI dòng đều da_tra).
+    const filtered = (data || []).filter((t) => {
+      if (t.nguon && BILLING_SOURCES.has(t.nguon)) return false
       const lines = t.soct_chi_tiet_vat_tu || []
-      return !(lines.length >= 1 && lines.every((v: any) => v.da_tra))
+      return !(lines.length >= 1 && lines.every((v) => v.da_tra))
     })
 
-    // Tên hàng hiển thị = ten_hang_hd (đã ghi vào dòng) > kho > mã. Mẫu "riêng theo khách"
-    // không tự áp (chỉ áp bằng nút ở Kanban -> ghi vào dòng).
     for (const t of filtered) {
       for (const v of (t.soct_chi_tiet_vat_tu || [])) {
-        v.ten_hd = v.ten_hang_hd || v.soct_kho_hang?.ten_hang || v.ma_hang
+        v.ten_hd = v.ten_hang_hd || khoTen(v.soct_kho_hang) || v.ma_hang
       }
     }
 
     return NextResponse.json({ data: filtered })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching cong no:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }
 
-// Cập nhật trạng thái hóa đơn hàng loạt. 'Đã lên hóa đơn' -> đồng bộ cờ hoa_don các dòng vật tư.
+type LineEditInput = {
+  line_id?: string
+  don_gia?: number | string
+  vat?: number | string
+  don_vi_tinh?: string
+  ten_hang_hd?: string | null
+}
+
+// Cập nhật trạng thái hóa đơn / lưu giá từ popup Báo giá cho phiếu đang ở Công nợ.
 export async function PUT(request: Request) {
   try {
     const session = await requireTab('tai_chinh', 'tai_chinh.cong_no')
     if (!session) return NextResponse.json({ error: 'Không có quyền thực hiện thao tác này' }, { status: 401 })
 
-    const { ids, trang_thai_hd, line_edits, action } = await request.json()
-    if (!Array.isArray(ids) || ids.length === 0) return NextResponse.json({ error: 'Chưa chọn phiếu' }, { status: 400 })
+    const body = await request.json()
+    const rawIds: unknown = body.ids
+    const trang_thai_hd: string | undefined = body.trang_thai_hd
+    const line_edits: LineEditInput[] | undefined = Array.isArray(body.line_edits) ? body.line_edits : undefined
+    const action: string | undefined = body.action
 
-    // Chế độ CHỈ LƯU GIÁ từ popup Báo giá: cập nhật don_gia / thanh_tien / vat / don_vi_tinh
-    // cho đúng các dòng thuộc phiếu đang ở Công nợ (chưa đẩy Kanban), KHÔNG đổi trang_thai_hd.
+    const uniqueIds = Array.isArray(rawIds)
+      ? [...new Set(rawIds.map(x => String(x || '').trim()).filter(Boolean))]
+      : []
+    if (uniqueIds.length === 0) return NextResponse.json({ error: 'Chưa chọn phiếu' }, { status: 400 })
+
+    // Kiểm tra CHẶT trạng thái hiện tại của mọi phiếu được chọn (chống ghi đè phiếu đã sang Kanban / đã xuất HĐ / đã thanh toán).
+    const { data: ticketsCheck, error: tErr } = await supabaseAdmin
+      .from('soct_cong_viec')
+      .select('id, report, ket_qua, trang_thai_hd, nguon, soct_chi_tiet_vat_tu ( id, da_tra, don_gia, vat )')
+      .in('id', uniqueIds)
+    if (tErr) throw tErr
+
+    type CheckTicket = {
+      id: string
+      report: string | null
+      ket_qua: string | null
+      trang_thai_hd: string
+      nguon: string | null
+      soct_chi_tiet_vat_tu?: { id: string; da_tra: boolean | null; don_gia: number | null; vat: number | null }[]
+    }
+    const foundTickets = (ticketsCheck || []) as CheckTicket[]
+    if (foundTickets.length !== uniqueIds.length) {
+      return NextResponse.json({ error: 'Có phiếu không còn tồn tại trong hệ thống. Vui lòng tải lại.' }, { status: 404 })
+    }
+
+    const allowedCurrent = new Set<string>(CONG_NO_STATES)
+    const invalidTickets = foundTickets.filter(
+      t => t.ket_qua !== 'Hoàn thành' || !allowedCurrent.has(t.trang_thai_hd) || (t.nguon && BILLING_SOURCES.has(t.nguon))
+    )
+    if (invalidTickets.length > 0) {
+      const reps = invalidTickets.map(t => t.report || t.id.slice(0, 6)).slice(0, 5).join(', ')
+      return NextResponse.json(
+        { error: `Có phiếu đã chuyển sang Kanban hoặc không còn ở Công nợ (${reps}${invalidTickets.length > 5 ? '…' : ''}). Vui lòng tải lại.` },
+        { status: 409 }
+      )
+    }
+
+    // ===== CHẾ ĐỘ 1: CHỈ LƯU GIÁ TỪ POPUP BÁO GIÁ =====
     if (action === 'luu_gia') {
-      if (!Array.isArray(line_edits) || line_edits.length === 0) {
+      if (!line_edits || line_edits.length === 0) {
         return NextResponse.json({ error: 'Không có dòng giá nào để lưu' }, { status: 400 })
       }
-      const { data: ticketsCheck, error: tErr } = await supabaseAdmin
-        .from('soct_cong_viec')
-        .select('id, trang_thai_hd')
-        .in('id', ids)
-      if (tErr) throw tErr
-      const blockedStates = new Set(['Chờ xuất HĐ', 'Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán', 'Miễn phí'])
-      const blocked = ((ticketsCheck || []) as { id: string; trang_thai_hd: string }[]).filter(t => blockedStates.has(t.trang_thai_hd))
-      if (blocked.length > 0) {
-        return NextResponse.json({ error: 'Có phiếu đã chuyển sang Kanban — không lưu giá từ Công nợ được.' }, { status: 409 })
-      }
-      const idSet = new Set<string>(ids)
-      const lineIds = line_edits.map((e: { line_id?: string }) => e.line_id).filter(Boolean) as string[]
+      const idSet = new Set<string>(uniqueIds)
+      const lineIds = line_edits.map(e => String(e.line_id || '').trim()).filter(Boolean)
       const { data: curLines, error: lErr } = await supabaseAdmin
         .from('soct_chi_tiet_vat_tu')
-        .select('id, id_cong_viec, so_luong')
+        .select('id, id_cong_viec, so_luong, da_tra')
         .in('id', lineIds)
       if (lErr) throw lErr
-      const slById = new Map<string, number>((curLines || []).map((l: { id: string; so_luong: number }) => [l.id, Number(l.so_luong) || 0]))
-      const okIds = new Set<string>((curLines || []).filter((l: { id_cong_viec: string }) => idSet.has(l.id_cong_viec)).map((l: { id: string }) => l.id))
+
+      type CurLine = { id: string; id_cong_viec: string; so_luong: number | null; da_tra: boolean | null }
+      const lineById = new Map<string, CurLine>(
+        ((curLines || []) as CurLine[])
+          .filter(l => idSet.has(l.id_cong_viec) && !l.da_tra)
+          .map(l => [l.id, l])
+      )
+
       let savedLines = 0
       for (const e of line_edits) {
-        if (!e.line_id || !okIds.has(e.line_id)) continue
-        const sl = slById.get(e.line_id) || 0
-        const gia = Number(e.don_gia) || 0
+        const lid = String(e.line_id || '').trim()
+        const cur = lineById.get(lid)
+        if (!cur) continue
+
+        const gia = Number(e.don_gia)
+        if (!Number.isFinite(gia) || gia < 0) {
+          return NextResponse.json({ error: 'Đơn giá không hợp lệ (phải ≥ 0).' }, { status: 400 })
+        }
+        const sl = Number(cur.so_luong) || 0
         const upd: Record<string, unknown> = { don_gia: gia, thanh_tien: gia * sl }
-        if (e.vat !== undefined) upd.vat = Number(e.vat) || 0
+        if (e.vat !== undefined) {
+          const vat = Number(e.vat)
+          if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
+            return NextResponse.json({ error: 'Thuế suất VAT không hợp lệ (0–100%).' }, { status: 400 })
+          }
+          upd.vat = vat
+        }
         if (e.don_vi_tinh !== undefined) upd.don_vi_tinh = String(e.don_vi_tinh || '').trim() || 'Cái'
-        const { error: uErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').update(upd).eq('id', e.line_id)
+
+        const { error: uErr } = await supabaseAdmin.from('soct_chi_tiet_vat_tu').update(upd).eq('id', lid)
         if (uErr) throw uErr
         savedLines++
       }
-      await logAudit(session, 'Lưu giá báo giá vào phiếu Công nợ', `${ids.length} phiếu · ${savedLines} dòng`)
+
+      await logAudit(session, 'Lưu giá báo giá vào phiếu Công nợ', `${uniqueIds.length} phiếu · ${savedLines} dòng`)
       await broadcastCongNoChanged()
       return NextResponse.json({ success: true, saved: savedLines })
     }
 
-    if (!['Chưa hóa đơn', 'Đã báo giá', 'Đã lên hóa đơn', 'Chờ xuất HĐ'].includes(trang_thai_hd)) {
+    // ===== CHẾ ĐỘ 2: ĐỔI TRẠNG THÁI HÓA ĐƠN =====
+    if (!trang_thai_hd || !['Chưa hóa đơn', 'Đã báo giá', 'Chờ xuất HĐ'].includes(trang_thai_hd)) {
       return NextResponse.json({ error: 'Trạng thái không hợp lệ' }, { status: 400 })
     }
 
-    // Chụp bản gốc vật tư (vat_tu_goc) 1 lần duy nhất TRƯỚC khi vào Kanban để có thể hoàn tác / khôi phục khi Thu hồi.
+    // Khi đẩy sang Kanban ('Chờ xuất HĐ'):
+    //  1) CHẶN cứng nếu lô đẩy lẫn nhiều mức thuế suất VAT khác nhau (1 hóa đơn chỉ được 1 thuế suất).
+    //     Dòng giá 0đ & VAT 0% (chưa nhập giá/VAT) không tính là thuế suất xung đột.
+    //  2) Chụp bản gốc vật tư (vat_tu_goc) 1 lần duy nhất trước khi vào Kanban.
     if (trang_thai_hd === 'Chờ xuất HĐ') {
-      await ensureVatTuSnapshot(ids)
-    }
-
-    // TIỀN XỬ LÝ (tùy chọn nếu caller cũ gửi kèm line_edits). Công nợ mới không gửi line_edits nữa — đẩy nguyên bản sạch sẽ.
-    if (Array.isArray(line_edits) && line_edits.length > 0) {
-      const idSet = new Set<string>(ids)
-      const lineIds = line_edits.map((e: { line_id?: string }) => e.line_id).filter(Boolean) as string[]
-      const { data: curLines } = await supabaseAdmin
-        .from('soct_chi_tiet_vat_tu').select('id, id_cong_viec, so_luong').in('id', lineIds)
-      const slById = new Map<string, number>((curLines || []).map((l: { id: string; so_luong: number }) => [l.id, Number(l.so_luong) || 0]))
-      const okIds = new Set<string>((curLines || []).filter((l: { id_cong_viec: string }) => idSet.has(l.id_cong_viec)).map((l: { id: string }) => l.id))
-      for (const e of line_edits) {
-        if (!e.line_id || !okIds.has(e.line_id)) continue
-        const sl = slById.get(e.line_id) || 0
-        const gia = Number(e.don_gia) || 0
-        const upd: Record<string, unknown> = { don_gia: gia, thanh_tien: gia * sl }
-        if (e.vat !== undefined) upd.vat = Number(e.vat) || 0
-        if (e.don_vi_tinh !== undefined) upd.don_vi_tinh = String(e.don_vi_tinh || '').trim() || 'Cái'
-        if (e.ten_hang_hd !== undefined) upd.ten_hang_hd = e.ten_hang_hd ? String(e.ten_hang_hd).trim() : null
-        await supabaseAdmin.from('soct_chi_tiet_vat_tu').update(upd).eq('id', e.line_id)
+      const vatSet = new Set<number>()
+      for (const t of foundTickets) {
+        for (const v of (t.soct_chi_tiet_vat_tu || [])) {
+          if (v.da_tra) continue
+          const dg = Number(v.don_gia) || 0
+          const vt = Number(v.vat) || 0
+          if (dg > 0 || vt > 0) vatSet.add(vt)
+        }
       }
+      if (vatSet.size > 1) {
+        const rates = [...vatSet].sort((a, b) => a - b).map(v => `${v}%`).join(', ')
+        return NextResponse.json(
+          { error: `Lô đẩy đang lẫn nhiều mức thuế suất VAT (${rates}). Vui lòng bỏ tick để đẩy thành từng lô riêng theo mỗi mức VAT.` },
+          { status: 400 }
+        )
+      }
+      await ensureVatTuSnapshot(uniqueIds)
     }
 
-    // "Lô đẩy Kanban": đẩy nhóm phiếu lên Kanban (-> 'Chờ xuất HĐ') thì đóng dấu CÙNG 1 hd_lo cho
-    // đúng nhóm này -> Kanban gom thành 1 thẻ = 1 hóa đơn. Kéo về công nợ ('Chưa hóa đơn'/'Đã báo giá')
-    // -> xóa hd_lo để lần đẩy sau là lô mới. 'Đã lên hóa đơn' -> giữ nguyên hd_lo.
-    const updates: Record<string, any> = { trang_thai_hd }
+    // "Lô đẩy Kanban": đẩy nhóm phiếu lên Kanban (-> 'Chờ xuất HĐ') đóng dấu cùng 1 hd_lo.
+    // Chuyển qua lại giữa 'Chưa hóa đơn' / 'Đã báo giá' -> giữ hd_lo = null.
+    const updates: Record<string, unknown> = { trang_thai_hd }
     if (trang_thai_hd === 'Chờ xuất HĐ') updates.hd_lo = `lo_${randomUUID()}`
-    else if (trang_thai_hd === 'Chưa hóa đơn' || trang_thai_hd === 'Đã báo giá') updates.hd_lo = null
+    else updates.hd_lo = null
 
-    const { error } = await supabaseAdmin.from('soct_cong_viec').update(updates).in('id', ids)
+    const { data: updatedRows, error } = await supabaseAdmin
+      .from('soct_cong_viec')
+      .update(updates)
+      .in('id', uniqueIds)
+      .eq('ket_qua', 'Hoàn thành')
+      .in('trang_thai_hd', [...CONG_NO_STATES])
+      .select('id')
     if (error) throw error
 
-    // Đồng bộ cờ hoa_don ở cấp dòng vật tư để Sổ công tác khớp với công nợ (2 chiều):
-    //  - 'Đã lên hóa đơn'      -> hoa_don = true  (Sổ công tác hiện "Có HĐ")
-    //  - 'Chưa hóa đơn'/'Đã báo giá' -> hoa_don = false (quay lại "Chưa HĐ", vào công nợ)
+    const updatedIds = (updatedRows || []).map((r: { id: string }) => r.id)
+    if (updatedIds.length === 0) {
+      return NextResponse.json({ error: 'Các phiếu đã thay đổi trạng thái trước đó. Vui lòng tải lại.' }, { status: 409 })
+    }
+
+    // Đồng bộ cờ hoa_don = false (chưa xuất hóa đơn chính thức)
     await supabaseAdmin
       .from('soct_chi_tiet_vat_tu')
-      .update({ hoa_don: trang_thai_hd === 'Đã lên hóa đơn' })
-      .in('id_cong_viec', ids)
+      .update({ hoa_don: false })
+      .in('id_cong_viec', updatedIds)
 
-    await logAudit(session, 'Cập nhật trạng thái hóa đơn', `${ids.length} phiếu → ${trang_thai_hd}`)
+    await logAudit(session, 'Cập nhật trạng thái hóa đơn', `${updatedIds.length} phiếu → ${trang_thai_hd}`)
     await broadcastCongNoChanged()
     if (trang_thai_hd === 'Chờ xuất HĐ') await broadcastJobsChanged()
-    return NextResponse.json({ success: true, count: ids.length })
-  } catch (error: any) {
+    return NextResponse.json({ success: true, count: updatedIds.length })
+  } catch (error: unknown) {
     console.error('Error updating cong no status:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }
