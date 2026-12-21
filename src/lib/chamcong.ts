@@ -12,6 +12,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { expandNgayNghi, type Buoi, type LoaiNghi } from './nghi-phep'
+import { errMsg } from './err-msg'
 
 // ── ENV ──
 const SYNC_URL = process.env.CHAMCONG_SYNC_URL || ''        // webhook app 2027
@@ -19,6 +20,7 @@ const SYNC_SECRET = process.env.CHAMCONG_SYNC_SECRET || ''
 const CC_URL = process.env.CHAMCONG_SUPABASE_URL || ''       // legacy app 2026
 const CC_KEY = process.env.CHAMCONG_SERVICE_ROLE_KEY || ''
 const TABLE = 'chamcong_nghi_phep_dong_bo'
+const RECONCILE_CONCURRENCY = 5
 
 export type ChamcongTarget = 'webhook' | 'legacy' | 'none'
 
@@ -36,8 +38,18 @@ export type DonNghi = {
   tu_ngay: string
   den_ngay: string
   buoi: Buoi
-  full_name: string          // khóa nối LEGACY
+  full_name: string            // khóa nối LEGACY
   ma_cham_cong?: string | null // khóa nối WEBHOOK (ma_nv ST001...)
+}
+
+async function runBatched<T, R>(items: T[], concurrency: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = []
+  for (let i = 0; i < items.length; i += concurrency) {
+    const chunk = items.slice(i, i + concurrency)
+    const part = await Promise.all(chunk.map(worker))
+    results.push(...part)
+  }
+  return results
 }
 
 // ───────────────────────── WEBHOOK (app 2027) ─────────────────────────
@@ -52,12 +64,13 @@ async function postWebhook(body: Record<string, unknown>): Promise<{ ok: boolean
       signal: ctrl.signal,
     })
     if (!res.ok) {
-      const j = await res.json().catch(() => null) as any
+      const j = (await res.json().catch(() => null)) as { error?: string } | null
       return { ok: false, status: res.status, err: j?.error || `HTTP ${res.status}` }
     }
     return { ok: true, status: res.status }
-  } catch (e: any) {
-    return { ok: false, status: 0, err: e?.name === 'AbortError' ? 'Quá thời gian chờ webhook' : (e?.message || 'Lỗi mạng webhook') }
+  } catch (e: unknown) {
+    const isAbort = e instanceof Error && e.name === 'AbortError'
+    return { ok: false, status: 0, err: isAbort ? 'Quá thời gian chờ webhook' : errMsg(e, 'Lỗi mạng webhook') }
   } finally { clearTimeout(t) }
 }
 
@@ -100,8 +113,8 @@ async function legacySync(don: DonNghi): Promise<{ ok: boolean; n: number; err?:
       if (error) throw error
     }
     return { ok: true, n: rows.length }
-  } catch (e: any) {
-    return { ok: false, n: 0, err: e?.message || 'Lỗi ghi Supabase chấm công' }
+  } catch (e: unknown) {
+    return { ok: false, n: 0, err: errMsg(e, 'Lỗi ghi Supabase chấm công') }
   }
 }
 
@@ -129,23 +142,30 @@ export async function unsyncNghiPhep(nguon_id: string): Promise<{ ok: boolean; e
       const { error } = await cc.from(TABLE).delete().eq('nguon_id', nguon_id)
       if (error) throw error
       return { ok: true }
-    } catch (e: any) { return { ok: false, err: e?.message } }
+    } catch (e: unknown) {
+      return { ok: false, err: errMsg(e, 'Lỗi gỡ chấm công') }
+    }
   }
   return { ok: false, err: 'Chưa cấu hình đồng bộ chấm công' }
 }
 
-// ĐỒNG BỘ LẠI (self-heal): nhận TOÀN BỘ đơn đã duyệt -> ghi đè từng đơn.
-// LEGACY còn xóa "mồ côi" (đọc được bảng B). WEBHOOK không liệt kê được bên B -> deleted=0,
-// mồ côi đã được xử lý ngay lúc hủy/từ chối/xóa đơn (unsyncNghiPhep).
-export async function reconcileNghiPhep(dons: DonNghi[]): Promise<{ ok: boolean; upserted: number; deleted: number; loi: number; err?: string }> {
+// ĐỒNG BỘ LẠI (self-heal): nhận danh sách đơn đã duyệt trong phạm vi [sinceDate..∞) -> ghi đè song song theo lô.
+// LEGACY chỉ dọn "mồ côi" trong đúng phạm vi `ngay >= sinceDate` (không chạm kỳ lương năm cũ đã chốt).
+// WEBHOOK không liệt kê được bên B -> deleted=0, mồ côi đã được xử lý ngay lúc xóa đơn (unsyncNghiPhep).
+export async function reconcileNghiPhep(
+  dons: DonNghi[],
+  sinceDate?: string
+): Promise<{ ok: boolean; upserted: number; deleted: number; loi: number; err?: string }> {
   const tgt = chamcongTarget()
   if (tgt === 'none') return { ok: false, upserted: 0, deleted: 0, loi: 0, err: 'Chưa cấu hình đồng bộ chấm công' }
 
   if (tgt === 'webhook') {
-    let upserted = 0, loi = 0
-    for (const d of dons) {
-      const r = await webhookSync(d)
-      if (r.ok) upserted += r.n; else loi++
+    const results = await runBatched(dons, RECONCILE_CONCURRENCY, d => webhookSync(d))
+    let upserted = 0
+    let loi = 0
+    for (const r of results) {
+      if (r.ok) upserted += r.n
+      else loi++
     }
     return { ok: true, upserted, deleted: 0, loi }
   }
@@ -155,23 +175,30 @@ export async function reconcileNghiPhep(dons: DonNghi[]): Promise<{ ok: boolean;
   if (!cc) return { ok: false, upserted: 0, deleted: 0, loi: 0, err: 'Chưa cấu hình CHAMCONG_SUPABASE_URL/KEY' }
   try {
     const validIds = new Set(dons.map(d => d.id))
-    const { data: existing, error: e1 } = await cc.from(TABLE).select('nguon_id')
+    let existingQuery = cc.from(TABLE).select('nguon_id')
+    if (sinceDate) existingQuery = existingQuery.gte('ngay', sinceDate)
+    const { data: existing, error: e1 } = await existingQuery
     if (e1) throw e1
-    const orphanIds = [...new Set((existing || []).map((r: any) => r.nguon_id))].filter(id => !validIds.has(id))
+    const orphanIds = [...new Set(((existing || []) as { nguon_id: string | null }[]).map(r => r.nguon_id).filter((id): id is string => !!id))]
+      .filter(id => !validIds.has(id))
     let deleted = 0
     if (orphanIds.length) {
-      const { error: e2 } = await cc.from(TABLE).delete().in('nguon_id', orphanIds)
+      let delQuery = cc.from(TABLE).delete().in('nguon_id', orphanIds)
+      if (sinceDate) delQuery = delQuery.gte('ngay', sinceDate)
+      const { error: e2 } = await delQuery
       if (e2) throw e2
       deleted = orphanIds.length
     }
-    let upserted = 0, loi = 0
-    for (const d of dons) {
-      const r = await legacySync(d)
-      if (r.ok) upserted += r.n; else loi++
+    const results = await runBatched(dons, RECONCILE_CONCURRENCY, d => legacySync(d))
+    let upserted = 0
+    let loi = 0
+    for (const r of results) {
+      if (r.ok) upserted += r.n
+      else loi++
     }
     return { ok: true, upserted, deleted, loi }
-  } catch (e: any) {
-    return { ok: false, upserted: 0, deleted: 0, loi: 0, err: e?.message }
+  } catch (e: unknown) {
+    return { ok: false, upserted: 0, deleted: 0, loi: 0, err: errMsg(e, 'Lỗi đồng bộ chấm công') }
   }
 }
 
@@ -190,5 +217,7 @@ export async function pingChamcong(): Promise<{ target: ChamcongTarget; ok: bool
     const { error } = await cc.from(TABLE).select('nguon_id', { head: true, count: 'exact' })
     if (error) throw error
     return { target: 'legacy', ok: true }
-  } catch (e: any) { return { target: 'legacy', ok: false, err: e?.message } }
+  } catch (e: unknown) {
+    return { target: 'legacy', ok: false, err: errMsg(e, 'Lỗi kết nối Supabase chấm công') }
+  }
 }

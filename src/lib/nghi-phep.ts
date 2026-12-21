@@ -20,15 +20,34 @@ export const TRANG_THAI_LABEL: Record<TrangThaiNghi, string> = {
   tu_choi: 'Từ chối',
 }
 
-export const isLoai = (v: any): v is LoaiNghi => v === 'phep' || v === 'om' || v === 'viec_rieng'
-export const isBuoi = (v: any): v is Buoi => v === 'ca_ngay' || v === 'sang' || v === 'chieu'
+export const isLoai = (v: unknown): v is LoaiNghi => v === 'phep' || v === 'om' || v === 'viec_rieng'
+export const isBuoi = (v: unknown): v is Buoi => v === 'ca_ngay' || v === 'sang' || v === 'chieu'
+
+const YMD_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+function parseUtcDateMs(ymd: string): number | null {
+  const m = YMD_RE.exec(ymd)
+  if (!m) return null
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  const ms = Date.UTC(y, mo - 1, d)
+  const dt = new Date(ms)
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== mo || dt.getUTCDate() !== d) return null
+  return ms
+}
+
+function fmtUtcIso(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+}
 
 // Đếm số ngày (theo lịch, gồm cả cuối tuần). Nghỉ 1 ngày + nửa buổi = 0.5.
 export function tinhSoNgay(tu_ngay: string, den_ngay: string, buoi: Buoi): number {
-  const a = new Date(tu_ngay + 'T00:00:00')
-  const b = new Date(den_ngay + 'T00:00:00')
-  if (isNaN(a.getTime()) || isNaN(b.getTime()) || b < a) return 0
-  const diff = Math.round((b.getTime() - a.getTime()) / 86400000) + 1
+  const a = parseUtcDateMs(tu_ngay)
+  const b = parseUtcDateMs(den_ngay)
+  if (a === null || b === null || b < a) return 0
+  const diff = Math.round((b - a) / 86_400_000) + 1
   if (diff === 1 && buoi !== 'ca_ngay') return 0.5
   return diff
 }
@@ -38,11 +57,11 @@ export function tinhSoNgay(tu_ngay: string, den_ngay: string, buoi: Buoi): numbe
 export function expandNgayCaNgay(tu_ngay: string, den_ngay: string, buoi: Buoi): string[] {
   if (buoi !== 'ca_ngay') return []
   const out: string[] = []
-  const a = new Date(tu_ngay + 'T00:00:00')
-  const b = new Date(den_ngay + 'T00:00:00')
-  if (isNaN(a.getTime()) || isNaN(b.getTime()) || b < a) return out
-  for (let d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) {
-    out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)
+  const a = parseUtcDateMs(tu_ngay)
+  const b = parseUtcDateMs(den_ngay)
+  if (a === null || b === null || b < a) return out
+  for (let ms = a; ms <= b; ms += 86_400_000) {
+    out.push(fmtUtcIso(ms))
   }
   return out
 }
@@ -50,13 +69,45 @@ export function expandNgayCaNgay(tu_ngay: string, den_ngay: string, buoi: Buoi):
 // Bung đơn nghỉ thành danh sách { ngay, buoi } — GỒM CẢ nửa buổi (khác expandNgayCaNgay chỉ ca_ngay).
 // Dùng để đẩy đồng bộ sang app Chấm công: mỗi ngày nghỉ = 1 dòng. Nửa buổi luôn 1 ngày (tu=den).
 export function expandNgayNghi(tu_ngay: string, den_ngay: string, buoi: Buoi): { ngay: string; buoi: Buoi }[] {
-  if (buoi !== 'ca_ngay') return tu_ngay ? [{ ngay: tu_ngay, buoi }] : []
+  if (buoi !== 'ca_ngay') return parseUtcDateMs(tu_ngay) !== null ? [{ ngay: tu_ngay, buoi }] : []
   return expandNgayCaNgay(tu_ngay, den_ngay, 'ca_ngay').map(ngay => ({ ngay, buoi: 'ca_ngay' as Buoi }))
 }
 
-// Mô tả khoảng nghỉ cho tin nhắn / hiển thị: "16/07 → 17/07 (2 ngày)" hoặc "16/07 (sáng)".
+export interface LeaveRange {
+  tu_ngay: string
+  den_ngay: string
+  buoi: Buoi
+}
+
+// Kiểm tra 2 khoảng nghỉ có chồng lấn nhau không.
+// Cho phép Sáng + Chiều trong cùng 1 ngày (2 buổi khác nhau), chặn mọi trùng lặp khác.
+export function isLeaveOverlapping(a: LeaveRange, b: LeaveRange): boolean {
+  if (!a.tu_ngay || !a.den_ngay || !b.tu_ngay || !b.den_ngay) return false
+  if (a.tu_ngay > b.den_ngay || b.tu_ngay > a.den_ngay) return false
+  const aSingle = a.tu_ngay === a.den_ngay
+  const bSingle = b.tu_ngay === b.den_ngay
+  if (aSingle && bSingle && a.buoi !== 'ca_ngay' && b.buoi !== 'ca_ngay') {
+    return a.buoi === b.buoi
+  }
+  return true
+}
+
+// Tính mốc ngày bắt đầu đồng bộ sang Chấm công: lấy mốc sớm hơn giữa đầu năm hiện tại và lùi `lookbackDays` ngày
+// (VD: tháng 12 lấy 01/01 năm nay; đầu tháng 1 lấy lùi 90 ngày để không bỏ sót đơn cuối năm cũ).
+export function computeChamcongSyncSinceDate(todayIso: string, lookbackDays = 90): string {
+  const todayMs = parseUtcDateMs(todayIso)
+  if (todayMs === null) return todayIso
+  const yearStart = `${todayIso.slice(0, 4)}-01-01`
+  const lookback = fmtUtcIso(todayMs - Math.max(0, lookbackDays) * 86_400_000)
+  return lookback < yearStart ? lookback : yearStart
+}
+
+// Mô tả khoảng nghỉ cho tin nhắn / hiển thị: "16/07/2027 → 17/07/2027 (2 ngày)" hoặc "16/07/2027 (sáng)".
 export function moTaKhoang(tu_ngay: string, den_ngay: string, buoi: Buoi): string {
-  const dmy = (s: string) => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}` }
+  const dmy = (s: string) => {
+    const [y, m, d] = s.split('-')
+    return `${d}/${m}/${y}`
+  }
   const soNgay = tinhSoNgay(tu_ngay, den_ngay, buoi)
   if (tu_ngay === den_ngay) {
     return buoi === 'ca_ngay' ? `${dmy(tu_ngay)} (cả ngày)` : `${dmy(tu_ngay)} (${buoi === 'sang' ? 'sáng' : 'chiều'})`

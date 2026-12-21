@@ -1,9 +1,16 @@
 import { describe, it, expect } from 'vitest'
-import { tinhSoNgay, expandNgayCaNgay, expandNgayNghi, moTaKhoang } from './nghi-phep'
+import {
+  tinhSoNgay,
+  expandNgayCaNgay,
+  expandNgayNghi,
+  moTaKhoang,
+  isLeaveOverlapping,
+  computeChamcongSyncSinceDate,
+} from './nghi-phep'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// LÕI ĐỒNG BỘ NGHỈ PHÉP → CHẤM CÔNG (app 2027).
-// Vỡ đây = chấm sai ngày P/Ô, nửa buổi thành cả ngày. Chưa có lưới nào khác che.
+// LÕI ĐỒNG BỘ NGHỈ PHÉP → CHẤM CÔNG (app 2027) & CHẶN ĐĂNG KÝ TRÙNG.
+// Vỡ đây = chấm sai ngày P/Ô, nửa buổi thành cả ngày, hoặc trùng đơn nghỉ.
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('tinhSoNgay — đếm ngày (gồm cuối tuần)', () => {
@@ -20,6 +27,7 @@ describe('tinhSoNgay — đếm ngày (gồm cuối tuần)', () => {
   it('đến trước từ hoặc ngày sai -> 0', () => {
     expect(tinhSoNgay('2027-01-07', '2027-01-05', 'ca_ngay')).toBe(0)
     expect(tinhSoNgay('không', 'phải', 'ca_ngay')).toBe(0)
+    expect(tinhSoNgay('2027-02-30', '2027-02-30', 'ca_ngay')).toBe(0)
   })
 })
 
@@ -57,6 +65,58 @@ describe('expandNgayNghi — bung đơn thành {ngay, buoi}[] để đẩy sang 
   })
   it('nửa buổi mà thiếu tu_ngay -> [] (không đẩy rác)', () => {
     expect(expandNgayNghi('', '', 'sang')).toEqual([])
+  })
+})
+
+describe('isLeaveOverlapping — chặn đăng ký trùng ngày / trùng buổi', () => {
+  it('cho phép Sáng và Chiều trong cùng 1 ngày', () => {
+    expect(
+      isLeaveOverlapping(
+        { tu_ngay: '2026-12-22', den_ngay: '2026-12-22', buoi: 'sang' },
+        { tu_ngay: '2026-12-22', den_ngay: '2026-12-22', buoi: 'chieu' }
+      )
+    ).toBe(false)
+  })
+
+  it('chặn cùng ngày trùng buổi hoặc trùng với cả ngày', () => {
+    expect(
+      isLeaveOverlapping(
+        { tu_ngay: '2026-12-22', den_ngay: '2026-12-22', buoi: 'sang' },
+        { tu_ngay: '2026-12-22', den_ngay: '2026-12-22', buoi: 'sang' }
+      )
+    ).toBe(true)
+    expect(
+      isLeaveOverlapping(
+        { tu_ngay: '2026-12-22', den_ngay: '2026-12-22', buoi: 'ca_ngay' },
+        { tu_ngay: '2026-12-22', den_ngay: '2026-12-22', buoi: 'chieu' }
+      )
+    ).toBe(true)
+  })
+
+  it('chặn khoảng nhiều ngày giao nhau và cho phép ngày kề nhau', () => {
+    expect(
+      isLeaveOverlapping(
+        { tu_ngay: '2026-12-20', den_ngay: '2026-12-23', buoi: 'ca_ngay' },
+        { tu_ngay: '2026-12-23', den_ngay: '2026-12-25', buoi: 'ca_ngay' }
+      )
+    ).toBe(true)
+    expect(
+      isLeaveOverlapping(
+        { tu_ngay: '2026-12-20', den_ngay: '2026-12-22', buoi: 'ca_ngay' },
+        { tu_ngay: '2026-12-23', den_ngay: '2026-12-25', buoi: 'ca_ngay' }
+      )
+    ).toBe(false)
+  })
+})
+
+describe('computeChamcongSyncSinceDate — mốc đồng bộ từ đầu năm hoặc 90 ngày gần nhất', () => {
+  it('giữa/cuối năm -> lấy từ đầu năm hiện tại', () => {
+    expect(computeChamcongSyncSinceDate('2026-12-21')).toBe('2026-01-01')
+    expect(computeChamcongSyncSinceDate('2027-04-10')).toBe('2027-01-01')
+  })
+
+  it('đầu năm (trong vòng 90 ngày đầu năm) -> lùi 90 ngày để phủ cuối năm trước', () => {
+    expect(computeChamcongSyncSinceDate('2027-01-15')).toBe('2026-10-17')
   })
 })
 
