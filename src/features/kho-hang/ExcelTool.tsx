@@ -8,9 +8,30 @@ export type ExcelCol = { header: string; key: string; toCsv?: (v: string | null 
 
 type ExcelRow = Record<string, unknown>
 
-export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requiredKeys, unit, onSuccess, showNotification, exportLabel = 'Xuất Excel' }: {
-  columns: ExcelCol[]; rows: ExcelRow[]; filename: string; endpoint: string; payloadKey: string;
-  requiredKeys: string[]; unit: string; onSuccess: () => void; showNotification: (type: 'success' | 'error', msg: string) => void; exportLabel?: string
+export function ExcelTool({
+  columns,
+  rows,
+  filename,
+  endpoint,
+  payloadKey,
+  requiredKeys,
+  unit,
+  onSuccess,
+  showNotification,
+  exportLabel = 'Xuất Excel',
+  canImport = true,
+}: {
+  columns: ExcelCol[]
+  rows: ExcelRow[]
+  filename: string
+  endpoint: string
+  payloadKey: string
+  requiredKeys: string[]
+  unit: string
+  onSuccess: () => void
+  showNotification: (type: 'success' | 'error', msg: string) => void
+  exportLabel?: string
+  canImport?: boolean
 }) {
   const [parsed, setParsed] = useState<ExcelRow[] | null>(null)
   const [importing, setImporting] = useState(false)
@@ -18,7 +39,10 @@ export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requi
   const fileRef = useRef<HTMLInputElement>(null)
 
   const toStrOrUndef = (v: unknown): string | null | undefined => (v === undefined ? undefined : v == null ? null : String(v))
-  const cellText = (r: ExcelRow, c: ExcelCol) => c.toCsv ? c.toCsv(toStrOrUndef(r[c.key])) : String(r[c.key] ?? '')
+  const cellText = (r: ExcelRow, c: ExcelCol) => {
+    if (r[c.key] === undefined) return ''
+    return c.toCsv ? c.toCsv(toStrOrUndef(r[c.key])) : String(r[c.key] ?? '')
+  }
   const exportVal = (r: ExcelRow, c: ExcelCol) => c.toCsv ? c.toCsv(toStrOrUndef(r[c.key])) : (r[c.key] == null ? '' : r[c.key])
   const cellToStr = (v: unknown): string => {
     if (v == null) return ''
@@ -63,20 +87,28 @@ export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requi
       const ws = wb.worksheets[0]
       if (!ws) { showNotification('error', 'File Excel không có dữ liệu.'); setParsed(null); return }
       const grid: string[][] = []
+      let maxCols = columns.length
       ws.eachRow({ includeEmpty: false }, (row) => {
         const vals = row.values as unknown[]
-        grid.push(columns.map((_, i) => cellToStr(vals[i + 1])))
+        const len = Math.max(maxCols, vals.length - 1)
+        if (len > maxCols) maxCols = len
+        const arr: string[] = []
+        for (let i = 0; i < len; i++) arr.push(cellToStr(vals[i + 1]))
+        grid.push(arr)
       })
       if (grid.length < 2) { showNotification('error', 'File Excel trống hoặc chỉ có dòng tiêu đề.'); setParsed(null); return }
       const headers = grid[0].map(h => h.trim().toLowerCase())
       const colIdx = columns.map(c => headers.indexOf(c.header.toLowerCase()))
+      const hasHeaderMatch = colIdx.some(idx => idx >= 0)
       const recs: ExcelRow[] = []
       for (let i = 1; i < grid.length; i++) {
         const line = grid[i]
         if (!line.some(c => c.trim() !== '')) continue
         const obj: ExcelRow = {}
         columns.forEach((c, ci) => {
-          const raw = ((colIdx[ci] >= 0 ? line[colIdx[ci]] : line[ci]) ?? '').trim()
+          // Nếu file có dòng tiêu đề khớp tên cột nhưng thiếu cột tùy chọn (VD file mẫu cũ) -> bỏ qua key để server không ghi đè null.
+          if (hasHeaderMatch && colIdx[ci] < 0) return
+          const raw = ((hasHeaderMatch ? line[colIdx[ci]] : line[ci]) ?? '').trim()
           obj[c.key] = c.parse ? c.parse(raw) : (raw || null)
         })
         if (requiredKeys.every(k => obj[k] != null && String(obj[k]).trim() !== '')) recs.push(obj)
@@ -92,8 +124,15 @@ export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requi
     setImporting(true)
     try {
       const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [payloadKey]: parsed }) })
-      if (res.ok) { const d = await res.json(); showNotification('success', `Đã import ${d.count} ${unit}.` + (d.geocoded ? ` Tự tính KM cho ${d.geocoded} dòng.` : '')); setParsed(null); onSuccess() }
-      else { const err = await res.json(); showNotification('error', 'Lỗi import: ' + err.error) }
+      if (res.ok) {
+        const d = await res.json() as { count?: number; geocoded?: number }
+        showNotification('success', `Đã import ${d.count ?? parsed.length} ${unit}.` + (d.geocoded ? ` Tự tính KM cho ${d.geocoded} dòng.` : ''))
+        setParsed(null)
+        onSuccess()
+      } else {
+        const err = await res.json().catch(() => ({ error: 'Lỗi không xác định' })) as { error?: string }
+        showNotification('error', 'Lỗi import: ' + (err.error || 'Lỗi không xác định'))
+      }
     } catch { showNotification('error', 'Lỗi kết nối khi import.') }
     finally { setImporting(false) }
   }
@@ -102,10 +141,14 @@ export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requi
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={exportExcel} disabled={busy} className="gap-2">{busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} {busy ? 'Đang xử lý…' : `${exportLabel} (${rows.length})`}</Button>
-        <input ref={fileRef} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} className="hidden" />
-        <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={busy} className="gap-2">{busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} {busy ? 'Đang đọc file…' : 'Nhập từ Excel'}</Button>
+        {canImport && (
+          <>
+            <input ref={fileRef} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} className="hidden" />
+            <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={busy} className="gap-2">{busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} {busy ? 'Đang đọc file…' : 'Nhập từ Excel'}</Button>
+          </>
+        )}
       </div>
-      {parsed && (
+      {canImport && parsed && (
         <div className="space-y-3">
           <div className="flex items-center gap-3 flex-wrap">
             <span className="text-sm text-slate-600">Đã đọc <b>{parsed.length}</b> dòng hợp lệ.</span>
@@ -115,7 +158,7 @@ export function ExcelTool({ columns, rows, filename, endpoint, payloadKey, requi
           <div className="border border-slate-200 rounded-lg overflow-hidden max-h-80 overflow-y-auto">
             <table className="w-full text-left text-xs text-slate-600">
               <thead className="bg-slate-100 text-slate-600 font-medium sticky top-0 border-b border-slate-200">
-                <tr>{columns.map(c => <th key={c.key} className="px-3 py-2">{c.header}</th>)}</tr>
+                <tr>{columns.map(c => <th key={c.key} className="px-3 py-2 whitespace-nowrap">{c.header}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {parsed.slice(0, 50).map((r, i) => (

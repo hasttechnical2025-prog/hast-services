@@ -1,15 +1,74 @@
 'use client'
 import { useState, useEffect, useMemo, useDeferredValue } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Users, ClipboardCheck, Clock, AlertTriangle, Plus, ChevronUp, ChevronDown, PenSquare, MapPin, Printer, FileText, ExternalLink } from 'lucide-react'
+import { Users, Plus, ChevronUp, ChevronDown, PenSquare, MapPin, Printer, FileText, ExternalLink, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
-import { hdbtStatus } from '@/lib/hd-status'
-import { LOAI_HD_BAO_TRI, fmtThang, moTaLichBaoTri } from '@/lib/bao-tri'
-import { usePaged, ListFrame, useColView, ColumnMenu, StatCard, StatRow, SearchInput, fmtDate, normVi, type ColDef } from '@/ui'
+import { useConfirm } from '@/components/ConfirmDialog'
+import { hdbtStatus, hdExpiryBucket } from '@/lib/hd-status'
+import { LOAI_HD_BAO_TRI, fmtThang, moTaLichBaoTri, todayIsoVN } from '@/lib/bao-tri'
+import { usePaged, ListFrame, useColView, ColumnMenu, SearchInput, fmtDate, normVi, type ColDef } from '@/ui'
 
-// Port NGUYÊN CustomerListTool từ admin (y hệt). Gọi lại /api/admin/khach-hang.
+export interface CustomerClusterRef {
+  ten_khach_hang?: string | null
+  ma_so_thue?: string | null
+  email_ke_toan?: string | null
+}
+
+export interface CustomerItem {
+  id: string
+  ma_may?: string | null
+  serial?: string | null
+  ten_khach_hang?: string | null
+  dia_chi?: string | null
+  vi_tri_dat_may?: string | null
+  model?: string | null
+  hang?: string | null
+  km_mac_dinh?: number | string | null
+  loai_hd?: string | null
+  ngay_het_han_hdbt?: string | null
+  thang_bao_tri?: string | null
+  bat_dau_tu_thang?: string | null
+  tam_dung_tu_thang?: string | null
+  tam_hoan_cum_tu_thang?: string | null
+  ghi_chu_bao_tri?: string | null
+  ma_khach_cum?: string | null
+  ma_so_thue?: string | null
+  email_ke_toan?: string | null
+  soct_khach_cum?: CustomerClusterRef | null
+}
+
+interface EditingCustomer extends Omit<CustomerItem, 'id'> {
+  id?: string
+}
+
+interface ClusterLite {
+  ma_khach_hang: string
+  ten_khach_hang: string
+  ma_so_thue?: string | null
+  email_ke_toan?: string | null
+}
+
+interface ActiveHdbtInfo {
+  id: string
+  so_hddv?: string | null
+  ngay_bat_dau: string
+  ngay_ket_thuc: string
+  loai_hd: string
+  lich?: string | null
+}
+
+interface HdbtApiRow {
+  id: string
+  trang_thai?: string | null
+  so_hddv?: string | null
+  ngay_bat_dau: string
+  ngay_ket_thuc: string
+  loai_hd: string
+  soct_hdbt_may?: Array<{ id_khach_hang: string; thang_bao_tri?: string | null }> | null
+}
+
 const CUSTOMER_COLS: ColDef[] = [
   { key: 'ma_may', label: 'Mã máy', locked: true },
   { key: 'serial', label: 'Serial' },
@@ -23,70 +82,114 @@ const CUSTOMER_COLS: ColDef[] = [
   { key: 'sua', label: 'Sửa', locked: true },
 ]
 
-export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCanhBaoThang, onUpdateSuccess, showNotification }: { customers: any[], loaiHdOptions: string[], hangOptions: string[], hdbtCanhBaoThang: number, onUpdateSuccess: () => void, showNotification: (type: 'success' | 'error', msg: string) => void }) {
+const HD_FILTERS = ['all', 'has', 'expiring', 'expired']
+
+const EMPTY_CUSTOMER: EditingCustomer = {
+  ten_khach_hang: '',
+  ma_may: '',
+  serial: '',
+  model: '',
+  hang: '',
+  dia_chi: '',
+  vi_tri_dat_may: '',
+  km_mac_dinh: '',
+  loai_hd: '',
+  ngay_het_han_hdbt: '',
+  thang_bao_tri: '',
+  bat_dau_tu_thang: '',
+  tam_dung_tu_thang: '',
+  ghi_chu_bao_tri: '',
+  ma_khach_cum: '',
+  ma_so_thue: '',
+  email_ke_toan: '',
+  soct_khach_cum: null,
+}
+
+export function CustomerListTool({
+  customers,
+  loaiHdOptions,
+  hangOptions,
+  hdbtCanhBaoThang,
+  onUpdateSuccess,
+  showNotification,
+  isAdmin = false,
+}: {
+  customers: CustomerItem[]
+  loaiHdOptions: string[]
+  hangOptions: string[]
+  hdbtCanhBaoThang: number
+  onUpdateSuccess: () => void
+  showNotification: (type: 'success' | 'error', msg: string) => void
+  isAdmin?: boolean
+}) {
   const router = useRouter()
   const col = useColView('customers', CUSTOMER_COLS)
-  // Chuông "HĐBT/thuê sắp hết hạn" điều hướng tới đây kèm ?hd=expiring -> mở sẵn bộ lọc.
+  const { confirm, confirmNode } = useConfirm()
+
+  // Chuông "HĐBT/thuê sắp hết hạn" điều hướng tới đây kèm ?hd=expiring -> mở sẵn bộ lọc; đổi ?hd= khi đang ở trang tự đồng bộ.
   const searchParams = useSearchParams()
-  const HD_FILTERS = ['all', 'has', 'expiring', 'expired']
-  const hdParam0 = searchParams.get('hd')
-  const [search, setSearch] = useState("")
-  const [hdFilter, setHdFilter] = useState(hdParam0 && HD_FILTERS.includes(hdParam0) ? hdParam0 : "all")
-  // Bấm chuông khi đang ở trang này -> query đổi mà không remount -> đồng bộ bộ lọc.
-  useEffect(() => {
-    const h = searchParams.get('hd')
-    if (h && HD_FILTERS.includes(h)) setHdFilter(h)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams])
+  const hdParam = searchParams.get('hd')
+  const urlHd = hdParam && HD_FILTERS.includes(hdParam) ? hdParam : 'all'
+  const [hdOverride, setHdOverride] = useState<{ param: string | null; value: string } | null>(null)
+  const hdFilter = hdOverride && hdOverride.param === hdParam ? hdOverride.value : urlHd
+  const setHdFilter = (v: string) => setHdOverride({ param: hdParam, value: v })
+
+  const [search, setSearch] = useState('')
   const [filterOpen, setFilterOpen] = useState(false)
-  const [editing, setEditing] = useState<any | null>(null)
+  const [editing, setEditing] = useState<EditingCustomer | null>(null)
   const [saving, setSaving] = useState(false)
-  const [highlightCust, setHighlightCust] = useState("")
-  const [clusters, setClusters] = useState<{ ma_khach_hang: string; ten_khach_hang: string; ma_so_thue?: string | null; email_ke_toan?: string | null }[]>([])
-  const [activeHdbt, setActiveHdbt] = useState<{ id: string; so_hddv?: string | null; ngay_bat_dau: string; ngay_ket_thuc: string; loai_hd: string; lich?: string | null } | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [highlightCust, setHighlightCust] = useState('')
+  const [clusters, setClusters] = useState<ClusterLite[]>([])
+  const [hdbtCache, setHdbtCache] = useState<{ custId: string; info: ActiveHdbtInfo | null } | null>(null)
 
   useEffect(() => {
     let ok = true
-    fetch('/api/admin/khach-cum')
+    fetch('/api/admin/khach-cum?lite=1')
       .then(r => (r.ok ? r.json() : null))
-      .then(j => { if (ok && j?.data) setClusters(j.data) })
+      .then((j: { data?: ClusterLite[] } | null) => { if (ok && j?.data) setClusters(j.data) })
       .catch(() => {})
     return () => { ok = false }
   }, [])
 
+  const editingId = editing?.id || ''
+  const editingIsBaoTri = LOAI_HD_BAO_TRI.includes(String(editing?.loai_hd || '').trim())
+
   // Khi mở modal sửa 1 điểm máy HĐBT/MF -> tra nhanh HĐ đang áp dụng để hiển thị thẻ tóm tắt read-only + nút "Mở HĐ ->".
   useEffect(() => {
-    if (!editing?.id || !LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim())) {
-      setActiveHdbt(null)
-      return
-    }
+    if (!editingId || !editingIsBaoTri) return
     let ok = true
-    fetch(`/api/admin/hdbt?id_khach_hang=${encodeURIComponent(editing.id)}`)
+    fetch(`/api/admin/hdbt?id_khach_hang=${encodeURIComponent(editingId)}`)
       .then(r => (r.ok ? r.json() : null))
-      .then(j => {
+      .then((j: { data?: HdbtApiRow[] } | null) => {
         if (!ok) return
-        const list = (j?.data || []) as any[]
+        const list = j?.data || []
         const hd = list.find(x => x.trang_thai === 'hieu_luc') || list[0]
-        if (!hd) { setActiveHdbt(null); return }
-        const item = (hd.soct_hdbt_may || []).find((m: any) => m.id_khach_hang === editing.id)
-        setActiveHdbt({
-          id: hd.id,
-          so_hddv: hd.so_hddv,
-          ngay_bat_dau: hd.ngay_bat_dau,
-          ngay_ket_thuc: hd.ngay_ket_thuc,
-          loai_hd: hd.loai_hd,
-          lich: item?.thang_bao_tri || null,
+        if (!hd) { setHdbtCache({ custId: editingId, info: null }); return }
+        const item = (hd.soct_hdbt_may || []).find(m => m.id_khach_hang === editingId)
+        setHdbtCache({
+          custId: editingId,
+          info: {
+            id: hd.id,
+            so_hddv: hd.so_hddv,
+            ngay_bat_dau: hd.ngay_bat_dau,
+            ngay_ket_thuc: hd.ngay_ket_thuc,
+            loai_hd: hd.loai_hd,
+            lich: item?.thang_bao_tri || null,
+          },
         })
       })
-      .catch(() => { if (ok) setActiveHdbt(null) })
+      .catch(() => { if (ok) setHdbtCache({ custId: editingId, info: null }) })
     return () => { ok = false }
-  }, [editing?.id, editing?.loai_hd])
+  }, [editingId, editingIsBaoTri])
 
-  const dupCust = editing && (editing.ma_may || "").trim()
-    ? customers.find(c => c.ma_may && c.id !== editing.id && c.ma_may.toLowerCase() === editing.ma_may.trim().toLowerCase())
+  const activeHdbt = editingId && editingIsBaoTri && hdbtCache?.custId === editingId ? hdbtCache.info : null
+
+  const dupCust = editing && (editing.ma_may || '').trim()
+    ? customers.find(c => c.ma_may && c.id !== editing.id && c.ma_may.toLowerCase() === (editing.ma_may || '').trim().toLowerCase())
     : undefined
-  const dupSerial = editing && (editing.serial || "").trim()
-    ? customers.find(c => c.serial && c.id !== editing.id && c.serial.trim().toLowerCase() === editing.serial.trim().toLowerCase())
+  const dupSerial = editing && (editing.serial || '').trim()
+    ? customers.find(c => c.serial && c.id !== editing.id && c.serial.trim().toLowerCase() === (editing.serial || '').trim().toLowerCase())
     : undefined
 
   const filterLabel = hdFilter === 'all' ? 'Tất cả'
@@ -97,27 +200,21 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
     : 'Tất cả'
   const selectFilter = (v: string) => { setHdFilter(v); setFilterOpen(false) }
 
-  const today = new Date(); today.setHours(0, 0, 0, 0)
-  const limit = new Date(today); limit.setMonth(limit.getMonth() + hdbtCanhBaoThang)
-
-  // useDeferredValue: ô gõ (local trong SearchInput) luôn mượt; việc LỌC nặng chạy theo giá trị "trễ"
-  // nên React render bảng ở mức ưu tiên thấp, KHÔNG chặn gõ. + memo hoá để khỏi lọc lại mỗi lần render.
+  // useDeferredValue: ô gõ (local trong SearchInput) luôn mượt; việc LỌC nặng chạy theo giá trị "trễ".
   const deferredSearch = useDeferredValue(search)
   const filtered = useMemo(() => {
     const tokens = normVi(deferredSearch.trim()).split(/\s+/).filter(Boolean)
-    const t = new Date(); t.setHours(0, 0, 0, 0)
-    const lim = new Date(t); lim.setMonth(lim.getMonth() + hdbtCanhBaoThang)
+    const todayIso = todayIsoVN()
     return customers.filter(c => {
       if (tokens.length) {
         const hay = normVi(`${c.ten_khach_hang || ''} ${c.ma_may || ''} ${c.serial || ''} ${c.dia_chi || ''} ${c.model || ''} ${c.loai_hd || ''} ${c.soct_khach_cum?.ten_khach_hang || ''}`)
         if (!tokens.every(tk => hay.includes(tk))) return false
       }
       if (hdFilter === 'all') return true
-      if (hdFilter === 'has') return c.loai_hd === 'HĐBT' || c.loai_hd === 'MF'
+      if (hdFilter === 'has') return Boolean(String(c.loai_hd || '').trim())
       if (hdFilter.startsWith('hd:')) return c.loai_hd === hdFilter.slice(3)
-      const exp = (c.ngay_het_han_hdbt && String(c.loai_hd || '').trim()) ? new Date(c.ngay_het_han_hdbt) : null
-      if (hdFilter === 'expiring') return exp !== null && exp >= t && exp <= lim
-      if (hdFilter === 'expired') return exp !== null && exp < t
+      if (hdFilter === 'expiring') return hdExpiryBucket(c.loai_hd, c.ngay_het_han_hdbt, hdbtCanhBaoThang, todayIso) === 'expiring'
+      if (hdFilter === 'expired') return hdExpiryBucket(c.loai_hd, c.ngay_het_han_hdbt, hdbtCanhBaoThang, todayIso) === 'expired'
       return true
     })
   }, [customers, deferredSearch, hdFilter, hdbtCanhBaoThang])
@@ -125,8 +222,8 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
   const handleSave = async () => {
     if (!editing) return
     const isNew = !editing.id
-    if (isNew && (!(editing.ten_khach_hang || "").trim() || !(editing.dia_chi || "").trim())) {
-      showNotification('error', "Cần nhập Tên khách hàng và Địa chỉ."); return
+    if (isNew && (!(editing.ten_khach_hang || '').trim() || !(editing.dia_chi || '').trim())) {
+      showNotification('error', 'Cần nhập Tên khách hàng và Địa chỉ.'); return
     }
     setSaving(true)
     try {
@@ -149,26 +246,46 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
         payload.ngay_het_han_hdbt = editing.ngay_het_han_hdbt || null
       }
       const res = await fetch('/api/admin/khach-hang', {
-        method: isNew ? 'POST' : 'PUT', headers: { 'Content-Type': 'application/json' },
+        method: isNew ? 'POST' : 'PUT',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(isNew ? payload : { id: editing.id, ...payload, km_mac_dinh: editing.km_mac_dinh }),
       })
-      if (res.ok) { showNotification('success', isNew ? "Đã tạo khách hàng mới." : "Đã cập nhật khách hàng."); setEditing(null); onUpdateSuccess() }
-      else { const err = await res.json(); showNotification('error', err.error) }
-    } catch { showNotification('error', "Lỗi kết nối!") }
+      if (res.ok) {
+        showNotification('success', isNew ? 'Đã tạo khách hàng mới.' : 'Đã cập nhật khách hàng.')
+        setEditing(null)
+        onUpdateSuccess()
+      } else {
+        const err = await res.json().catch(() => ({ error: 'Lỗi lưu dữ liệu' })) as { error?: string }
+        showNotification('error', err.error || 'Lỗi lưu dữ liệu')
+      }
+    } catch { showNotification('error', 'Lỗi kết nối!') }
     finally { setSaving(false) }
   }
 
-  const custStats = (() => {
-    let hasHd = 0, expiring = 0, expired = 0
-    for (const c of filtered) {
-      if (c.loai_hd === 'HĐBT' || c.loai_hd === 'MF') hasHd++
-      const exp = (c.ngay_het_han_hdbt && String(c.loai_hd || '').trim()) ? new Date(c.ngay_het_han_hdbt) : null
-      if (exp) { if (exp < today) expired++; else if (exp <= limit) expiring++ }
-    }
-    return { total: filtered.length, hasHd, expiring, expired }
-  })()
+  const handleDelete = async () => {
+    if (!isAdmin || !editing?.id) return
+    const label = [editing.ma_may, editing.ten_khach_hang].filter(Boolean).join(' — ') || 'điểm máy này'
+    const ok = await confirm(
+      `Xóa điểm máy "${label}"? Thao tác chỉ thực hiện được khi máy chưa có lịch sử công việc, hợp đồng bảo trì hoặc bảng kê thuê/CPC.`,
+      { confirmLabel: 'Xóa điểm máy', danger: true }
+    )
+    if (!ok) return
+    setDeleting(true)
+    try {
+      const res = await fetch(`/api/admin/khach-hang?id=${encodeURIComponent(editing.id)}`, { method: 'DELETE' })
+      if (res.ok) {
+        showNotification('success', 'Đã xóa điểm máy.')
+        setEditing(null)
+        onUpdateSuccess()
+      } else {
+        const err = await res.json().catch(() => ({ error: 'Không thể xóa điểm máy.' })) as { error?: string }
+        showNotification('error', err.error || 'Không thể xóa điểm máy.')
+      }
+    } catch { showNotification('error', 'Lỗi kết nối!') }
+    finally { setDeleting(false) }
+  }
 
-  const [sortField, setSortField] = useState<string>("ten")
+  const [sortField, setSortField] = useState<string>('ten')
   const [sortAsc, setSortAsc] = useState<boolean>(true)
 
   const handleSort = (field: string) => {
@@ -197,75 +314,83 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
   }, [filtered, sortField, sortAsc])
 
   const paged = usePaged(sortedList)
-  const [pendingScroll, setPendingScroll] = useState("")
+  const [pendingScroll, setPendingScroll] = useState('')
 
   const viewRow = (id: string) => {
     setEditing(null)
-    setSearch(""); setHdFilter("all")
+    setSearch('')
+    setHdFilter('all')
     setHighlightCust(id)
     setPendingScroll(id)
   }
+
   useEffect(() => {
     if (!pendingScroll) return
-    const el = document.getElementById('kh-' + pendingScroll)
-    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); setPendingScroll(""); return }
-    const idx = sortedList.findIndex(c => c.id === pendingScroll)
-    if (idx >= 0) {
-      const target = Math.floor(idx / paged.perPage) + 1
-      if (paged.page !== target) paged.setPage(target)
-    }
-  }, [pendingScroll, paged.page, sortedList]) // eslint-disable-line react-hooks/exhaustive-deps
+    const timer = setTimeout(() => {
+      const el = document.getElementById('kh-' + pendingScroll)
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        setPendingScroll('')
+        return
+      }
+      const idx = sortedList.findIndex(c => c.id === pendingScroll)
+      if (idx >= 0) {
+        const target = Math.floor(idx / paged.perPage) + 1
+        if (paged.page !== target) paged.setPage(target)
+      } else {
+        setPendingScroll('')
+      }
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [pendingScroll, paged, sortedList])
+
+  const todayIso = todayIsoVN()
 
   return (
     <div className="space-y-3">
-      <StatRow>
-        <StatCard label="Khách hàng" value={custStats.total.toLocaleString('vi-VN')} sub={`trên ${customers.length.toLocaleString('vi-VN')} tất cả`} icon={Users} tone="blue" />
-        <StatCard label="Có hợp đồng" value={custStats.hasHd.toLocaleString('vi-VN')} sub="HĐBT / MF" icon={ClipboardCheck} tone="emerald" />
-        <StatCard label="Sắp hết hạn" value={custStats.expiring.toLocaleString('vi-VN')} sub={`trong ${hdbtCanhBaoThang} tháng`} icon={Clock} tone="amber" />
-        <StatCard label="Đã hết hạn" value={custStats.expired.toLocaleString('vi-VN')} sub="cần ký tiếp" icon={AlertTriangle} tone="rose" />
-      </StatRow>
+      {confirmNode}
       <ListFrame paged={paged} unit="khách hàng" toolbar={
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex gap-2 w-full sm:w-auto">
-          <SearchInput value={search} onChange={setSearch} placeholder="Tìm mã máy, serial, tên KH, địa chỉ, model, HĐ..." className="w-full sm:w-72" />
-          <div className="relative shrink-0">
-            <button type="button" onClick={() => setFilterOpen(o => !o)} className="h-9 px-3 rounded-md border border-slate-200 text-xs bg-white flex items-center gap-2 min-w-[13rem] justify-between hover:border-slate-300">
-              <span className="truncate">{filterLabel}</span>
-              <svg className="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
-            </button>
-            {filterOpen && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setFilterOpen(false)} />
-                <div className="absolute z-40 mt-1 w-56 bg-white border border-slate-200 rounded-md shadow-lg py-1 text-sm">
-                  <button type="button" onClick={() => selectFilter('all')} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === 'all' ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>Tất cả</button>
-                  <button type="button" onClick={() => selectFilter('has')} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === 'has' ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>Có hợp đồng</button>
-                  <button type="button" onClick={() => selectFilter('expiring')} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === 'expiring' ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>Sắp hết hạn ({hdbtCanhBaoThang} tháng)</button>
-                  <button type="button" onClick={() => selectFilter('expired')} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === 'expired' ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>Đã hết hạn</button>
-                  {loaiHdOptions.length > 0 && (
-                    <div className="relative group border-t border-slate-100 mt-1 pt-1">
-                      <div className="flex items-center justify-between px-3 py-1.5 text-slate-700 hover:bg-slate-50 cursor-default">
-                        <span>Theo loại hợp đồng</span>
-                        <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
+          <div className="flex gap-2 w-full sm:w-auto">
+            <SearchInput value={search} onChange={setSearch} placeholder="Tìm mã máy, serial, tên KH, địa chỉ, model, HĐ..." className="w-full sm:w-72" />
+            <div className="relative shrink-0">
+              <button type="button" onClick={() => setFilterOpen(o => !o)} className="h-9 px-3 rounded-md border border-slate-200 text-xs bg-white flex items-center gap-2 min-w-[13rem] justify-between hover:border-slate-300">
+                <span className="truncate">{filterLabel}</span>
+                <svg className="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
+              </button>
+              {filterOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setFilterOpen(false)} />
+                  <div className="absolute z-40 mt-1 w-56 bg-white border border-slate-200 rounded-md shadow-lg py-1 text-sm">
+                    <button type="button" onClick={() => selectFilter('all')} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === 'all' ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>Tất cả</button>
+                    <button type="button" onClick={() => selectFilter('has')} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === 'has' ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>Có hợp đồng</button>
+                    <button type="button" onClick={() => selectFilter('expiring')} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === 'expiring' ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>Sắp hết hạn ({hdbtCanhBaoThang} tháng)</button>
+                    <button type="button" onClick={() => selectFilter('expired')} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === 'expired' ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>Đã hết hạn</button>
+                    {loaiHdOptions.length > 0 && (
+                      <div className="relative group border-t border-slate-100 mt-1 pt-1">
+                        <div className="flex items-center justify-between px-3 py-1.5 text-slate-700 hover:bg-slate-50 cursor-default">
+                          <span>Theo loại hợp đồng</span>
+                          <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
+                        </div>
+                        <div className="hidden group-hover:block absolute left-full top-0 -mt-1 w-44 bg-white border border-slate-200 rounded-md shadow-lg py-1">
+                          {loaiHdOptions.map(v => (
+                            <button type="button" key={v} onClick={() => selectFilter(`hd:${v}`)} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === `hd:${v}` ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>{v}</button>
+                          ))}
+                        </div>
                       </div>
-                      <div className="hidden group-hover:block absolute left-full top-0 -mt-1 w-44 bg-white border border-slate-200 rounded-md shadow-lg py-1">
-                        {loaiHdOptions.map(v => (
-                          <button type="button" key={v} onClick={() => selectFilter(`hd:${v}`)} className={`w-full text-left px-3 py-1.5 hover:bg-slate-50 ${hdFilter === `hd:${v}` ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>{v}</button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <Button onClick={() => setEditing({ ...EMPTY_CUSTOMER })} className="gap-1 bg-blue-600 hover:bg-blue-700 h-9 px-3 text-xs font-semibold whitespace-nowrap">
+              <Plus className="w-4 h-4" /> Thêm mới
+            </Button>
+            <ColumnMenu view={col} />
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <Button onClick={() => setEditing({ ten_khach_hang: "", ma_may: "", serial: "", model: "", hang: "", dia_chi: "", km_mac_dinh: "", loai_hd: "", ngay_het_han_hdbt: "", thang_bao_tri: "", bat_dau_tu_thang: "", tam_dung_tu_thang: "", ghi_chu_bao_tri: "", ma_so_thue: "", email_ke_toan: "" })} className="gap-1 bg-blue-600 hover:bg-blue-700 h-9 px-3 text-xs font-semibold whitespace-nowrap">
-            <Plus className="w-4 h-4" /> Thêm mới
-          </Button>
-          <ColumnMenu view={col} />
-        </div>
-      </div>
       }>
         <table className="w-full text-left text-sm text-slate-600">
           <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide border-b border-slate-200 shadow-sm">
@@ -288,12 +413,12 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
             ) : filtered.length === 0 ? (
               <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Không tìm thấy khách hàng khớp từ khóa.</td></tr>
             ) : paged.pageItems.map((c) => {
-              const hd = hdbtStatus(c.ngay_het_han_hdbt)
+              const hd = hdbtStatus(c.ngay_het_han_hdbt, todayIso)
               return (
                 <tr key={c.id} id={'kh-' + c.id} className={`transition-colors ${highlightCust === c.id ? 'bg-amber-100' : 'hover:bg-slate-50'}`}>
                   {col.show('ma_may') && <td className="px-4 py-3 font-mono font-medium text-slate-700">{c.ma_may || <span className="text-slate-400 italic">—</span>}</td>}
                   {col.show('serial') && <td className="px-4 py-3 font-mono text-slate-500">{c.serial || <span className="text-slate-400 italic">—</span>}</td>}
-                  {col.show('ten') && <td className="px-4 py-3 font-medium text-slate-800">{c.ten_khach_hang}<div className="text-xs text-slate-400 font-normal truncate max-w-xs" title={c.dia_chi}>{c.dia_chi}</div></td>}
+                  {col.show('ten') && <td className="px-4 py-3 font-medium text-slate-800">{c.ten_khach_hang}<div className="text-xs text-slate-400 font-normal truncate max-w-xs" title={c.dia_chi || ''}>{c.dia_chi}</div></td>}
                   {col.show('model') && <td className="px-4 py-3">{c.model || <span className="text-slate-400 italic">—</span>}</td>}
                   {col.show('hang') && <td className="px-4 py-3">{c.hang || <span className="text-slate-400 italic">—</span>}</td>}
                   {col.show('km') && <td className="px-4 py-3 text-center whitespace-nowrap">{c.km_mac_dinh != null ? `${Number(c.km_mac_dinh).toLocaleString('vi-VN')}` : '—'}</td>}
@@ -314,7 +439,7 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                             </span>}
                   </td>}
                   {col.show('sua') && <td className="px-4 py-3 text-center">
-                    <button onClick={() => setEditing({ ...c, ngay_het_han_hdbt: c.ngay_het_han_hdbt || "" })} className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition"><PenSquare className="w-4 h-4" /></button>
+                    <button onClick={() => setEditing({ ...c, ngay_het_han_hdbt: c.ngay_het_han_hdbt || '' })} className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition"><PenSquare className="w-4 h-4" /></button>
                   </td>}
                 </tr>
               )
@@ -340,7 +465,7 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                     <label className="text-xs font-semibold text-slate-600">Thuộc Khách cụm</label>
                     <select
                       className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"
-                      value={editing.ma_khach_cum || ""}
+                      value={editing.ma_khach_cum || ''}
                       onChange={(e) => {
                         const ma = e.target.value
                         const found = clusters.find(c => c.ma_khach_hang === ma)
@@ -359,17 +484,17 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Tên điểm máy</label>
-                    <Input value={editing.ten_khach_hang || ""} onChange={(e) => setEditing({ ...editing, ten_khach_hang: e.target.value })} className="bg-white h-9" />
+                    <Input value={editing.ten_khach_hang || ''} onChange={(e) => setEditing({ ...editing, ten_khach_hang: e.target.value })} className="bg-white h-9" />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Địa chỉ <span className="font-normal text-slate-400">(hóa đơn)</span></label>
-                    <Input value={editing.dia_chi || ""} onChange={(e) => setEditing({ ...editing, dia_chi: e.target.value })} className="bg-white h-9" />
+                    <Input value={editing.dia_chi || ''} onChange={(e) => setEditing({ ...editing, dia_chi: e.target.value })} className="bg-white h-9" />
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600 flex items-center gap-1"><MapPin className="w-3 h-3 text-blue-500" /> Nơi đặt máy <span className="font-normal text-slate-400">(KTV đến)</span></label>
-                    <Input value={editing.vi_tri_dat_may || ""} onChange={(e) => setEditing({ ...editing, vi_tri_dat_may: e.target.value })} placeholder="Để trống nếu trùng địa chỉ" className="bg-white h-9" />
+                    <Input value={editing.vi_tri_dat_may || ''} onChange={(e) => setEditing({ ...editing, vi_tri_dat_may: e.target.value })} placeholder="Để trống nếu trùng địa chỉ" className="bg-white h-9" />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -377,29 +502,29 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                     <>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-slate-600">Mã số thuế <span className="font-normal text-slate-400">(theo cụm)</span></label>
-                        <Input value={editing.soct_khach_cum.ma_so_thue || ""} readOnly className="bg-slate-50 font-mono text-slate-600 h-9" />
+                        <Input value={editing.soct_khach_cum.ma_so_thue || ''} readOnly className="bg-slate-50 font-mono text-slate-600 h-9" />
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-slate-600">Email nhận HĐ <span className="font-normal text-slate-400">(theo cụm)</span></label>
-                        <Input value={editing.soct_khach_cum.email_ke_toan || ""} readOnly className="bg-slate-50 text-slate-600 h-9" />
+                        <Input value={editing.soct_khach_cum.email_ke_toan || ''} readOnly className="bg-slate-50 text-slate-600 h-9" />
                       </div>
                     </>
                   ) : (
                     <>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-slate-600">Mã số thuế <span className="font-normal text-slate-400">(hóa đơn)</span></label>
-                        <Input value={editing.ma_so_thue || ""} onChange={(e) => setEditing({ ...editing, ma_so_thue: e.target.value })} placeholder="MST của điểm máy này" className="bg-white font-mono h-9" />
+                        <Input value={editing.ma_so_thue || ''} onChange={(e) => setEditing({ ...editing, ma_so_thue: e.target.value })} placeholder="MST của điểm máy này" className="bg-white font-mono h-9" />
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-slate-600">Email nhận HĐ</label>
-                        <Input value={editing.email_ke_toan || ""} onChange={(e) => setEditing({ ...editing, email_ke_toan: e.target.value })} placeholder="Email kế toán (tùy chọn)" className="bg-white h-9" />
+                        <Input value={editing.email_ke_toan || ''} onChange={(e) => setEditing({ ...editing, email_ke_toan: e.target.value })} placeholder="Email kế toán (tùy chọn)" className="bg-white h-9" />
                       </div>
                     </>
                   )}
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Khoảng cách (km)</label>
                     {editing.id
-                      ? <Input type="number" step="0.1" value={editing.km_mac_dinh ?? ""} onChange={(e) => setEditing({ ...editing, km_mac_dinh: e.target.value })} className="bg-white h-9" />
+                      ? <Input type="number" step="0.1" value={editing.km_mac_dinh ?? ''} onChange={(e) => setEditing({ ...editing, km_mac_dinh: e.target.value })} className="bg-white h-9" />
                       : <Input value="Tự tính từ địa chỉ" disabled className="bg-slate-50 text-slate-400 h-9" />}
                   </div>
                 </div>
@@ -411,7 +536,7 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Mã máy</label>
-                    <Input value={editing.ma_may || ""} onChange={(e) => setEditing({ ...editing, ma_may: e.target.value })} className={`bg-white h-9 ${dupCust ? 'border-amber-400 focus:ring-amber-400' : ''}`} />
+                    <Input value={editing.ma_may || ''} onChange={(e) => setEditing({ ...editing, ma_may: e.target.value })} className={`bg-white h-9 ${dupCust ? 'border-amber-400 focus:ring-amber-400' : ''}`} />
                     {dupCust && (
                       <div className="text-xs text-amber-600 flex items-center gap-1 flex-wrap">
                         ⚠ Trùng mã của: {dupCust.ten_khach_hang}.
@@ -421,7 +546,7 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Serial máy</label>
-                    <Input value={editing.serial || ""} onChange={(e) => setEditing({ ...editing, serial: e.target.value })} className={`bg-white h-9 ${dupSerial ? 'border-amber-400 focus:ring-amber-400' : ''}`} placeholder="Tùy chọn (nên có với máy thuê)" />
+                    <Input value={editing.serial || ''} onChange={(e) => setEditing({ ...editing, serial: e.target.value })} className={`bg-white h-9 ${dupSerial ? 'border-amber-400 focus:ring-amber-400' : ''}`} placeholder="Tùy chọn (nên có với máy thuê)" />
                     {dupSerial && (
                       <div className="text-xs text-amber-600 flex items-center gap-1 flex-wrap">
                         ⚠ Trùng serial của: {dupSerial.ten_khach_hang}.
@@ -431,11 +556,11 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Model</label>
-                    <Input value={editing.model || ""} onChange={(e) => setEditing({ ...editing, model: e.target.value })} className="bg-white h-9" />
+                    <Input value={editing.model || ''} onChange={(e) => setEditing({ ...editing, model: e.target.value })} className="bg-white h-9" />
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Hãng máy</label>
-                    <select className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white" value={editing.hang || ""} onChange={(e) => setEditing({ ...editing, hang: e.target.value })}>
+                    <select className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white" value={editing.hang || ''} onChange={(e) => setEditing({ ...editing, hang: e.target.value })}>
                       <option value="">— Không —</option>
                       {hangOptions.map(v => <option key={v} value={v}>{v}</option>)}
                     </select>
@@ -452,7 +577,7 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-slate-600">Loại hợp đồng</label>
-                        <select className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white" value={editing.loai_hd || ""} onChange={(e) => setEditing({ ...editing, loai_hd: e.target.value })}>
+                        <select className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white" value={editing.loai_hd || ''} onChange={(e) => setEditing({ ...editing, loai_hd: e.target.value })}>
                           <option value="">— Không —</option>
                           {loaiHdOptions.map(v => <option key={v} value={v}>{v}</option>)}
                         </select>
@@ -460,7 +585,7 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                       {!baoTriOn ? (
                         <div className="space-y-1">
                           <label className="text-xs font-semibold text-slate-600">Ngày hết hạn hợp đồng</label>
-                          <DateField value={editing.ngay_het_han_hdbt || ""} onChange={(v) => setEditing({ ...editing, ngay_het_han_hdbt: v })} heightClass="h-9" />
+                          <DateField value={editing.ngay_het_han_hdbt || ''} onChange={(v) => setEditing({ ...editing, ngay_het_han_hdbt: v })} heightClass="h-9" />
                         </div>
                       ) : (
                         <div className="space-y-1">
@@ -502,9 +627,21 @@ export function CustomerListTool({ customers, loaiHdOptions, hangOptions, hdbtCa
                 )
               })()}
             </div>
-            <div className="bg-slate-50 p-4 flex justify-end gap-2 border-t border-slate-100 shrink-0">
-              <Button variant="outline" onClick={() => setEditing(null)}>Hủy</Button>
-              <Button onClick={handleSave} disabled={saving || !!dupCust || !!dupSerial}>{saving ? "Đang lưu..." : (editing.id ? "Lưu" : "Tạo khách hàng")}</Button>
+            <div className="bg-slate-50 p-4 flex items-center justify-between gap-2 border-t border-slate-100 shrink-0">
+              {isAdmin && editing.id ? (
+                <Button
+                  variant="outline"
+                  onClick={handleDelete}
+                  disabled={saving || deleting}
+                  className="gap-1.5 border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400"
+                >
+                  <Trash2 className="w-4 h-4" /> {deleting ? 'Đang xóa...' : 'Xóa điểm máy'}
+                </Button>
+              ) : <span />}
+              <div className="flex items-center gap-2">
+                <Button variant="outline" onClick={() => setEditing(null)} disabled={saving || deleting}>Hủy</Button>
+                <Button onClick={handleSave} disabled={saving || deleting || !!dupCust || !!dupSerial}>{saving ? 'Đang lưu...' : (editing.id ? 'Lưu' : 'Tạo khách hàng')}</Button>
+              </div>
             </div>
           </div>
         </div>

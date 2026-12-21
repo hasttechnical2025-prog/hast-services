@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { getCoordinatesFromAddress, getDistanceFromOffice } from '@/lib/routing'
-import { requireRole } from '@/lib/session'
+import { requireRole, requireTab } from '@/lib/session'
 import { getCauHinh } from '@/lib/config'
 import { broadcastKhachChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
+
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 // Lấy danh sách khách hàng
 export async function GET() {
@@ -22,9 +25,9 @@ export async function GET() {
       .range(from, to))
 
     return NextResponse.json({ data })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching customers:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi tải danh sách khách hàng' }, { status: 500 })
   }
 }
 
@@ -112,16 +115,16 @@ export async function POST(request: Request) {
     await logAudit(session, 'Thêm điểm máy', `${ma_may || '(chưa mã)'} — ${ten_khach_hang}`)
     await broadcastKhachChanged()
     return NextResponse.json({ data })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error creating customer:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi tạo khách hàng' }, { status: 500 })
   }
 }
 
 // Cập nhật thông tin khách hàng (bao gồm hợp đồng bảo trì HĐBT)
 export async function PUT(request: Request) {
   try {
-    const session = await requireRole('admin', 'tech_admin')
+    const session = await requireTab('quan_ly', 'quan_ly.khach_hang')
     if (!session) {
       return NextResponse.json({ error: 'Không có quyền thực hiện thao tác này' }, { status: 401 })
     }
@@ -133,16 +136,16 @@ export async function PUT(request: Request) {
     }
 
     const allowed = ['ten_khach_hang', 'ma_may', 'serial', 'dia_chi', 'vi_tri_dat_may', 'model', 'hang', 'km_mac_dinh', 'loai_hd', 'ngay_het_han_hdbt', 'thang_bao_tri', 'bat_dau_tu_thang', 'tam_dung_tu_thang', 'tam_dung_den_thang', 'ghi_chu_bao_tri', 'ma_so_thue', 'email_ke_toan', 'ma_khach_cum']
-    const updates: any = {}
+    const updates: Record<string, unknown> = {}
     for (const k of allowed) {
       if (body[k] === undefined) continue
-      if (k === 'km_mac_dinh') updates[k] = body[k] === '' || body[k] === null ? null : (parseFloat(body[k]) || 0)
+      if (k === 'km_mac_dinh') updates[k] = body[k] === '' || body[k] === null ? null : (parseFloat(String(body[k])) || 0)
       else updates[k] = body[k] === '' ? null : body[k]
     }
     if (typeof updates.serial === 'string') updates.serial = updates.serial.trim() || null
 
     // Kiểm soát trùng serial với khách hàng KHÁC (serial không UNIQUE ở DB)
-    if (updates.serial) {
+    if (typeof updates.serial === 'string' && updates.serial) {
       const { data: dup } = await supabaseAdmin
         .from('soct_khach_hang')
         .select('id, ten_khach_hang')
@@ -169,18 +172,18 @@ export async function PUT(request: Request) {
     await logAudit(session, 'Cập nhật điểm máy', `${data?.ma_may || '(chưa mã)'} — ${data?.ten_khach_hang || id}`)
     await broadcastKhachChanged()
     return NextResponse.json({ data })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error updating customer:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi cập nhật khách hàng' }, { status: 500 })
   }
 }
 
-// Xóa khách hàng: toàn bộ (?all=1, khi nhập lại dữ liệu) hoặc theo id
+// Xóa điểm máy (CHỈ admin). Chặn xóa nếu đã có lịch sử công việc / HĐBT / Thuê-CPC.
 export async function DELETE(request: Request) {
   try {
-    const session = await requireRole('admin', 'tech_admin')
+    const session = await requireRole('admin')
     if (!session) {
-      return NextResponse.json({ error: 'Không có quyền thực hiện thao tác này' }, { status: 401 })
+      return NextResponse.json({ error: 'Chỉ quản trị viên mới có quyền xóa điểm máy' }, { status: 401 })
     }
 
     const { searchParams } = new URL(request.url)
@@ -194,18 +197,41 @@ export async function DELETE(request: Request) {
     }
     if (!id) return NextResponse.json({ error: 'Thiếu id khách hàng' }, { status: 400 })
 
-    // BẢO VỆ LỊCH SỬ: chặn xóa điểm máy CÒN phiếu (báo rõ trước, thay vì lỗi FK khó hiểu).
-    const { count } = await supabaseAdmin.from('soct_cong_viec').select('id', { count: 'exact', head: true }).eq('id_khach_hang', id)
-    if ((count || 0) > 0) {
-      return NextResponse.json({ error: `Điểm máy này có ${count} phiếu — không xóa được (giữ lịch sử doanh thu/hóa đơn). Nếu máy nghỉ, dùng "Tạm dừng từ tháng".` }, { status: 409 })
+    // BẢO VỆ LỊCH SỬ: chặn xóa nếu điểm máy còn phiếu, hợp đồng bảo trì hoặc dữ liệu Thuê/CPC
+    // (hdbt_may / thue_cpc_counter / thue_cpc_bk_ct đang ON DELETE CASCADE nên phải chặn tường minh).
+    const [existingRes, cvRes, hdbtRes, counterRes, bkCtRes] = await Promise.all([
+      supabaseAdmin.from('soct_khach_hang').select('id, ma_may, ten_khach_hang').eq('id', id).maybeSingle(),
+      supabaseAdmin.from('soct_cong_viec').select('id', { count: 'exact', head: true }).eq('id_khach_hang', id),
+      supabaseAdmin.from('soct_hdbt_may').select('id', { count: 'exact', head: true }).eq('id_khach_hang', id),
+      supabaseAdmin.from('soct_thue_cpc_counter').select('id', { count: 'exact', head: true }).eq('id_khach_hang', id),
+      supabaseAdmin.from('soct_thue_cpc_bk_ct').select('id', { count: 'exact', head: true }).eq('id_khach_hang', id),
+    ])
+
+    if (!existingRes.data) {
+      return NextResponse.json({ error: 'Không tìm thấy điểm máy cần xóa' }, { status: 404 })
+    }
+
+    const reasons: string[] = []
+    if ((cvRes.count || 0) > 0) reasons.push(`${cvRes.count} phiếu công việc`)
+    if ((hdbtRes.count || 0) > 0) reasons.push(`${hdbtRes.count} dòng hợp đồng bảo trì`)
+    if ((counterRes.count || 0) > 0) reasons.push(`${counterRes.count} kỳ counter Thuê/CPC`)
+    if ((bkCtRes.count || 0) > 0) reasons.push(`${bkCtRes.count} dòng bảng kê Thuê/CPC`)
+
+    if (reasons.length > 0) {
+      return NextResponse.json(
+        { error: `Điểm máy này đang gắn với ${reasons.join(', ')} — không xóa được để giữ toàn vẹn lịch sử.` },
+        { status: 409 }
+      )
     }
 
     const { error } = await supabaseAdmin.from('soct_khach_hang').delete().eq('id', id)
     if (error) throw error
+
+    await logAudit(session, 'Xóa điểm máy', `${existingRes.data.ma_may || '(chưa mã)'} — ${existingRes.data.ten_khach_hang || id}`)
     await broadcastKhachChanged()
     return NextResponse.json({ success: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error deleting customer:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi xóa khách hàng' }, { status: 500 })
   }
 }

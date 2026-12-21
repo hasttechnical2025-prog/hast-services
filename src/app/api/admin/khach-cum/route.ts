@@ -4,44 +4,73 @@ import { requireTab } from '@/lib/session'
 import { logAudit } from '@/lib/audit'
 import { broadcastKhachChanged } from '@/lib/realtime'
 
-// Khách hàng cụm (một khách - nhiều máy). Chỉ ADMIN (dữ liệu gom công nợ, nhạy cảm) —
-// chặn cả API, không chỉ ẩn giao diện.
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
+
+interface KhachCumRow {
+  ma_khach_hang: string
+  ten_khach_hang: string
+  dia_chi: string | null
+  ma_so_thue: string | null
+  ma_qhns: string | null
+  email_ke_toan: string | null
+}
+
+interface KhachCumMemberRow {
+  id: string
+  ma_may: string | null
+  ten_khach_hang: string
+  ma_khach_cum: string | null
+}
+
+// Khách hàng cụm (một khách - nhiều máy).
 
 // Danh sách cụm + số điểm máy mỗi cụm.
-export async function GET() {
+// Hỗ trợ ?lite=1: chỉ trả danh sách cụm rút gọn cho dropdown "Thuộc Khách cụm" ở tab Điểm máy
+// (cho phép cả người chỉ có quyền quan_ly.khach_hang đọc, và bỏ truy vấn members để giảm egress).
+export async function GET(request: Request) {
   try {
-    const session = await requireTab('quan_ly', 'quan_ly.khach_cum')
+    const lite = new URL(request.url).searchParams.get('lite') === '1'
+    let session = await requireTab('quan_ly', 'quan_ly.khach_cum')
+    if (!session && lite) {
+      session = await requireTab('quan_ly', 'quan_ly.khach_hang')
+    }
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
 
-    const clusters = await selectAll((from, to) => supabaseAdmin
+    const clusters = (await selectAll<unknown>((from, to) => supabaseAdmin
       .from('soct_khach_cum')
-      .select('ma_khach_hang, ten_khach_hang, dia_chi, ma_so_thue, ma_qhns, email_ke_toan')
+      .select(lite ? 'ma_khach_hang, ten_khach_hang, ma_so_thue, email_ke_toan' : 'ma_khach_hang, ten_khach_hang, dia_chi, ma_so_thue, ma_qhns, email_ke_toan')
       .order('ten_khach_hang')
-      .range(from, to))
+      .range(from, to))) as unknown as KhachCumRow[]
+
+    if (lite) {
+      return NextResponse.json({ data: clusters })
+    }
 
     // Các điểm máy đã gán cụm (kèm để client dựng danh sách thành viên + suy ra máy lẻ)
-    const members = await selectAll((from, to) => supabaseAdmin
+    const members = (await selectAll<unknown>((from, to) => supabaseAdmin
       .from('soct_khach_hang')
       .select('id, ma_may, ten_khach_hang, ma_khach_cum')
       .not('ma_khach_cum', 'is', null)
-      .range(from, to))
+      .range(from, to))) as unknown as KhachCumMemberRow[]
 
-    const byCum = new Map<string, any[]>()
-    for (const m of members as any[]) {
+    const byCum = new Map<string, { id: string; ma_may: string | null; ten_khach_hang: string }[]>()
+    for (const m of members) {
+      if (!m.ma_khach_cum) continue
       if (!byCum.has(m.ma_khach_cum)) byCum.set(m.ma_khach_cum, [])
       byCum.get(m.ma_khach_cum)!.push({ id: m.id, ma_may: m.ma_may, ten_khach_hang: m.ten_khach_hang })
     }
 
-    const data = (clusters as any[]).map(c => {
+    const data = clusters.map(c => {
       const mem = byCum.get(c.ma_khach_hang) || []
       return { ...c, so_may: mem.length, members: mem }
     })
     // Toàn bộ id điểm máy đã gán (client suy ra "máy lẻ" = khách còn lại)
-    const assignedIds = (members as any[]).map(m => m.id)
+    const assignedIds = members.map(m => m.id)
     return NextResponse.json({ data, assignedIds })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching khach cum:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi tải khách cụm' }, { status: 500 })
   }
 }
 
@@ -81,9 +110,9 @@ export async function POST(request: Request) {
     await logAudit(session, 'Tạo khách hàng cụm', `${ma} — ${ten}`)
     await broadcastKhachChanged()
     return NextResponse.json({ data })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error creating khach cum:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi tạo khách cụm' }, { status: 500 })
   }
 }
 
@@ -97,7 +126,7 @@ export async function PUT(request: Request) {
     const ma = String(body.ma_khach_hang ?? '').trim()
     if (!ma) return NextResponse.json({ error: 'Thiếu mã khách hàng' }, { status: 400 })
 
-    const updates: any = {}
+    const updates: Record<string, unknown> = {}
     if (body.ten_khach_hang !== undefined) {
       const ten = String(body.ten_khach_hang).trim()
       if (!ten) return NextResponse.json({ error: 'Tên khách hàng không được để trống' }, { status: 400 })
@@ -109,10 +138,14 @@ export async function PUT(request: Request) {
     if (body.email_ke_toan !== undefined) updates.email_ke_toan = String(body.email_ke_toan).trim() || null
     // Đổi mã cụm: cột FK soct_khach_hang.ma_khach_cum có ON UPDATE CASCADE -> các máy
     // trong cụm tự cập nhật theo, không thất lạc.
+    let renamedTo: string | null = null
     if (body.ma_moi !== undefined) {
       const maMoi = String(body.ma_moi).trim()
       if (!maMoi) return NextResponse.json({ error: 'Mã khách hàng không được để trống' }, { status: 400 })
-      if (maMoi !== ma) updates.ma_khach_hang = maMoi
+      if (maMoi !== ma) {
+        updates.ma_khach_hang = maMoi
+        renamedTo = maMoi
+      }
     }
 
     const { data, error } = await supabaseAdmin
@@ -122,15 +155,20 @@ export async function PUT(request: Request) {
       .select()
       .single()
     if (error) {
-      if (error.code === '23505') return NextResponse.json({ error: `Mã khách hàng ${updates.ma_khach_hang} đã tồn tại` }, { status: 400 })
+      if (error.code === '23505') return NextResponse.json({ error: `Mã khách hàng ${String(updates.ma_khach_hang)} đã tồn tại` }, { status: 400 })
       throw error
     }
 
+    await logAudit(
+      session,
+      'Cập nhật khách hàng cụm',
+      `${renamedTo ? `${ma} → ${renamedTo}` : ma} — ${data?.ten_khach_hang || ''}`
+    )
     await broadcastKhachChanged()
     return NextResponse.json({ data })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error updating khach cum:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi cập nhật khách cụm' }, { status: 500 })
   }
 }
 
@@ -154,9 +192,9 @@ export async function PATCH(request: Request) {
     await logAudit(session, target ? 'Gán máy vào cụm' : 'Gỡ máy khỏi cụm', `${ids.length} máy${target ? ' → ' + target : ''}`)
     await broadcastKhachChanged()
     return NextResponse.json({ success: true, count: ids.length })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error assigning khach cum:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi gán máy vào cụm' }, { status: 500 })
   }
 }
 
@@ -176,8 +214,8 @@ export async function DELETE(request: Request) {
     await logAudit(session, 'Xóa khách hàng cụm', ma)
     await broadcastKhachChanged()
     return NextResponse.json({ success: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error deleting khach cum:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi xóa khách cụm' }, { status: 500 })
   }
 }
