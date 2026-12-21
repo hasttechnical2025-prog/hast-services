@@ -86,7 +86,15 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   const [khoAdd, setKhoAdd] = useState<{ items: { ma_hang: string; ten_hang: string }[] } | null>(null)
   const [khoAdding, setKhoAdding] = useState(false)
 
-  const techs = useMemo(() => users.filter(u => u.role === 'ktv'), [users])
+  const techs = useMemo(
+    () =>
+      users.filter(
+        (u) =>
+          u.role === 'ktv' &&
+          (u.is_active !== false || u.id === form.ktv_id || u.id === form.ktv2_id)
+      ),
+    [users, form.ktv_id, form.ktv2_id]
+  )
   const set = <K extends keyof JForm>(k: K, v: JForm[K]) => setForm(prev => ({ ...prev, [k]: v }))
 
   // Mã máy LÀ CHÍNH.
@@ -302,12 +310,12 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
             <div className="space-y-1.5 lg:col-span-1"><label className={lbl}>Ngày</label><DateField value={form.ngay} onChange={v => set('ngay', v)} heightClass="h-10" className="w-full" /></div>
             <div className="space-y-1.5 lg:col-span-2"><label className={lbl}>Kỹ thuật viên (chính)</label>
               <select className={inp} value={form.ktv_id} onChange={e => { const v = e.target.value; setForm(p => ({ ...p, ktv_id: v, ktv2_id: p.ktv2_id === v ? '' : p.ktv2_id })) }}>
-                <option value="">-- Chưa giao --</option>{techs.map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                <option value="">-- Chưa giao --</option>{techs.map(u => <option key={u.id} value={u.id}>{u.full_name}{u.is_active === false ? ' (Ngừng)' : ''}</option>)}
               </select>
             </div>
             <div className="space-y-1.5 lg:col-span-2"><label className={lbl}>Kỹ thuật viên (kèm)</label>
               <select className={inp} value={form.ktv2_id} onChange={e => set('ktv2_id', e.target.value)}>
-                <option value="">— Không —</option>{techs.filter(u => u.id !== form.ktv_id).map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                <option value="">— Không —</option>{techs.filter(u => u.id !== form.ktv_id).map(u => <option key={u.id} value={u.id}>{u.full_name}{u.is_active === false ? ' (Ngừng)' : ''}</option>)}
               </select>
             </div>
           </div>

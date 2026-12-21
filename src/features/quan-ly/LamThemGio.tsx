@@ -17,7 +17,7 @@ import {
   type OtRow,
 } from '@/lib/ot'
 
-type User = { id: string; full_name: string; role: string }
+type User = { id: string; full_name: string; role: string; is_active?: boolean }
 
 const thangLabel = (ym: string) => {
   const [y, m] = ym.split('-')
@@ -689,11 +689,13 @@ export default function LamThemGio() {
                       className={inp}
                     >
                       <option value="">-- Chọn nhân viên --</option>
-                      {users.map(u => (
-                        <option key={u.id} value={u.id}>
-                          {u.full_name}
-                        </option>
-                      ))}
+                      {users
+                        .filter(u => u.is_active !== false || u.id === form.nhan_vien_id)
+                        .map(u => (
+                          <option key={u.id} value={u.id}>
+                            {u.full_name}{u.is_active === false ? ' (Ngừng)' : ''}
+                          </option>
+                        ))}
                     </select>
                   </>
                 ) : (
@@ -720,7 +722,9 @@ export default function LamThemGio() {
                       {users.length === 0 ? (
                         <div className="col-span-2 text-xs text-slate-400 text-center py-2">Đang tải danh sách KTV…</div>
                       ) : (
-                        users.map(u => {
+                        users
+                          .filter(u => u.is_active !== false || form.nhan_vien_ids.includes(u.id))
+                          .map(u => {
                           const checked = form.nhan_vien_ids.includes(u.id)
                           return (
                             <label

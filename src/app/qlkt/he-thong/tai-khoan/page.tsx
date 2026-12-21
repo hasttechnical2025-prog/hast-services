@@ -6,11 +6,11 @@ import { UserManagementTool } from '@/features/he-thong/UserManagementTool'
 
 // Hệ thống › Tài khoản (chỉ admin). Quản lý KTV & nhân viên + role.
 export default function TaiKhoanPage() {
-  const { users, refetchAll } = useShared()
+  const { users, refetchUsers } = useShared()
   const { notify, toastNode } = useToast()
   return (
     <AdminGuard>
-      <UserManagementTool users={users} onUpdateSuccess={refetchAll} showNotification={notify} />
+      <UserManagementTool users={users} onUpdateSuccess={refetchUsers} showNotification={notify} />
       {toastNode}
     </AdminGuard>
   )
