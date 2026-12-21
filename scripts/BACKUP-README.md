@@ -1,9 +1,13 @@
 # Sao lưu Database về PC (local backup)
 
-App **không dùng Supabase Storage** → toàn bộ dữ liệu nằm trong Postgres. Chỉ cần `pg_dump` là sao lưu trọn vẹn.
+App **không dùng Supabase Storage** → toàn bộ dữ liệu (~59 bảng `soct_*`) nằm trong schema `public` của Postgres. Script dùng `pg_dump -Fc -n public` là sao lưu trọn vẹn và khôi phục sạch không vướng schema nội bộ của Supabase (`auth`/`storage`/`vault`).
 Backup lưu ở `App So Cong tac/backups/` (đã gitignore — **không** commit). Chạy tự động **hàng tuần** qua Task Scheduler.
 
-> ⚠️ Ngoài database, hãy **tự lưu riêng** các secret ở Vercel (SESSION_SECRET, SUPABASE_SERVICE_ROLE_KEY, TELEGRAM_BOT_TOKEN, GEMINI_API_KEY, CRON_SECRET…) vào trình quản lý mật khẩu — chúng KHÔNG nằm trong dump.
+> ⚠️ Ngoài database, hãy **tự lưu riêng** các biến môi trường / secret ở Vercel vào trình quản lý mật khẩu — chúng KHÔNG nằm trong dump:
+> - **Lõi & phiên**: `SESSION_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `CRON_SECRET`, `WEBHOOK_SECRET`
+> - **Telegram & AI**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_GROUP_CHAT_ID`, `GEMINI_API_KEY`
+> - **Web Push (VAPID)**: `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
+> - **Google Sheets & Chấm công**: `GOOGLE_SA_EMAIL`, `GOOGLE_SA_PRIVATE_KEY`, `CHAMCONG_SUPABASE_URL`, `CHAMCONG_SERVICE_ROLE_KEY`, `CHAMCONG_SYNC_URL`, `CHAMCONG_SYNC_SECRET`
 
 ---
 
@@ -61,7 +65,7 @@ Giữ **8 bản gần nhất** + **1 bản/tháng cho 6 tháng gần nhất**; b
 
 Khôi phục vào **1 project Supabase TEST** (hoặc Postgres local) — **đừng** restore đè lên DB đang chạy trừ khi thực sự cần:
 ```powershell
-& "C:\Program Files\PostgreSQL\17\bin\pg_restore.exe" `
+& "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe" `
   --dbname="postgresql://postgres.<REF-TEST>:[MẬT-KHẨU]@<host-test>:5432/postgres" `
   --clean --if-exists --no-owner --no-privileges `
   "D:\Claude Code\App So Cong tac\backups\soct_YYYYMMDD_HHmm.dump"

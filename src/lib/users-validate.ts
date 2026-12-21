@@ -85,6 +85,9 @@ export function validatePassword(
   if (trimmed.length < 6) {
     return { ok: false, error: 'Mật khẩu phải từ 6 ký tự trở lên.' }
   }
+  if (trimmed.length > 128) {
+    return { ok: false, error: 'Mật khẩu tối đa 128 ký tự.' }
+  }
   return { ok: true, value: trimmed }
 }
 

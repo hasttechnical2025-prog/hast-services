@@ -36,6 +36,7 @@ describe('users-validate', () => {
     expect(validatePassword('      ', true).ok).toBe(false)
     expect(validatePassword('      ', false).ok).toBe(false)
     expect(validatePassword('12345', true).ok).toBe(false)
+    expect(validatePassword('a'.repeat(129), true).ok).toBe(false)
     expect(validatePassword('  123456  ', true)).toEqual({ ok: true, value: '123456' })
     expect(validatePassword('', false)).toEqual({ ok: true, value: null })
     expect(validatePassword(undefined, false)).toEqual({ ok: true, value: null })

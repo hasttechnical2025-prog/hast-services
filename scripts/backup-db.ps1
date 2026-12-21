@@ -1,4 +1,4 @@
-# Sao lưu database Supabase (pg_dump -Fc) về <app>/backups, có xoay vòng.
+﻿# Sao lưu database Supabase (pg_dump -Fc -n public) về <app>/backups, có xoay vòng.
 # Dùng cho Task Scheduler (chạy HÀNG TUẦN). Xem hướng dẫn: scripts/BACKUP-README.md
 #
 # Chuỗi kết nối để trong scripts/.backup-conn (1 dòng, ĐÃ gitignore) -> KHÔNG hardcode secret vào script.
@@ -16,24 +16,44 @@ if (-not (Test-Path $connFile)) {
 $conn = (Get-Content $connFile -Raw).Trim()
 if (-not $conn) { Write-Error "File $connFile rỗng."; exit 1 }
 
-# --- Tìm pg_dump ---
+# --- Tìm pg_dump (ưu tiên PATH, sau đó chọn bản PostgreSQL số lớn nhất) ---
 $pgDump = $null
 if (Get-Command pg_dump -ErrorAction SilentlyContinue) {
   $pgDump = 'pg_dump'
 } else {
   $cand = Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\pg_dump.exe' -ErrorAction SilentlyContinue |
-          Sort-Object FullName -Descending | Select-Object -First 1
+          Sort-Object {
+            $ver = $_.Directory.Parent.Name -replace '\D', ''
+            if ($ver) { [int]$ver } else { 0 }
+          } -Descending |
+          Select-Object -First 1
   if ($cand) { $pgDump = $cand.FullName }
 }
 if (-not $pgDump) { Write-Error "Không tìm thấy pg_dump. Cài PostgreSQL client trước (xem BACKUP-README.md)."; exit 1 }
 
-# --- Chạy dump ---
+# --- Chạy dump vào file tạm (.tmp), chỉ đổi tên thành .dump khi thành công & dung lượng > 0 ---
 New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd_HHmm'
 $out   = Join-Path $backupDir "soct_$stamp.dump"
+$tmp   = "$out.tmp"
 
-& $pgDump --dbname=$conn -Fc --no-owner --no-privileges -f $out
-if ($LASTEXITCODE -ne 0) { Write-Error "pg_dump lỗi (exit $LASTEXITCODE)."; exit 1 }
+try {
+  # Chỉ dump schema `public` (toàn bộ bảng soct_*, view, function, trigger của app).
+  # Tránh dump schema nội bộ của Supabase (auth/storage/realtime/vault) gây lỗi phân quyền khi pg_restore.
+  & $pgDump --dbname=$conn -Fc -n public --no-owner --no-privileges -f $tmp
+  if ($LASTEXITCODE -ne 0) {
+    throw "pg_dump lỗi (exit $LASTEXITCODE)."
+  }
+  if (-not (Test-Path $tmp) -or (Get-Item $tmp).Length -le 0) {
+    throw "File backup rỗng (0 byte)."
+  }
+  Move-Item -Path $tmp -Destination $out -Force
+} catch {
+  if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+  Write-Error $_
+  exit 1
+}
+
 $mb = [math]::Round((Get-Item $out).Length / 1MB, 2)
 Write-Host "OK: $out ($mb MB)"
 
