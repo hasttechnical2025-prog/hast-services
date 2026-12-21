@@ -5,6 +5,8 @@ import { broadcastJobsChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 // Ghi nhận tiền khách thanh toán theo SỐ HÓA ĐƠN (cộng dồn). Nếu `chuyen` = true thì đồng thời
 // chuyển tất cả phiếu của hóa đơn đó sang 'Đã thanh toán'. Admin có thể `reset` về 0.
@@ -73,8 +75,8 @@ export async function POST(request: Request) {
     await logAudit(session, 'Ghi nhận thanh toán', `HĐ ${so_hoa_don}: +${themRaw.toLocaleString('vi-VN')} → ${daThu.toLocaleString('vi-VN')}${body.chuyen ? ' (đã đủ, chuyển Đã thanh toán)' : ''}`)
     await broadcastJobsChanged()
     return NextResponse.json({ success: true, da_thu: daThu })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error hd-thu:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi ghi nhận thanh toán' }, { status: 500 })
   }
 }

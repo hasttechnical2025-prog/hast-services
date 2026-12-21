@@ -5,6 +5,8 @@ import { broadcastJobsChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 // PUT { ticket_ids: string[] }: đóng dấu "đã xuất M-invoice" cho các phiếu (sau khi kthc bấm
 // Xuất M-invoice). CHỈ kế toán (admin/kthc). Hàm SQL stamp_minvoice ghi now() + tăng minvoice_lan,
@@ -25,8 +27,8 @@ export async function PUT(request: Request) {
     await logAudit(session, 'Đóng dấu xuất M-invoice', `${ids.length} phiếu`)
     await broadcastJobsChanged()
     return NextResponse.json({ success: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error stamp minvoice:', error)
-    return NextResponse.json({ error: error?.message || 'Lỗi đóng dấu M-invoice' }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi đóng dấu M-invoice' }, { status: 500 })
   }
 }

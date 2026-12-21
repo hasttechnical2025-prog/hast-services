@@ -1,316 +1,377 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
-import { AlertCircle, CheckCircle, Clock, ArrowRight, User, Users, Hash, CheckSquare, Layers, FileText, RefreshCw, Landmark, Download, Upload, Info, Send, Lock, LockOpen, Scissors } from "lucide-react"
-import { SearchInput, DateRangeField, fmtMoneyDec } from "@/ui"
+import { AlertCircle, CheckCircle, Clock, User, Users, CheckSquare, Layers, FileText, RefreshCw, Landmark, Download, Upload, Info, Send, Lock, LockOpen, Scissors } from "lucide-react"
+import { SearchInput, DateRangeField } from "@/ui"
 import { exportRowsToExcel } from "@/lib/excel"
 import {
   aggVatTu,
   tenHangKeToan,
-  lineMath,
   calcInvoiceTotals,
-  solveUnitPriceFromAfterVat,
   checkInvoicePreflight,
-  INVOICE_MAX_DECIMALS,
   type AggVatTuRow,
 } from "@/lib/invoice-math"
+import { currentYmVN, todayIsoVN } from "@/lib/bao-tri"
+import { DATA_EVENT, JOBS_TOPIC, LENHXUAT_TOPIC } from "@/lib/realtime"
+import { useRealtimeRefetch } from "@/lib/useRealtime"
 import InvoiceAssistantModal, { type SaveBatchItem, type PendingHandoverDraft } from "./InvoiceAssistantModal"
+import InvoiceSheet from "./InvoiceSheet"
+import {
+  type Ticket,
+  type GroupedCard,
+  type KdTicket,
+  type KdExportRow,
+  type FastPayResult,
+  type BankReconcileResult,
+  type BankReconcileMatch,
+  type BankTx,
+  sellerFromCfg,
+  fmtDate,
+  fmtVnd,
+  parseMoney,
+  fmtMoneyInput,
+  norm,
+  daysSince,
+  cardLamTron,
+  cardTotals,
+  cardTong,
+  cardMinvoiceExported,
+  cardMinvoicePending,
+  soDonHangCard,
+  canSelectCard,
+  cardKhachTen,
+  getColumnCards,
+  groupByHd,
+  checkSelectedCardsForGop,
+  planGopHetTheoKhach,
+} from "./kanban-helpers"
+import {
+  exportHangHoaExcel,
+  parseHangHoaExcel,
+  exportMinvoiceExcel,
+  exportCongNoExcel,
+  parseMinvoiceReportExcel,
+  parseFastThanhToanExcel,
+  parseBankStatementExcel,
+  normalizeCustKey,
+} from "./kanban-excel"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import MonthField from "@/components/MonthField"
 import DateField from "@/components/DateField"
 import ThuTienPanel from "@/components/ThuTienPanel"
-import { supabase } from "@/lib/supabase"
-import { docSoTien } from "@/lib/report/bao-gia"
 
-// Thông tin NGƯỜI BÁN mặc định trên hóa đơn (dùng khi admin chưa nhập config hd_ban_*).
-// Lấy từ mẫu hóa đơn M-invoice (CTCP Siêu Thanh Hà Nội). Admin sửa ở Cài đặt hệ thống.
-const HD_BAN_DEFAULT = {
-  ten: 'CÔNG TY CỔ PHẦN SIÊU THANH HÀ NỘI',
-  mst: '0100233103',
-  dia_chi: 'Số 5, phố Nguyễn Ngọc Vũ, Phường Thanh Xuân, Thành phố Hà Nội, Việt Nam',
-  dien_thoai: '02438223888',
-  email: 'sieuthanh@sieuthanh.com.vn',
-  stk1: '0671100009007 - Ngân hàng TMCP Quân Đội - Chi nhánh Hoàn Kiếm',
-  stk2: '0011000025298 - Ngân hàng TMCP Ngoại thương Việt Nam – Chi nhánh SGD',
+type KanbanColumnState = 'Chờ xuất HĐ' | 'Đang xử lý HĐ' | 'Đã lên hóa đơn' | 'Đã thanh toán'
+
+interface KanbanCardColumnProps {
+  cards: GroupedCard[]
+  state: KanbanColumnState
+  kdNodes: React.ReactNode
+  kdCount: number
+  role: string
+  currentUserId?: string
+  isKeToan: boolean
+  selCot1: Record<string, boolean>
+  gopBusy: boolean
+  onToggleSelect: (cardId: string) => void
+  onDragStart: (e: React.DragEvent, cardData: { id?: string; ids?: string[]; currentState: string }) => void
+  onDrop: (e: React.DragEvent, targetState: KanbanColumnState) => void
+  onOpenCard: (card: GroupedCard) => void
+  onToggleLock: (card: GroupedCard) => void
+  onExportMinvoiceCard: (card: GroupedCard) => void
+  onRecallCard: (card: GroupedCard) => void
+  onTachTicket: (ticketId: string) => void
+  onExportDntt: (soHd: string) => void
 }
 
-type VatTu = {
-  id: string
-  ma_hang: string
-  so_luong: number
-  don_gia: number
-  vat: number
-  thanh_tien: number
-  hoa_don: boolean
-  da_tra: boolean
-  ten_hang_hd?: string | null // tên ghi đè cho riêng dòng phiếu
-  ten_hd?: string             // tên hiển thị đã giải quyết ưu tiên (server tính)
-  thu_tu?: number             // thứ tự dòng (kéo-thả sắp xếp ở cột "Chờ lên hóa đơn")
-  don_vi_tinh?: string | null // ĐVT (Tháng/Bản/Chiếc… cho phiếu Thuê/CPC; mặc định "Cái")
-  soct_kho_hang: { ten_hang: string } | null
-}
+function KanbanCardColumn({
+  cards,
+  state,
+  kdNodes,
+  kdCount,
+  role,
+  currentUserId,
+  isKeToan,
+  selCot1,
+  gopBusy,
+  onToggleSelect,
+  onDragStart,
+  onDrop,
+  onOpenCard,
+  onToggleLock,
+  onExportMinvoiceCard,
+  onRecallCard,
+  onTachTicket,
+  onExportDntt,
+}: KanbanCardColumnProps) {
+  const fmtDm = (s: string | null | undefined) => {
+    if (!s) return '—'
+    const p = String(s).slice(0, 10).split('-')
+    return p.length === 3 ? `${p[2]}/${p[1]}` : '—'
+  }
+  const fmtFull = (lbl: string, s: string | null | undefined) =>
+    `${lbl}: ${s ? fmtDate(String(s).slice(0, 10)) : '#N/A'}`
 
-type Customer = {
-  id: string
-  ten_khach_hang: string
-  loai_hd?: string | null
-  dia_chi: string
-  ma_so_thue: string | null
-  email_ke_toan: string | null
-  ma_khach_cum: string | null
-  soct_khach_cum?: {
-    ten_khach_hang: string
-    dia_chi: string | null
-    ma_so_thue: string | null
-    ma_qhns: string | null
-    email_ke_toan: string | null
-  } | null
-}
-
-type Ticket = {
-  id: string
-  ngay: string
-  ma_may: string
-  id_khach_hang: string
-  loai_cong_viec: string
-  km: number
-  ket_qua: string
-  report: string | null
-  ghi_chu: string
-  mien_phi?: boolean // phiếu xuất MIỄN PHÍ (MF) — vật tư máy thuê/CPC
-  ktv_id: string | null
-  ktv2_id: string | null
-  so_luong: number
-  created_by: string
-  da_nop_phieu: boolean
-  trang_thai_hd: 'Chờ xuất HĐ' | 'Đang xử lý HĐ' | 'Đã lên hóa đơn' | 'Đã thanh toán'
-  so_hoa_don: string | null
-  ngay_xuat_hd?: string | null
-  thanh_toan_luc?: string | null // mốc NGÀY THU (chuyển sang 'Đã thanh toán') — kỳ Cột 4 dựa vào đây
-  ban_giao_kt_luc?: string | null // mốc office bàn giao kế toán (vào cột 2)
-  so_tien_da_thu?: number // đã thu theo số hóa đơn (công nợ phải thu)
-  dntt_luc?: string | null // lần xuất ĐNTT gần nhất (thời điểm)
-  so_dntt?: string | null
-  dntt_lan?: number // số lần đã xuất ĐNTT
-  lam_tron?: number // khoản làm tròn tổng sau thuế (đồng, cho phép âm)
-  tach_rieng?: boolean // (cũ) đẩy LẺ sang kế toán — thay bằng hd_lo; giữ để không vỡ phiếu cũ
-  hd_lo?: string | null // "lô đẩy Kanban": các phiếu cùng 1 lần đẩy từ Công nợ -> 1 thẻ = 1 hóa đơn
-  ten_khach_hd?: string | null // tên người mua ghi đè trên hóa đơn (bảng kê gộp Thuê/CPC = tên hợp đồng)
-  nguon?: string | null // 'thue_cpc' = phiếu sinh từ bảng kê Thuê/CPC (mỗi phiếu = 1 thẻ riêng)
-  ly_do_tra?: string | null // lý do kế toán trả phiếu về Cột 1 (thiếu/sai thông tin lên HĐ)
-  minvoice_luc?: string | null // lần xuất M-invoice gần nhất (NULL = chưa xuất) — chống xuất trùng
-  minvoice_lan?: number // số lần đã xuất M-invoice
-  nguoi_xuat?: { full_name: string } | null // người lập hóa đơn (kế toán bấm Hoàn tất)
-  khoa_boi?: string | null // KHÓA Cột 1: user đang giữ phiếu (NULL=chưa khóa)
-  khoa_luc?: string | null // thời điểm khóa (giờ VN) — chỉ tham khảo
-  nguoi_tao?: { full_name: string } | null // người đẩy (created_by) — cho hộp xác nhận "phiếu đồng nghiệp"
-  nguoi_khoa?: { full_name: string } | null // tên người đang khóa — cho tooltip/toast
-  _co_mau?: boolean // khách có mẫu tên/giá đã lưu (để hiện nút "Áp mẫu khách")
-  _co_gia_goc?: boolean // phiếu có bản chụp vật tư gốc trước khi sửa trên Kanban (mig 117)
-  soct_khach_hang: Customer | null
-  soct_users: { full_name: string } | null
-  soct_chi_tiet_vat_tu: VatTu[]
-}
-
-type GroupedCard = {
-  id: string // khachHangId
-  customer: Customer | null
-  tickets: Ticket[]
-  trang_thai_hd: string
-}
-
-// Thẻ nguồn KINH DOANH (lệnh xuất hàng) — shape SẠCH RIÊNG từ /api/admin/lenh-xuat?kanban=1.
-// KHÔNG trộn vào Ticket kỹ thuật; component vẽ nhánh render riêng để không đụng path kỹ thuật.
-type KdLine = { stt: number; ma_hang: string | null; ten_hang: string | null; ten_hang_hd: string | null; dvt: string | null; so_luong: number; don_gia: number; vat: number; thanh_tien: number }
-type KdTicket = {
-  id: string; nguon: 'lenh_xuat'
-  so_lenh: string | null; ngay: string; so_hop_dong: string | null
-  ten_khach_hang: string; dia_chi: string | null; ma_so_thue: string | null; email_nhan_hd?: string | null
-  nguoi_kinh_doanh_id: string | null; nguoi_kd_ten: string
-  trang_thai_hd: string; so_hoa_don: string | null; ngay_xuat_hd: string | null; ly_do_tra: string | null
-  ban_giao_kt_luc: string | null; thanh_toan_luc: string | null
-  tach_rieng: boolean; lam_tron: number | null; ten_khach_hd: string | null
-  minvoice_luc: string | null; minvoice_lan: number
-  dntt_luc: string | null; so_dntt: string | null; dntt_lan: number
-  lines: KdLine[]; tong_truoc_vat: number; tong_sau_vat: number
-  da_thu: number; cho_duyet: number
-}
-
-const fmtDate = (s: string) => {
-  if (!s) return ''
-  const d = new Date(s)
-  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
-}
-
-const fmtVnd = (x: number) => Math.round(x || 0).toLocaleString('vi-VN')
-const parseMoney = (s: any) => Number(String(s ?? '').replace(/\D/g, '')) || 0
-const fmtMoneyInput = (s: any) => { const n = String(s ?? '').replace(/\D/g, ''); return n ? Number(n).toLocaleString('vi-VN') : '' }
-const norm = (s: any) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
-// Số ngày kể từ ngày xuất hóa đơn (tính tuổi nợ đọng ở cột Chờ thanh toán).
-const daysSince = (d: any): number | null => { if (!d) return null; const t = new Date(d).getTime(); return isNaN(t) ? null : Math.max(0, Math.floor((Date.now() - t) / 86400000)) }
-// Tổng khoản làm tròn của một nhóm phiếu (đồng, cho phép âm) — cộng vào tổng sau thuế.
-const cardLamTron = (tickets: Ticket[]) => tickets.reduce((s, t) => s + (Number(t.lam_tron) || 0), 0)
-// Thẻ ĐÃ XUẤT M-invoice = mọi phiếu trong thẻ đều có dấu minvoice_luc (xuất theo cả thẻ).
-const cardMinvoiceExported = (tickets: Ticket[]) => tickets.length > 0 && tickets.every(t => !!t.minvoice_luc)
-// Thẻ CHỜ ĐỐI CHIẾU = đã xuất file nhưng CHƯA có số HĐ thật -> nuôi banner đếm + badge cảnh báo.
-const cardMinvoicePending = (tickets: Ticket[]) => cardMinvoiceExported(tickets) && !tickets.some(t => t.so_hoa_don)
-
-// 32 cột đúng mẫu import M-invoice (Sheet1). GIỮ NGUYÊN thứ tự & chữ (kể cả lỗi chính tả gốc).
-const MINV_HEADERS = ['Ký hiệu(*)', 'Số đơn hàng(*)', 'Ngày hoá đơn(*)', 'Đơn vị tiền tệ(*)', 'Tên người mua', 'Mã Người mua', 'Tên đơn vị mua', 'Mã số thuê', 'Địa chỉ(*)', 'HTTT(*)', 'Email', 'Tỷ giá(*)', 'STK Người mua', 'Ngân hàng Người mua', 'Tính chất(*)', 'Số thứ tự(*)', 'Mã hàng', 'Tên hàng(*)', 'Đơn vị tính', 'Số lượng', 'Đơn giá', 'Thành tiền trước thuế(*)', 'PT chiết khấu', 'Tiền CK', 'Thuế(*)', 'Tiền thuế(*)', 'Tổng tiền(*)', 'Căn cước công dân', 'Mã đơn vị quan thệ ngân sách', 'Số hộ chiếu', 'Mã cửa hàng', 'Tên cửa hàng']
-
-// Dựng các dòng M-invoice cho MỘT hóa đơn (1 nhóm phiếu). Thông tin khách + ngày chỉ ở dòng đầu;
-// Ký hiệu + Số đơn hàng ở mọi dòng (khóa gom). KHÔNG áp làm tròn (M-invoice tự tính, kthc sửa tay).
-function buildMinvoiceRows(tickets: Ticket[], kyHieu: string, ngayHD: Date, soDonHang: string): any[][] {
-  const kh = tickets[0]?.soct_khach_hang
-  const cum = kh?.soct_khach_cum
-  // Tên người mua: ghi đè (ten_khach_hd, VD bảng kê gộp Thuê/CPC) > cụm > khách lẻ.
-  const tenDonVi = tickets[0]?.ten_khach_hd || (cum ? (cum.ten_khach_hang || '') : (kh?.ten_khach_hang || ''))
-  const mst = (cum ? cum.ma_so_thue : kh?.ma_so_thue) || ''
-  const diaChi = (cum ? cum.dia_chi : kh?.dia_chi) || ''
-  const email = (cum ? cum.email_ke_toan : kh?.email_ke_toan) || ''
-  // Mã đơn vị QHNS: chỉ có ở cụm (đơn vị hưởng ngân sách). Khách lẻ không có.
-  const maQhns = (cum ? cum.ma_qhns : '') || ''
-  const items = aggVatTu(tickets.flatMap(t => t.soct_chi_tiet_vat_tu || []))
-  return items.map((it, idx) => {
-    const thanhTien = Math.round(it.so_luong * it.don_gia)
-    const tienThue = Math.round(it.so_luong * it.don_gia * (Number(it.vat) || 0) / 100)
-    const row = new Array(32).fill('')
-    // Mọi dòng: Ký hiệu, Số đơn hàng, Ngày HĐ, HTTT (M-invoice BẮT BUỘC Ngày + HTTT ở MỌI dòng).
-    row[0] = kyHieu; row[1] = soDonHang; row[2] = ngayHD; row[9] = 'TM/CK'
-    if (idx === 0) {                                // chỉ dòng đầu: các trường đầu HĐ + khách còn lại
-      row[3] = 'VND'; row[11] = 1
-      // Tên đơn vị mua IN HOA (chuẩn hóa đơn); địa chỉ giữ chữ thường như nhập.
-      row[6] = tenDonVi.toUpperCase(); row[7] = mst; row[8] = diaChi; row[10] = email
-      row[28] = maQhns                              // cột 29: Mã đơn vị quan (thệ) ngân sách
-    }
-    row[14] = 1; row[15] = idx + 1                  // Tính chất=hàng hoá; STT
-    row[16] = it.ma_hang; row[17] = tenHangKeToan(it.ten_hang, it.ma_hang, it.ghepMa); row[18] = it.dvt || 'Cái'
-    row[19] = it.so_luong; row[20] = it.don_gia
-    row[21] = thanhTien; row[22] = 0; row[23] = 0
-    row[24] = Number(it.vat) || 0; row[25] = tienThue; row[26] = thanhTien + tienThue
-    return row
-  })
-}
-
-// ===== Bản xem trước HÓA ĐƠN dùng CHUNG (kỹ thuật + KD/lệnh xuất) =====
-// Dựng tờ HĐ GTGT theo mẫu M-invoice. Nhận shape đã chuẩn hóa: tên hàng đã giải quyết sẵn
-// (kỹ thuật ghép "Tên - Mã"; KD dùng tên kinh doanh). 1 nguồn chân lý cho giao diện hóa đơn.
-type InvSeller = { ten: string; mst: string; dia_chi: string; dien_thoai: string; email: string; stk1: string; stk2: string }
-type InvBuyer = { ten: string; dia_chi: string; mst: string; ma_qhns?: string }
-type InvItem = { ten: string; dvt: string; so_luong: number; don_gia: number; vat: number }
-function InvoiceSheet({ seller, buyer, items, kyHieu, lamTron = 0 }: { seller: InvSeller; buyer: InvBuyer; items: InvItem[]; kyHieu: string; lamTron?: number }) {
-  const Dash = ({ w = 120 }: { w?: number }) => <span style={{ display: 'inline-block', width: w, borderBottom: '1px dotted #94a3b8', height: '0.85em', verticalAlign: 'middle' }} />
-  const totals = calcInvoiceTotals(items, lamTron)
-  const congTien = totals.truocVat
-  const tienThue = totals.tienVat
-  const tong = totals.tong
-  const vatRates = [...new Set(items.filter(it => (Number(it.don_gia) || 0) > 0).map(it => Number(it.vat) || 0))]
-  const multiVat = vatRates.length > 1
-  const thueSuat = vatRates.length ? vatRates[0] : 0
-  const bTen = String(buyer.ten || '').trim().toUpperCase()
-  const bDC = String(buyer.dia_chi || '').trim()
-  const bMST = String(buyer.mst || '').trim()
-  const bQhns = String(buyer.ma_qhns || '').trim()
   return (
-    <div className="mx-auto bg-white border-[3px] border-double border-[#2f6db5] shadow-sm" style={{ maxWidth: 760, fontFamily: '"Times New Roman", Times, serif', color: '#0f172a' }}>
-      <div className="p-5 space-y-2 text-[12.5px] leading-relaxed">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="w-1/4" />
-          <div className="flex-1 text-center">
-            <div className="text-[#c0122b] font-bold text-lg leading-tight">HÓA ĐƠN GIÁ TRỊ GIA TĂNG</div>
-            <div className="italic t2 text-slate-500">(Bản thể hiện của hóa đơn điện tử)</div>
-            <div className="text-[12px] mt-0.5">Ngày <Dash w={34} /> tháng <Dash w={34} /> năm <Dash w={40} /></div>
-            <div className="text-[12px]"><span className="text-[#2f6db5] font-semibold">Mã của cơ quan thuế:</span> <Dash w={130} /></div>
-          </div>
-          <div className="w-1/4 text-[12px] text-right">
-            <div>Ký hiệu: <b>{kyHieu ? kyHieu.toUpperCase() : <Dash w={60} />}</b></div>
-            <div>Số: <Dash w={50} /></div>
-          </div>
+    <div
+      onDragOver={e => e.preventDefault()}
+      onDrop={e => onDrop(e, state)}
+      className="flex-1 overflow-y-auto p-3 space-y-3 bg-slate-50 min-h-[500px] max-h-[700px] rounded-b-xl border-t border-slate-100"
+    >
+      {cards.length === 0 && kdCount === 0 ? (
+        <div className="text-center py-12 text-xs text-slate-400 italic">
+          Trống
         </div>
-        {/* Người bán */}
-        <div className="border-t border-dashed border-slate-300 pt-2">
-          <div><span className="text-[#2f6db5] font-bold">Đơn vị bán hàng: </span><b>{seller.ten}</b></div>
-          <div><span className="text-[#2f6db5] font-semibold">Mã số thuế: </span><b>{seller.mst}</b></div>
-          <div><span className="text-slate-600">Địa chỉ: </span>{seller.dia_chi}</div>
-          <div><span className="text-slate-600">Điện thoại: </span>{seller.dien_thoai}<span className="ml-6 text-slate-600">Email: </span>{seller.email}</div>
-          {seller.stk1 && <div><span className="text-slate-600">Số tài khoản: </span>{seller.stk1}</div>}
-          {seller.stk2 && <div><span className="text-slate-600">Số tài khoản: </span>{seller.stk2}</div>}
-        </div>
-        {/* Người mua */}
-        <div className="border-t border-dashed border-slate-300 pt-2">
-          <div><span className="text-slate-600">Họ và tên người mua hàng: </span><Dash w={150} /></div>
-          <div><span className="text-[#2f6db5] font-semibold">Tên đơn vị: </span>{bTen ? <b>{bTen}</b> : <span className="text-rose-600 font-bold">⚠ Thiếu tên đơn vị</span>}</div>
-          <div><span className="text-slate-600">Địa chỉ: </span>{bDC || <span className="text-rose-600 font-bold">⚠ Thiếu địa chỉ</span>}</div>
-          <div><span className="text-slate-600">Số tài khoản: </span><Dash w={90} /><span className="ml-6 text-slate-600">Tại: </span><Dash w={90} /></div>
-          <div><span className="text-slate-600">Hình thức thanh toán: </span>TM/CK<span className="ml-6 text-[#2f6db5] font-semibold">Mã số thuế: </span>{bMST ? <b>{bMST}</b> : <span className="text-rose-600 font-bold">⚠ Thiếu MST</span>}</div>
-          {/* Mã đơn vị QHNS: trống là hợp lệ với DN thường -> KHÔNG tô đỏ cảnh báo. */}
-          <div><span className="text-slate-600">Mã đơn vị QHNS: </span>{bQhns && <b>{bQhns}</b>}</div>
-        </div>
-        {/* Bảng hàng hóa */}
-        <table className="w-full border-collapse text-[12px] mt-1">
-          <thead>
-            <tr className="bg-[#eaf1fb] text-[#2f6db5] [&>th]:border [&>th]:border-[#9fbfe4] [&>th]:px-1.5 [&>th]:py-1 [&>th]:font-semibold">
-              <th className="w-8">STT</th><th>Tên hàng hóa, dịch vụ</th><th className="w-14">ĐVT</th><th className="w-16">Số lượng</th><th className="w-24">Đơn giá</th><th className="w-28">Thành tiền</th>
-            </tr>
-          </thead>
-          <tbody className="[&>tr>td]:border [&>tr>td]:border-[#9fbfe4] [&>tr>td]:px-1.5 [&>tr>td]:py-1 align-top">
-            {items.map((it, i) => {
-              const tt = lineMath(it.so_luong, it.don_gia, it.vat).thanhTien
-              const dvt0 = !String(it.dvt || '').trim(), gia0 = (Number(it.don_gia) || 0) === 0, sl0 = (Number(it.so_luong) || 0) === 0
-              return (
-                <tr key={i}>
-                  <td className="text-center">{i + 1}</td>
-                  <td>{it.ten}</td>
-                  <td className={`text-center ${dvt0 ? 'text-rose-600 font-semibold' : ''}`}>{String(it.dvt || '').trim() || '(trống)'}</td>
-                  <td className={`text-center ${sl0 ? 'text-rose-600 font-semibold' : ''}`}>{it.so_luong}</td>
-                  <td className={`text-right ${gia0 ? 'text-rose-600 font-semibold' : ''}`}>{fmtMoneyDec(it.don_gia, INVOICE_MAX_DECIMALS)}</td>
-                  <td className="text-right">{fmtVnd(tt)}</td>
-                </tr>
-              )
-            })}
-            {items.length === 0 && <tr><td colSpan={6} className="text-center text-slate-400 italic py-3">Thẻ không có dòng hàng.</td></tr>}
-          </tbody>
-        </table>
-        {/* Tổng */}
-        <table className="w-full border-collapse text-[12px] border border-t-0 border-[#9fbfe4]">
-          <tbody className="[&>tr>td]:border [&>tr>td]:border-[#9fbfe4] [&>tr>td]:px-2 [&>tr>td]:py-1">
-            <tr>
-              <td colSpan={2}><div className="flex justify-end items-center gap-8"><span className="font-semibold">Cộng tiền hàng hóa, dịch vụ:</span><b className="w-32 text-right">{fmtVnd(congTien)}</b></div></td>
-            </tr>
-            <tr>
-              <td className="w-[45%]">Thuế suất GTGT: <b>{multiVat ? '(nhiều — phải tách HĐ)' : thueSuat + '%'}</b></td>
-              <td><div className="flex justify-end items-center gap-8"><span>Tiền thuế GTGT:</span><b className="w-32 text-right">{fmtVnd(tienThue)}</b></div></td>
-            </tr>
-            <tr>
-              <td colSpan={2}><div className="flex justify-end items-center gap-8"><span className="font-semibold">Tổng tiền thanh toán:</span><b className="w-32 text-right text-[#c0122b]">{fmtVnd(tong)}</b></div></td>
-            </tr>
-          </tbody>
-        </table>
-        {(Number(lamTron) || 0) !== 0 && <div className="t2 text-amber-700 italic mt-0.5">⚠ Đã làm tròn {lamTron > 0 ? '+' : ''}{fmtVnd(lamTron)} đ vào tổng — nhắc kế toán kiểm tra.</div>}
-        <div className="text-[12.5px]"><b>Số tiền bằng chữ:</b> <i>{docSoTien(tong).replace(/\s*\.\/\.\s*$/, '')}</i></div>
-        {/* Chữ ký */}
-        <div className="flex justify-between text-center pt-3 text-[12px]">
-          <div className="w-1/2"><div className="font-semibold">Người mua hàng</div><div className="italic t2 text-slate-500">(Chữ ký điện tử, Chữ ký số)</div></div>
-          <div className="w-1/2"><div className="font-semibold">Người bán hàng</div><div className="italic t2 text-slate-500">(Chữ ký điện tử, Chữ ký số)</div></div>
-        </div>
-      </div>
+      ) : (
+        cards.map((card) => {
+          const { truocVat, tong } = cardTotals(card.tickets, state !== 'Chờ xuất HĐ')
+          const count = card.tickets.length
+          const dragData = card.tickets.length > 1
+            ? { ids: card.tickets.map((t) => t.id), currentState: state }
+            : { id: card.tickets[0].id, currentState: state }
+          const selectableCot1 = state === 'Chờ xuất HĐ' && canSelectCard(card)
+          const selected = selectableCot1 && !!selCot1[card.id]
+          const laLo = state === 'Chờ xuất HĐ' && count > 1 && !!card.tickets[0]?.hd_lo
+
+          const cum = card.customer?.soct_khach_cum
+          const tenKh = card.tickets[0]?.ten_khach_hd || (cum ? (cum.ten_khach_hang || '') : (card.customer?.ten_khach_hang || 'Khách hàng lẻ'))
+          const mst = cum ? cum.ma_so_thue : card.customer?.ma_so_thue
+
+          const lockedBy = card.tickets[0]?.khoa_boi || null
+          const locked = !!lockedBy
+          const nguoiKhoa = card.tickets[0]?.nguoi_khoa?.full_name || 'người khác'
+          const daXuatMinv = cardMinvoiceExported(card.tickets)
+          const lockedByOther = role !== 'admin' && !!lockedBy && lockedBy !== currentUserId
+          const lyDoTra = state === 'Chờ xuất HĐ' ? card.tickets.find((t) => t.ly_do_tra)?.ly_do_tra : null
+          const allMF = card.tickets.every((t) => t.mien_phi)
+          const someMF = card.tickets.some((t) => t.mien_phi)
+          const loai = String(card.customer?.loai_hd || '').trim()
+          const loaiLbl = loai === 'Máy thuê' ? ' · Thuê' : loai === 'Máy CPC' ? ' · CPC' : ''
+
+          const t0 = card.tickets[0]
+          const bg = card.tickets.find((t) => t.ban_giao_kt_luc)?.ban_giao_kt_luc
+          const xh = t0.ngay_xuat_hd
+          const tt = t0.thanh_toan_luc
+          const lt = cardLamTron(card.tickets)
+
+          return (
+            <div
+              key={card.id}
+              draggable
+              onDragStart={e => onDragStart(e, dragData)}
+              onClick={() => onOpenCard(card)}
+              className={`bg-white border rounded-lg p-3 shadow-sm hover:shadow transition cursor-grab active:cursor-grabbing relative overflow-hidden hover:bg-slate-50/50 ${selected ? 'border-blue-500 ring-1 ring-blue-400' : 'border-slate-200'}`}
+            >
+              <div className={`absolute top-0 left-0 bottom-0 w-1 ${state === 'Chờ xuất HĐ' ? 'bg-blue-400' : state === 'Đang xử lý HĐ' ? 'bg-amber-400' : state === 'Đã lên hóa đơn' ? 'bg-emerald-500' : 'bg-indigo-500'}`}></div>
+
+              <div className="pl-1.5 space-y-2">
+                <div className="flex justify-between items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-slate-800 t1 leading-snug line-clamp-2">
+                      {tenKh}
+                    </div>
+                    {(state === 'Đang xử lý HĐ' || laLo) && card.tickets.length > 1 && (
+                      <span className="inline-block mt-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200" title="Lô gộp — xuất 1 hóa đơn cho cả nhóm phiếu này">Gộp {card.tickets.length} phiếu</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {selectableCot1 && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); onToggleSelect(card.id) }}
+                        title={selected ? 'Bỏ chọn thẻ' : 'Chọn thẻ để gộp'}
+                        aria-label={selected ? 'Bỏ chọn thẻ' : 'Chọn thẻ để gộp'}
+                        className={`p-1 rounded border transition ${selected ? 'text-blue-600 bg-blue-50 border-blue-300' : 'text-slate-400 border-slate-200 hover:text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        {selected ? <CheckSquare className="w-3.5 h-3.5" /> : <Layers className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
+                    {state === 'Chờ xuất HĐ' && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); onToggleLock(card) }}
+                        title={locked ? `Đang khóa bởi ${nguoiKhoa} — bấm để mở (chủ phiếu/admin)` : 'Khóa phiếu — đang làm dở, không cho người khác động'}
+                        aria-label={locked ? 'Mở khóa phiếu' : 'Khóa phiếu'}
+                        className={`p-1 rounded transition border ${locked ? 'text-blue-600 bg-blue-50 border-blue-200 hover:bg-blue-100' : 'text-slate-400 border-slate-200 hover:text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        {locked ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
+                    {state === 'Đang xử lý HĐ' && isKeToan && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); onExportMinvoiceCard(card) }}
+                        title={daXuatMinv ? 'Thẻ đã xuất — bấm để XUẤT LẠI (có xác nhận)' : 'Xuất riêng thẻ này ra file M-invoice'}
+                        className={`p-1 rounded transition border ${daXuatMinv ? 'text-amber-600 hover:text-amber-800 hover:bg-amber-50 border-amber-300' : 'text-blue-600 hover:text-blue-800 hover:bg-blue-50 border-blue-200'}`}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {(state === 'Chờ xuất HĐ' || role === 'admin') && (
+                      <button
+                        disabled={lockedByOther}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (lockedByOther) return
+                          onRecallCard(card)
+                        }}
+                        className={`px-1 py-0.5 rounded transition t3 font-bold shrink-0 border ${lockedByOther ? 'text-slate-300 border-slate-200 cursor-not-allowed' : 'text-red-500 hover:text-red-700 hover:bg-red-50 border-red-200'}`}
+                        title={lockedByOther ? `Đang khóa bởi ${nguoiKhoa} — không thu hồi được` : 'Thu hồi quay lại Công nợ'}
+                      >
+                        Thu hồi
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {mst && (
+                  <div className="t3 text-slate-400 font-mono">
+                    MST: {mst}
+                  </div>
+                )}
+                {lyDoTra && (
+                  <div className="t3 bg-rose-50 border border-rose-200 text-rose-700 rounded px-1.5 py-1 leading-snug">
+                    <b>KT trả lại:</b> {lyDoTra}
+                  </div>
+                )}
+                {someMF && (
+                  <div className="flex flex-wrap gap-1">
+                    {allMF
+                      ? <span className="t3 font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">MF{loaiLbl}</span>
+                      : <span className="t3 font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">MF một phần</span>}
+                    {allMF && tong > 0 && <span className="t3 font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-200" title="Đánh dấu MF nhưng vẫn có tiền — kiểm tra lại">⚠ có tiền</span>}
+                  </div>
+                )}
+                {state === 'Đang xử lý HĐ' && cardMinvoicePending(card.tickets) && (() => {
+                  const t = card.tickets.find(x => x.minvoice_luc)
+                  if (!t?.minvoice_luc) return null
+                  const d = new Date(new Date(t.minvoice_luc).getTime() + 7 * 3600 * 1000)
+                  const label = `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+                  const lan = Math.max(0, ...card.tickets.map(x => Number(x.minvoice_lan) || 0))
+                  return (
+                    <div className="t3 bg-amber-50 border border-amber-300 text-amber-800 rounded px-1.5 py-1 leading-snug" title="Đã xuất file M-invoice, chờ nhập số HĐ. Đối chiếu MISA rồi nhập số HĐ để chốt.">
+                      ⚠ Đã xuất M-inv {label}{lan > 1 ? ` (${lan}×)` : ''} — <b>chưa có số HĐ</b>
+                    </div>
+                  )
+                })()}
+              </div>
+
+              {laLo ? (
+                <div className="space-y-1">
+                  {card.tickets.map((t) => (
+                    <div key={t.id} className="flex items-center justify-between gap-2 t3 bg-slate-100 rounded px-2 py-1">
+                      <span className="font-medium text-slate-600 truncate">Phiếu {t.report || '—'}</span>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); onTachTicket(t.id) }}
+                        disabled={gopBusy}
+                        title="Tách phiếu này khỏi lô (lên hóa đơn riêng)"
+                        className="inline-flex items-center gap-1 shrink-0 text-slate-500 border border-slate-300 rounded px-1.5 py-0.5 hover:bg-white hover:text-slate-700 disabled:opacity-50"
+                      >
+                        <Scissors className="w-3 h-3" /> Tách
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex justify-between items-start gap-2 t3 text-slate-500">
+                  <span className="bg-slate-100 px-2 py-0.5 rounded font-medium leading-relaxed">
+                    {count > 1 ? `${count} phiếu: ${card.tickets.map((t) => t.report || '—').join(', ')}` : `Phiếu: ${t0.report || '—'}`}
+                  </span>
+                  <span className="font-mono text-slate-400 shrink-0">
+                    {count === 1 ? fmtDate(t0.ngay) : ''}
+                  </span>
+                </div>
+              )}
+
+              <div
+                className="mt-1 flex items-center gap-1 text-[9px] text-slate-400 font-medium"
+                title={[fmtFull('Bàn giao KT', bg), fmtFull('Lên hóa đơn', xh), fmtFull('Thanh toán', tt)].join('\n')}
+              >
+                <span className="inline-flex items-center gap-0.5"><Upload className="w-2.5 h-2.5" />{fmtDm(bg)}</span>
+                <span className="text-slate-300">›</span>
+                <span className="inline-flex items-center gap-0.5"><FileText className="w-2.5 h-2.5" />{fmtDm(xh)}</span>
+                <span className="text-slate-300">›</span>
+                <span className="inline-flex items-center gap-0.5"><Landmark className="w-2.5 h-2.5" />{fmtDm(tt)}</span>
+              </div>
+
+              <div className="pt-1.5 border-t border-dashed border-slate-100 flex justify-between items-end">
+                <div className="t3 text-slate-400">Thành tiền:</div>
+                <div className="text-right">
+                  <div className="text-xs font-bold text-slate-800">{fmtVnd(tong)} đ</div>
+                  <div className="text-[9px] text-slate-400 font-mono">Trước VAT: {fmtVnd(truocVat)}</div>
+                </div>
+              </div>
+
+              {state === 'Đang xử lý HĐ' && lt !== 0 && (
+                <div
+                  className="mt-1 flex items-center gap-1 t3 font-semibold text-red-600"
+                  title={`Tổng đã làm tròn. Vào MInvoice nhập ĐƠN GIÁ SAU THUẾ tay để tổng khớp ${fmtVnd(tong)}đ (MInvoice tự chia ngược trước thuế + 8%).`}
+                >
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Làm tròn {lt > 0 ? '+' : ''}{fmtVnd(lt)}đ. Cần kiểm tra.</span>
+                </div>
+              )}
+
+              {(state === 'Đã lên hóa đơn' || state === 'Đã thanh toán') && t0.so_hoa_don && (
+                <div className="mt-2 space-y-1">
+                  <div className={`border rounded px-2 py-1 t3 font-semibold flex items-center gap-1 ${state === 'Đã thanh toán' ? 'bg-indigo-50 text-indigo-800 border-indigo-100' : 'bg-emerald-50 text-emerald-800 border-emerald-100'}`}>
+                    <CheckCircle className="w-3.5 h-3.5" /> HĐ: {t0.so_hoa_don}
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); if (t0.so_hoa_don) onExportDntt(t0.so_hoa_don) }}
+                      className="t3 font-semibold px-2 py-0.5 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1"
+                      title="Xuất Đề nghị thanh toán (.docx)"
+                    >
+                      <FileText className="w-3 h-3" /> Xuất ĐNTT
+                    </button>
+                    {(() => {
+                      const t = card.tickets.find(x => x.dntt_luc)
+                      if (!t?.dntt_luc) return null
+                      const d = new Date(new Date(t.dntt_luc).getTime() + 7 * 3600 * 1000)
+                      const label = `${d.getUTCDate()}-${d.getUTCMonth() + 1}`
+                      const lan = Math.max(0, ...card.tickets.map(x => Number(x.dntt_lan) || 0))
+                      const soDntt = card.tickets.find(x => x.so_dntt)?.so_dntt || ''
+                      return (
+                        <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200" title={`ĐNTT số ${soDntt} · đã xuất ${lan} lần · lần gần nhất ${label}`}>
+                          ✓ đã xuất {label}{lan > 0 ? ` (${lan})` : ''}
+                        </span>
+                      )
+                    })()}
+                  </div>
+                  {(t0.nguoi_xuat?.full_name || t0.ngay_xuat_hd) && (
+                    <div className="text-[9px] text-slate-400">
+                      {[t0.nguoi_xuat?.full_name ? `KT: ${t0.nguoi_xuat.full_name}` : '', t0.ngay_xuat_hd ? fmtDate(t0.ngay_xuat_hd) : ''].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
+                  {state === 'Đã thanh toán' && t0.thanh_toan_luc && (
+                    <div className="text-[9px] font-semibold text-indigo-500">Thu: {fmtDate(String(t0.thanh_toan_luc).slice(0, 10))}</div>
+                  )}
+                  {state === 'Đã lên hóa đơn' && (() => {
+                    const daThu = Number(t0.so_tien_da_thu) || 0
+                    const con = Math.max(0, tong - daThu)
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {daThu > 0 && (
+                          <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold bg-blue-50 text-blue-700 border-blue-200">
+                            Đã thu {fmtVnd(daThu)}{con > 0 ? ` · còn ${fmtVnd(con)}` : daThu > tong ? ` · dư ${fmtVnd(daThu - tong)}` : ' · đủ'}
+                          </span>
+                        )}
+                        {(() => {
+                          const d = daysSince(t0.ngay_xuat_hd)
+                          if (d == null) return null
+                          const cls = d > 30 ? 'bg-red-50 text-red-700 border-red-200' : d > 15 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-slate-50 text-slate-500 border-slate-200'
+                          return <span className={`inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold ${cls}`}>Chờ thu {d} ngày</span>
+                        })()}
+                      </div>
+                    )
+                  })()}
+                </div>
+              )}
+            </div>
+          )
+        })
+      )}
+      {kdNodes}
     </div>
   )
-}
-
-// Tính khối người bán từ config (dùng chung 2 luồng).
-function sellerFromCfg(cfg: Record<string, string>): InvSeller {
-  return {
-    ten: cfg.hd_ban_ten || HD_BAN_DEFAULT.ten,
-    mst: cfg.hd_ban_mst || HD_BAN_DEFAULT.mst,
-    dia_chi: cfg.hd_ban_dia_chi || HD_BAN_DEFAULT.dia_chi,
-    dien_thoai: cfg.hd_ban_dien_thoai || HD_BAN_DEFAULT.dien_thoai,
-    email: cfg.hd_ban_email || HD_BAN_DEFAULT.email,
-    stk1: cfg.hd_ban_stk1 || HD_BAN_DEFAULT.stk1,
-    stk2: (cfg.hd_ban_stk2 ?? HD_BAN_DEFAULT.stk2),
-  }
 }
 
 export default function KanbanHdTool({ role = 'staff', currentUserId, showNotification, v2Layout = false }: { role?: string, currentUserId?: string, showNotification: (type: 'success' | 'error', msg: string) => void, v2Layout?: boolean }) {
@@ -344,15 +405,17 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   // Nhập Excel vật tư vào thẻ hóa đơn: cờ riêng để nút phản hồi chính xác + dải tóm tắt kết quả
   const [importingXlsx, setImportingXlsx] = useState(false)
   const [itemImportResult, setItemImportResult] = useState<{ count: number } | null>(null)
-  // Đổi thẻ hóa đơn (hoặc đóng modal) -> xóa dải tóm tắt nhập Excel vật tư của thẻ trước
-  useEffect(() => { setItemImportResult(null) }, [activeCard?.tickets?.[0]?.id])
+  const openOrCloseActiveCard = useCallback((next: { type: 'single' | 'group'; tickets: Ticket[] } | null) => {
+    setItemImportResult(null)
+    setActiveCard(next)
+  }, [])
   useEffect(() => { latestActiveRef.current = activeCard ? activeCard.tickets : null }, [activeCard])
   // Import thanh toán FAST (đối ứng công nợ Cột 3)
   const [payImporting, setPayImporting] = useState(false)
-  const [payResult, setPayResult] = useState<any>(null)
+  const [payResult, setPayResult] = useState<FastPayResult | null>(null)
   // Đối chiếu sao kê ngân hàng (MB/VCB) -> bù trừ công nợ Cột 3
   const [dcImporting, setDcImporting] = useState(false)
-  const [dcResult, setDcResult] = useState<any>(null) // { bank, matches:[{kind,tx,...,pick}], none, skipped, daDoiChieu }
+  const [dcResult, setDcResult] = useState<BankReconcileResult | null>(null) // { bank, matches:[{kind,tx,...,pick}], none, skipped, daDoiChieu }
   const [dcApplying, setDcApplying] = useState(false)
   const [dcNeedBank, setDcNeedBank] = useState<File | null>(null) // tự nhận diện trượt -> chọn tay
   // Bộ lọc Cột 3 (kthc/admin theo dõi công nợ)
@@ -382,23 +445,20 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   const [handingOver, setHandingOver] = useState(false)
   const [kdReview, setKdReview] = useState<{ ticket: KdTicket; onConfirm: () => void } | null>(null) // chốt chặn xem trước HĐ cho lệnh KD
   const [cfg, setCfg] = useState<Record<string, string>>({}) // cấu hình hệ thống (khối người bán hóa đơn...)
-  const [thang, setThang] = useState(() => {
-    const d = new Date()
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-  })
+  const [thang, setThang] = useState(() => currentYmVN())
 
   // Xuất Excel công nợ (dữ liệu thô cho kthc pivot) — 2 sheet: chưa thu / đã thanh toán.
   const [exportOpen, setExportOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [expPhongBan, setExpPhongBan] = useState<'tat_ca' | 'ky_thuat' | 'kinh_doanh'>('tat_ca')
-  const [expCutoff, setExpCutoff] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })
-  const [expTu, setExpTu] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` })
-  const [expDen, setExpDen] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })
+  const [expCutoff, setExpCutoff] = useState(() => todayIsoVN())
+  const [expTu, setExpTu] = useState(() => `${currentYmVN()}-01`)
+  const [expDen, setExpDen] = useState(() => todayIsoVN())
 
   // Xuất DS phiếu MIỄN PHÍ (MF) — kthc tự khai thác hàng tháng để đối chiếu phần mềm kế toán.
   // Mặc định: từ đầu tháng này -> hôm nay. Lấy trực tiếp từ CSDL (API riêng, cột khớp "Xuất DS giao việc").
-  const [mfTu, setMfTu] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` })
-  const [mfDen, setMfDen] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })
+  const [mfTu, setMfTu] = useState(() => `${currentYmVN()}-01`)
+  const [mfDen, setMfDen] = useState(() => todayIsoVN())
   const [mfExporting, setMfExporting] = useState(false)
   const exportMf = async () => {
     setMfExporting(true)
@@ -484,7 +544,10 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   const invalidateLazy = useCallback(() => { col3FullRef.current = null; setCol3Full(null); setCol4Rows(null) }, [])
 
   // Đổi tháng -> dữ liệu lazy cũ hết hiệu lực (cột 4 theo tháng; công nợ nạp lại khi cần).
-  useEffect(() => { col3FullRef.current = null; setCol3Full(null); setCol4Rows(null) }, [thang])
+  const handleThangChange = useCallback((nextThang: string) => {
+    setThang(nextThang)
+    invalidateLazy()
+  }, [invalidateLazy])
 
   // Lấy cấu hình (ký hiệu M-invoice + khối người bán hóa đơn...) 1 lần.
   useEffect(() => {
@@ -502,21 +565,16 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   }
 
   useEffect(() => {
-    load()
-    // Đăng ký kênh Realtime lắng nghe thay đổi phiếu
-    const ch = supabase
-      .channel("soct_jobs")
-      .on('broadcast', { event: "changed" }, () => { load() })
-      .subscribe()
-    return () => {
-      supabase.removeChannel(ch)
-    }
+    const id = setTimeout(() => { void load() }, 0)
+    return () => clearTimeout(id)
   }, [load])
+  // Dùng hub useRealtimeRefetch (debounce 600ms, tự lành khi mất mạng, không ngắt kênh chung).
+  useRealtimeRefetch(JOBS_TOPIC, DATA_EVENT, load)
 
   // Nguồn KINH DOANH (lệnh xuất): CHỈ kế toán (admin/kthc) thấy trên bàn này. tech_admin/staff = trống.
   const canSeeKd = role === 'admin' || role === 'kthc'
   const loadKd = useCallback(async () => {
-    if (!canSeeKd) { setKdTickets([]); return }
+    if (!canSeeKd) return
     try {
       const res = await fetch(`/api/admin/lenh-xuat?kanban=1&thang_nam=${thang}`)
       const j = await res.json()
@@ -529,18 +587,16 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   }, [canSeeKd, thang])
 
   useEffect(() => {
-    loadKd()
-    // Topic RIÊNG soct_lenhxuat -> không refetch chéo với Kanban kỹ thuật.
-    const ch = supabase
-      .channel("soct_lenhxuat")
-      .on('broadcast', { event: "changed" }, () => { loadKd() })
-      .subscribe()
-    return () => { supabase.removeChannel(ch) }
-  }, [loadKd])
+    if (!canSeeKd) return
+    const id = setTimeout(() => { void loadKd() }, 0)
+    return () => clearTimeout(id)
+  }, [canSeeKd, loadKd])
+  // Topic RIÊNG soct_lenhxuat -> không refetch chéo với Kanban kỹ thuật.
+  useRealtimeRefetch(LENHXUAT_TOPIC, DATA_EVENT, loadKd, canSeeKd)
 
   // ===== Chuyển trạng thái thẻ KINH DOANH (lệnh xuất) — PUT /api/admin/lenh-xuat?kanban=1 =====
   // Endpoint RIÊNG (không đụng kanban-hd kỹ thuật). Server gate lại quyền theo role+cột; đây chỉ là UX.
-  const kdMove = async (id: string, targetState: string, extra: Record<string, any> = {}) => {
+  const kdMove = async (id: string, targetState: string, extra: Record<string, unknown> = {}) => {
     setKdBusy(true)
     try {
       const res = await fetch('/api/admin/lenh-xuat?kanban=1', {
@@ -594,15 +650,6 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     kdMove(t.id, targetState); return true
   }
 
-  // Tính tổng tiền cho 1 mảng vật tư của các phiếu (giữ cho Cột 3/4 lịch sử & Công nợ)
-  const getVatTuStats = (vtList: VatTu[]) => {
-    const activeVt = vtList.filter(v => !v.da_tra)
-    const truocVat = activeVt.reduce((s, v) => s + v.so_luong * v.don_gia, 0)
-    const tienVat = activeVt.reduce((s, v) => s + (v.so_luong * v.don_gia * v.vat) / 100, 0)
-    const sauVat = truocVat + tienVat
-    return { truocVat, tienVat, sauVat, activeVt }
-  }
-
   // MỌI phiếu đã nạp (active + công nợ đầy đủ col3Full + cột 4 col4Rows) — resolve theo id cho
   // thao tác kéo thả / thu tiền. Lazy-load: phiếu nợ CŨ chỉ ở col3Full, phiếu đã thu ở col4Rows,
   // KHÔNG ở `tickets` -> nếu chỉ tìm trong `tickets` sẽ "kéo sang cột 4 không ăn".
@@ -621,7 +668,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
 
   // KHÓA / MỞ KHÓA thẻ Cột 1 ("tôi đang làm dở, đừng động"). Icon = trạng thái hiện tại:
   // ổ khóa MỞ = chưa khóa (bấm để khóa), ổ khóa ĐÓNG = đang khóa (bấm để mở — chủ phiếu/admin).
-  const toggleLock = async (card: any) => {
+  const toggleLock = async (card: GroupedCard) => {
     const t0 = card.tickets[0]
     const lockedBy = t0?.khoa_boi || null
     const locked = !!lockedBy
@@ -632,10 +679,10 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       const canUnlock = isAdmin || (lockedBy && lockedBy === currentUserId)
       if (!canUnlock) { showNotification('error', `Phiếu đang được ${t0?.nguoi_khoa?.full_name || 'người khác'} khóa — chỉ người đó hoặc admin mới mở được.`); return }
     } else {
-      const ownAll = card.tickets.every((t: any) => t.created_by && t.created_by === currentUserId)
+      const ownAll = card.tickets.every((t) => t.created_by && t.created_by === currentUserId)
       if (!isAdmin && !ownAll) { showNotification('error', 'Chỉ khóa được phiếu do chính bạn đẩy.'); return }
     }
-    const ids: string[] = card.tickets.map((t: any) => t.id)
+    const ids: string[] = card.tickets.map((t) => t.id)
     const newKhoaBoi = action === 'khoa' ? (currentUserId || null) : null
     const newNguoiKhoa = action === 'khoa' ? { full_name: 'Bạn' } : null
     // Cập nhật LẠC QUAN: đổi icon ngay tại chỗ, không chờ refetch toàn bảng. Lỗi -> load() revert.
@@ -659,7 +706,9 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       const cd = res.headers.get('Content-Disposition') || ''
       const fname = decodeURIComponent((cd.match(/filename="?([^"]+)"?/) || [])[1] || 'DNTT.docx')
       const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = fname; a.click(); URL.revokeObjectURL(url)
-      showNotification('success', 'Đã xuất Đề nghị thanh toán.'); load()
+      showNotification('success', 'Đã xuất Đề nghị thanh toán.')
+      load()
+      if (col3FullRef.current) ensureCol3Full(true)
     } catch { showNotification('error', 'Lỗi kết nối') }
   }
 
@@ -718,14 +767,14 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         if (sourceState === 'Đang xử lý HĐ') {
           // Cột 2 -> Cột 3: mở Modal để nhập Số hóa đơn lần đầu
           setInvoiceNum(matchedTickets[0].so_hoa_don || "")
-          setActiveCard({ type: cardData.ids ? 'group' : 'single', tickets: matchedTickets })
+          openOrCloseActiveCard({ type: cardData.ids ? 'group' : 'single', tickets: matchedTickets })
         } else {
           // Cột 4 -> Cột 3 (bỏ đánh dấu đã thanh toán): giữ nguyên số HĐ + ngày xuất, chuyển thẳng.
           const res = await fetch('/api/admin/kanban-hd', {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ids: targetIds, trang_thai_hd: 'Đã lên hóa đơn', so_hoa_don: matchedTickets[0].so_hoa_don, ngay_xuat_hd: matchedTickets[0].ngay_xuat_hd })
           })
-          if (res.ok) { showNotification('success', 'Đã chuyển về "Chờ thanh toán".'); load() }
+          if (res.ok) { showNotification('success', 'Đã chuyển về "Chờ thanh toán".'); invalidateLazy(); load() }
           else { const err = await res.json(); showNotification('error', err.error || 'Lỗi chuyển trạng thái') }
         }
       } else if (sourceState === 'Đã lên hóa đơn' && targetState === 'Đang xử lý HĐ') {
@@ -742,6 +791,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
             })
             if (res.ok) {
               showNotification('success', 'Đã trả thẻ về xử lý hóa đơn (giữ số HĐ).')
+              invalidateLazy()
               load()
             } else {
               const err = await res.json()
@@ -755,7 +805,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       } else {
         // Cập nhật trạng thái trực tiếp (Ví dụ: 1 -> 2, 4 -> 3)
         const doMove = async () => {
-          const moveBody: any = { ids: targetIds, trang_thai_hd: targetState }
+          const moveBody: Record<string, unknown> = { ids: targetIds, trang_thai_hd: targetState }
           // Bàn giao kế toán (cột 1 -> 2): ghi ý định gom/lẻ theo cờ hiển thị hiện tại -> đi theo phiếu.
           if (sourceState === 'Chờ xuất HĐ' && targetState === 'Đang xử lý HĐ') moveBody.tach_rieng = true
           const res = await fetch('/api/admin/kanban-hd', {
@@ -765,6 +815,9 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           })
           if (res.ok) {
             showNotification('success', 'Đã chuyển trạng thái thẻ thành công.')
+            if (sourceState === 'Đã lên hóa đơn' || sourceState === 'Đã thanh toán' || targetState === 'Đã thanh toán') {
+              invalidateLazy()
+            }
             load()
           } else {
             const err = await res.json()
@@ -806,7 +859,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
 
     const currentIds = new Set(activeCard.tickets.map(t => t.id))
     const curKh = activeCard.tickets[0]?.id_khach_hang
-    const dup = tickets.find(t => !currentIds.has(t.id) && (t.so_hoa_don || '').trim().toUpperCase() === cleanedInvoice.toUpperCase() && t.id_khach_hang !== curKh)
+    const dup = allLoadedTickets.find(t => !currentIds.has(t.id) && (t.so_hoa_don || '').trim().toUpperCase() === cleanedInvoice.toUpperCase() && t.id_khach_hang !== curKh)
     if (dup) {
       const dupKh = dup.soct_khach_hang?.soct_khach_cum?.ten_khach_hang || dup.soct_khach_hang?.ten_khach_hang || 'khách khác'
       setConfirmDialog({
@@ -831,7 +884,8 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       })
       if (res.ok) {
         showNotification('success', `Đã xuất hóa đơn ${cleanedInvoice} thành công!`)
-        setActiveCard(null)
+        openOrCloseActiveCard(null)
+        invalidateLazy()
         load()
       } else {
         const err = await res.json()
@@ -859,13 +913,21 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     if (!activeCard) return
     setCompleting(true)
     try {
+      const curState = activeCard.tickets[0]?.trang_thai_hd
       const targetIds = activeCard.tickets.map(t => t.id)
-      const body: any = { ids: targetIds, trang_thai_hd: targetState }
+      const body: Record<string, unknown> = { ids: targetIds, trang_thai_hd: targetState }
       if (keepInvoice) { body.so_hoa_don = activeCard.tickets[0]?.so_hoa_don; body.ngay_xuat_hd = activeCard.tickets[0]?.ngay_xuat_hd }
       // Bàn giao kế toán từ nút modal (cột 1 -> 2): ghi ý định gom/lẻ theo cờ hiển thị -> đi theo phiếu.
-      if (targetState === 'Đang xử lý HĐ' && activeCard.tickets[0]?.trang_thai_hd === 'Chờ xuất HĐ') body.tach_rieng = true
+      if (targetState === 'Đang xử lý HĐ' && curState === 'Chờ xuất HĐ') body.tach_rieng = true
       const res = await fetch('/api/admin/kanban-hd', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      if (res.ok) { showNotification('success', 'Đã chuyển trạng thái.'); setActiveCard(null); load() }
+      if (res.ok) {
+        showNotification('success', 'Đã chuyển trạng thái.')
+        openOrCloseActiveCard(null)
+        if (curState === 'Đã lên hóa đơn' || curState === 'Đã thanh toán' || targetState === 'Đã lên hóa đơn' || targetState === 'Đã thanh toán') {
+          invalidateLazy()
+        }
+        load()
+      }
       else { const err = await res.json(); showNotification('error', err.error || 'Lỗi chuyển trạng thái') }
     } catch { showNotification('error', 'Lỗi kết nối') } finally { setCompleting(false) }
   }
@@ -876,7 +938,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     const ts = allLoadedTickets.filter(t => ticketIds.includes(t.id))
     if (ts.length === 0) return
     const soHd = ts[0].so_hoa_don || ''
-    const tong = Math.round(getVatTuStats(ts.flatMap(t => t.soct_chi_tiet_vat_tu || [])).sauVat) + cardLamTron(ts)
+    const tong = cardTong(ts, true)
     const daThu = Number(ts[0].so_tien_da_thu) || 0
     const cum = ts[0].soct_khach_hang?.soct_khach_cum
     const tenKh = ts[0].ten_khach_hd || (cum ? (cum.ten_khach_hang || '') : (ts[0].soct_khach_hang?.ten_khach_hang || 'Khách lẻ'))
@@ -1064,122 +1126,15 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   }
 
   // Xuất Excel danh sách vật tư để đảo thứ tự / sửa hàng loạt.
-  // Cột 1-7 giữ nguyên tương thích cũ; thêm cột 8 (H) màu xanh nhạt: gõ Đơn giá sau VAT -> khi nhập lại
-  // app tự chia ngược ra đơn giá trước VAT (tối đa 5 chữ số thập phân) khớp 100% M-Invoice!
+  // Cột 1-7 giữ nguyên tương thích cũ; thêm cột 8 (H) màu xanh nhạt: gõ Đơn giá sau VAT -> tự chia ngược.
   const exportExcel = async (rowsOverride?: AggVatTuRow[]) => {
     if (!activeCard) return
     const rowsToExport = rowsOverride || modalDisplayRows
-    const mod: any = await import('exceljs'); const ExcelJS = mod.default ?? mod
-    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('HangHoa')
-    ws.addRow(['Mã hàng', 'Tên hàng', 'SL', 'ĐVT', 'Đơn giá', 'VAT (%)', 'Thành tiền (chưa VAT)', 'Nhập Đơn giá sau VAT (tùy chọn)'])
-    rowsToExport.forEach((v, idx) => {
-      const rIdx = idx + 2
-      ws.addRow([v.ma_hang, v.ten_hang, v.so_luong, v.dvt || 'Cái', v.don_gia, v.vat, { formula: `ROUND(C${rIdx}*E${rIdx},0)` }, ''])
-    })
-    ws.getRow(1).font = { bold: true }
-    // Tô nền vàng nhạt cột Tên hàng (B) & ĐVT (D), xanh nhạt cột Đơn giá sau VAT (H)
-    const HL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } } as const
-    const HL_BLUE = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } } as const
-    for (let rN = 1; rN <= ws.rowCount; rN++) {
-      ws.getCell(rN, 2).fill = HL as any
-      ws.getCell(rN, 4).fill = HL as any
-      ws.getCell(rN, 8).fill = HL_BLUE as any
-    }
-    ws.getColumn(1).width = 16
-    ws.getColumn(2).width = 44
-    ws.getColumn(3).width = 8
-    ws.getColumn(4).width = 10
-    ws.getColumn(5).width = 18
-    ws.getColumn(5).numFmt = '#,##0.#####'
-    ws.getColumn(6).width = 10
-    ws.getColumn(7).width = 20
-    ws.getColumn(7).numFmt = '#,##0'
-    ws.getColumn(8).width = 28
-    ws.getColumn(8).numFmt = '#,##0'
-    const buf = await wb.xlsx.writeBuffer()
-    const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
-    const a = document.createElement('a')
-    a.href = url; a.download = `hanghoa-${activeCard.tickets[0]?.so_hoa_don || activeCard.tickets[0]?.report || 'phieu'}.xlsx`; a.click(); URL.revokeObjectURL(url)
+    const fname = `hanghoa-${activeCard.tickets[0]?.so_hoa_don || activeCard.tickets[0]?.report || 'phieu'}.xlsx`
+    await exportHangHoaExcel(rowsToExport, fname)
   }
 
   // ── XUẤT EXCEL CÔNG NỢ (dữ liệu thô cho kthc pivot) ─────────────────────────────
-  // 2 sheet: "Cong no chua thu" (cột 3, lũy kế đến cutoff) + "Da thanh toan" (cột 4, range).
-  // Bảng phẳng: 1 dòng = 1 số HĐ, AutoFilter + freeze header, KHÔNG subtotal/tổng.
-  const buildCongNoSheet = (ws: any, list: Ticket[], isChuaThu: boolean, kdRows: any[] = []) => {
-    const headers = ['STT', 'Phòng ban', 'NV kinh doanh', 'Số HĐ', 'Ngày HĐ', 'Khách hàng', 'MST', 'Địa chỉ', 'Số phiếu', 'SL phiếu', 'Trước VAT', 'VAT (%)', 'Tiền VAT', 'Tổng sau VAT', 'Đã thu']
-    if (isChuaThu) headers.push('Còn nợ', 'Tuổi nợ')
-    headers.push('Người lập HĐ', 'Số ĐNTT', 'MF', 'Ghi chú')
-    ws.addRow(headers)
-
-    const cards = groupByHd(list, isChuaThu ? 'Đã lên hóa đơn' : 'Đã thanh toán')
-    const khName = (c: any) => { const cum = c.customer?.soct_khach_cum; return norm(cum ? (cum.ten_khach_hang || '') : (c.customer?.ten_khach_hang || '')) }
-    cards.sort((a: any, b: any) => {
-      const ka = khName(a), kb = khName(b)
-      if (ka !== kb) return ka < kb ? -1 : 1
-      const da = a.tickets[0]?.ngay_xuat_hd || '', db = b.tickets[0]?.ngay_xuat_hd || ''
-      return da < db ? -1 : da > db ? 1 : 0
-    })
-    const toDate = (s?: string | null) => { if (!s) return null; const [y, m, d] = String(s).split('-').map(Number); return (y && m && d) ? new Date(y, m - 1, d) : null }
-
-    cards.forEach((card: any, i: number) => {
-      const t0 = card.tickets[0]
-      const allVt = card.tickets.flatMap((t: any) => t.soct_chi_tiet_vat_tu || [])
-      const { truocVat, sauVat, activeVt } = getVatTuStats(allVt)
-      // Mức VAT hiển thị: đồng nhất -> số (VD 8); trộn nhiều mức -> 'mix'; không có -> ''.
-      const rates = [...new Set(activeVt.map((v: any) => Number(v.vat) || 0))]
-      const vatRate: number | string = rates.length === 0 ? '' : rates.length === 1 ? rates[0] : 'mix'
-      const cum = card.customer?.soct_khach_cum
-      const tenKh = card.tickets[0]?.ten_khach_hd || (cum ? (cum.ten_khach_hang || '') : (card.customer?.ten_khach_hang || 'Khách hàng lẻ'))
-      const mst = (cum ? cum.ma_so_thue : card.customer?.ma_so_thue) || ''
-      const diaChi = (cum ? cum.dia_chi : card.customer?.dia_chi) || ''
-      const soPhieu = card.tickets.map((t: any) => t.report || '—').join(', ')
-      const truoc = Math.round(truocVat)
-      const tong = Math.round(sauVat) + cardLamTron(card.tickets) // cộng làm tròn
-      const daThu = Math.round(Number(t0.so_tien_da_thu) || 0)
-      const conNo = Math.max(0, tong - daThu)
-      const du = daThu - tong
-      const mf = card.tickets.every((t: any) => t.mien_phi) ? 'x' : card.tickets.some((t: any) => t.mien_phi) ? 'một phần' : ''
-      const soDntt = card.tickets.find((t: any) => t.so_dntt)?.so_dntt || ''
-      const tuoiNo = daysSince(t0.ngay_xuat_hd)
-
-      const row: any[] = [
-        i + 1, 'Kỹ thuật', '', t0.so_hoa_don || '', toDate(t0.ngay_xuat_hd),
-        tenKh, mst, diaChi, soPhieu, card.tickets.length,
-        truoc, vatRate, tong - truoc, tong, daThu,
-      ]
-      if (isChuaThu) row.push(conNo, tuoiNo == null ? '' : tuoiNo)
-      row.push(t0.nguoi_xuat?.full_name || '', soDntt, mf, du > 0 ? `(dư ${fmtVnd(du)})` : '')
-      ws.addRow(row)
-    })
-
-    // Nguồn KINH DOANH (lệnh xuất) — server đã dựng sẵn dòng phẳng; chỉ việc append (Phòng ban=Kinh doanh).
-    kdRows.forEach((k: any, j: number) => {
-      const tong = Math.round(Number(k.tong_sau_vat) || 0)
-      const daThu = Math.round(Number(k.da_thu) || 0)
-      const kRow: any[] = [
-        cards.length + j + 1, 'Kinh doanh', k.nv_kinh_doanh || '', k.so_hoa_don || '', toDate(k.ngay_xuat_hd),
-        k.ten_khach || '', k.mst || '', k.dia_chi || '', k.so_lenh || '', 1,
-        Math.round(Number(k.truoc_vat) || 0), k.vat_rate, Math.round(Number(k.tien_vat) || 0), tong, daThu,
-      ]
-      if (isChuaThu) { const tuoi = daysSince(k.ngay_xuat_hd); kRow.push(Math.max(0, tong - daThu), tuoi == null ? '' : tuoi) }
-      kRow.push(k.nguoi_lap || '', k.so_dntt || '', '', '')
-      ws.addRow(kRow)
-    })
-
-    ws.getRow(1).font = { bold: true }
-    ws.views = [{ state: 'frozen', ySplit: 1 }]
-    const lastCol = ws.getColumn(headers.length).letter
-    ws.autoFilter = `A1:${lastCol}${Math.max(1, ws.rowCount)}`
-    const moneyCols = isChuaThu ? [11, 13, 14, 15, 16] : [11, 13, 14, 15]
-    moneyCols.forEach(c => { ws.getColumn(c).numFmt = '#,##0' })
-    ws.getColumn(12).numFmt = '0"%"' // VAT (%): giá trị số, hiện "8%"
-    ws.getColumn(5).numFmt = 'dd/mm/yyyy'
-    const widths = isChuaThu
-      ? [5, 10, 16, 10, 12, 32, 14, 32, 24, 8, 14, 8, 12, 14, 14, 14, 8, 16, 12, 6, 14]
-      : [5, 10, 16, 10, 12, 32, 14, 32, 24, 8, 14, 8, 12, 14, 14, 16, 12, 6, 14]
-    widths.forEach((w, idx) => { ws.getColumn(idx + 1).width = w })
-  }
-
   const runExportCongNo = async () => {
     setExporting(true)
     try {
@@ -1192,24 +1147,15 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       if (!res.ok) { showNotification('error', j.error || 'Lỗi tải dữ liệu xuất'); return }
       const chuaThu: Ticket[] = (j.chua_thu || []).filter(matchSearch)
       const daThanhToan: Ticket[] = (j.da_thanh_toan || []).filter(matchSearch)
-      // Nguồn KD (dòng phẳng): lọc theo ô Tìm trên các trường khách/số lệnh/số HĐ.
       const kw = search.trim().toLowerCase()
-      const kdMatch = (k: any) => !kw || [k.ten_khach, k.so_lenh, k.so_hoa_don, k.nv_kinh_doanh].filter(Boolean).join(' ').toLowerCase().includes(kw)
-      const kdChuaThu: any[] = (j.kd_chua_thu || []).filter(kdMatch)
-      const kdDaThanhToan: any[] = (j.kd_da_thanh_toan || []).filter(kdMatch)
+      const kdMatchExport = (k: KdExportRow) => !kw || [k.ten_khach, k.so_lenh, k.so_hoa_don, k.nv_kinh_doanh].filter(Boolean).join(' ').toLowerCase().includes(kw)
+      const kdChuaThu: KdExportRow[] = (j.kd_chua_thu || []).filter(kdMatchExport)
+      const kdDaThanhToan: KdExportRow[] = (j.kd_da_thanh_toan || []).filter(kdMatchExport)
       if (chuaThu.length === 0 && daThanhToan.length === 0 && kdChuaThu.length === 0 && kdDaThanhToan.length === 0) {
         showNotification('error', 'Không có dữ liệu công nợ khớp bộ lọc.')
         return
       }
-      const mod: any = await import('exceljs'); const ExcelJS = mod.default ?? mod
-      const wb = new ExcelJS.Workbook()
-      buildCongNoSheet(wb.addWorksheet('Cong no chua thu'), chuaThu, true, kdChuaThu)
-      buildCongNoSheet(wb.addWorksheet('Da thanh toan'), daThanhToan, false, kdDaThanhToan)
-      const buf = await wb.xlsx.writeBuffer()
-      const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
-      const a = document.createElement('a')
-      const stamp = fmtDate(new Date().toISOString()).replace(/\//g, '-')
-      a.href = url; a.download = `cong-no_${stamp}.xlsx`; a.click(); URL.revokeObjectURL(url)
+      await exportCongNoExcel({ chuaThu, daThanhToan, kdChuaThu, kdDaThanhToan })
       showNotification('success', 'Đã xuất file công nợ.')
       setExportOpen(false)
     } catch {
@@ -1228,13 +1174,10 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: returnTarget.ids, trang_thai_hd: 'Chờ xuất HĐ', ly_do_tra: reason }),
       })
-      if (res.ok) { showNotification('success', 'Đã trả phiếu về "Chờ lên hóa đơn" (kèm lý do).'); setReturnTarget(null); setActiveCard(null); load() }
+      if (res.ok) { showNotification('success', 'Đã trả phiếu về "Chờ lên hóa đơn" (kèm lý do).'); setReturnTarget(null); openOrCloseActiveCard(null); load() }
       else { const e = await res.json(); showNotification('error', e.error || 'Lỗi trả phiếu') }
     } catch { showNotification('error', 'Lỗi kết nối') } finally { setReturning(false) }
   }
-
-  // Số đơn hàng (khóa gom M-invoice) cho 1 thẻ = số phiếu ĐẦU (nhiều phiếu vẫn 1 khóa chung).
-  const soDonHangCard = (ts: Ticket[]) => ts[0]?.report || ts[0]?.id?.slice(0, 8) || ''
 
   // Xuất Excel ĐÚNG MẪU M-invoice (import qua "Tạo hóa đơn từ file excel"). invoices: mỗi phần tử = 1 HĐ.
   const exportMinvoice = async (invoices: { tickets: Ticket[]; soDonHang: string }[], filename: string) => {
@@ -1242,16 +1185,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     const valid = invoices.filter(inv => aggVatTu(inv.tickets.flatMap(t => t.soct_chi_tiet_vat_tu || [])).length > 0)
     if (valid.length === 0) { showNotification('error', 'Không có dòng hàng để xuất.'); return }
     try {
-      const mod: any = await import('exceljs'); const ExcelJS = mod.default ?? mod
-      const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Sheet1')
-      ws.addRow(MINV_HEADERS); ws.getRow(1).font = { bold: true }
-      // UTC-midnight để exceljs lưu ĐÚNG ngày lịch (local-midnight bị lùi 1 ngày khi ghi UTC).
-      const d = new Date(); const ngayHD = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
-      for (const inv of valid) for (const row of buildMinvoiceRows(inv.tickets, kyHieuMinvoice.trim().toUpperCase(), ngayHD, inv.soDonHang)) ws.addRow(row)
-      ws.getColumn(3).numFmt = 'dd/mm/yyyy'
-      const buf = await wb.xlsx.writeBuffer()
-      const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
-      const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url)
+      await exportMinvoiceExcel(valid, kyHieuMinvoice, filename)
       // Đóng dấu "đã xuất M-invoice" cho mọi phiếu vừa xuất -> chống xuất trùng + nuôi banner đếm.
       const ids = Array.from(new Set(valid.flatMap(inv => inv.tickets.map(t => t.id))))
       try {
@@ -1264,34 +1198,11 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   }
 
   // Nhập lại Excel -> cập nhật ĐƠN GIÁ (thật) + TÊN + ĐVT + THỨ TỰ.
-  // Nếu cột 8 (H: Đơn giá sau VAT) có số > 0 -> tự chia ngược ra đơn giá trước VAT (tối đa 5 thập phân).
   const importExcel = async (file: File) => {
     if (!activeCard) return
     setImportingXlsx(true); setItemImportResult(null)
     try {
-      const mod: any = await import('exceljs'); const ExcelJS = mod.default ?? mod
-      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer())
-      const ws = wb.worksheets[0]
-      const cell = (v: any) => (v && typeof v === 'object' && 'result' in v) ? v.result : v
-      // Cột: 1=Mã hàng, 2=Tên hàng, 3=SL, 4=ĐVT, 5=Đơn giá trước VAT, 6=VAT, 7=Thành tiền, 8=Đơn giá sau VAT (tùy chọn).
-      const items: { ma_hang: string; ten_hang: string; don_gia: any; don_vi_tinh: string; thu_tu: number }[] = []
-      ws.eachRow({ includeEmpty: false }, (row: any, idx: number) => {
-        if (idx === 1) return // bỏ dòng tiêu đề
-        const vals = row.values as any[]
-        const ma = String(cell(vals[1]) ?? '').trim()
-        if (!ma) return
-        const sl = Number(cell(vals[3])) || 1
-        const vat = Number(cell(vals[6])) || 0
-        const afterUnitRaw = cell(vals[8])
-        const afterUnit = typeof afterUnitRaw === 'number'
-          ? afterUnitRaw
-          : Number(String(afterUnitRaw ?? '').replace(/[^\d.,]/g, '').replace(/\./g, '').replace(',', '.'))
-        let donGia = cell(vals[5])
-        if (Number.isFinite(afterUnit) && afterUnit > 0) {
-          donGia = solveUnitPriceFromAfterVat(Math.round(afterUnit * sl), sl, vat, INVOICE_MAX_DECIMALS).donGia
-        }
-        items.push({ ma_hang: ma, ten_hang: String(cell(vals[2]) ?? ''), don_vi_tinh: String(cell(vals[4]) ?? '').trim(), don_gia: donGia, thu_tu: items.length })
-      })
+      const items = await parseHangHoaExcel(file)
       if (items.length === 0) { showNotification('error', 'File không có dòng hợp lệ.'); return }
       const res = await fetch('/api/admin/ten-hang-rieng', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -1341,58 +1252,16 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
   const kdCol3 = kdShown.filter(t => t.trang_thai_hd === 'Đã lên hóa đơn' && (!col3ChiKyNay || String(t.ngay_xuat_hd || '').startsWith(thang))).sort((a, b) => String(b.ngay_xuat_hd || '').localeCompare(String(a.ngay_xuat_hd || '')))
   const kdCol4 = kdShown.filter(t => t.trang_thai_hd === 'Đã thanh toán').sort((a, b) => String(b.thanh_toan_luc || '').localeCompare(String(a.thanh_toan_luc || '')))
 
-  // Khóa gom nhóm 1 phiếu. `respectTachRieng`: cột 2 tôn trọng ý định ĐẨY LẺ đã lưu (tach_rieng)
-  // -> phiếu đẩy lẻ thành thẻ riêng; còn lại gom theo cụm. Phiếu Thuê/CPC & Phí BT luôn 1 thẻ/phiếu.
-  const groupKeyOf = (t: Ticket, respectTachRieng: boolean) => {
-    if (t.nguon === 'thue_cpc' || t.nguon === 'phi_bao_tri') return `tc:${t.id}`
-    if (respectTachRieng && t.tach_rieng) return `le:${t.id}`
-    const cumId = t.soct_khach_hang?.ma_khach_cum
-    return cumId ? `cum:${cumId}` : `may:${t.id_khach_hang}`
-  }
-  // Khóa gom theo LÔ ĐẨY (hd_lo). Gộp/tách thủ công ở cột 1 ghi hd_lo xuống DB -> bền + chung mọi người.
-  //  - Thuê/CPC & Phí BT: LUÔN 1 thẻ/phiếu.
-  //  - có hd_lo: gom theo lô (mỗi lô = 1 thẻ = 1 HĐ) — đẩy từ Công nợ HOẶC Gộp tay ở cột 1.
-  //  - phiếu chưa có hd_lo: cột 1 lẻ (solo); cột 2 giữ hành vi cũ (theo cụm+tach_rieng) cho phiếu legacy.
-  const groupKeyLo = (t: Ticket, state: string) => {
-    if (t.nguon === 'thue_cpc' || t.nguon === 'phi_bao_tri') return `tc:${t.id}`
-    if (t.hd_lo) return `lo:${t.hd_lo}`
-    return state === 'Chờ xuất HĐ' ? `solo:${t.id}` : groupKeyOf(t, true)
-  }
-  // Cột 1 & 2: gom theo LÔ (hoặc theo khách khi tick). Phiếu cũ NULL lô -> hành vi cũ.
-  const getColumnCards = (colTickets: Ticket[], state: string) => {
-    const map = new Map<string, GroupedCard>()
-    colTickets.forEach(t => {
-      const k = groupKeyLo(t, state)
-      if (!map.has(k)) map.set(k, { id: k, customer: t.soct_khach_hang, tickets: [], trang_thai_hd: state })
-      map.get(k)!.tickets.push(t)
-    })
-    return [...map.values()]
-  }
-
   // SẮP XẾP THẺ: mọi cột "mới nhất lên đầu". Cột 1 theo NGÀY PHIẾU; cột 2 theo NGÀY BÀN GIAO
   // (khớp mốc ↥ hiển thị trên thẻ — thẻ mới đẩy lên đầu); cột 3/4 theo NGÀY XUẤT HĐ / NGÀY THU.
-  // Lấy ngày lớn nhất trong thẻ.
-  const cardNgay = (c: any) => (c.tickets || []).reduce((m: string, t: any) => (String(t.ngay || '') > m ? String(t.ngay || '') : m), '')
-  // Cột 2: sắp theo NGÀY BÀN GIAO KT (ban_giao_kt_luc, mốc ↥) — thẻ cũ chưa có mốc thì fallback ngày phiếu.
-  const cardBanGiao = (c: any) => (c.tickets || []).reduce((m: string, t: any) => { const d = String(t.ban_giao_kt_luc || t.ngay || ''); return d > m ? d : m }, '')
-  const cardXuat = (c: any) => (c.tickets || []).reduce((m: string, t: any) => { const d = String(t.ngay_xuat_hd || t.ngay || ''); return d > m ? d : m }, '')
-  // Cột 4 sắp theo NGÀY THU (mới thu nhất lên đầu) — khớp tiêu chí lọc kỳ của cột này.
-  const cardThu = (c: any) => (c.tickets || []).reduce((m: string, t: any) => { const d = String(t.thanh_toan_luc || t.ngay_xuat_hd || ''); return d > m ? d : m }, '')
+  const cardNgay = (c: GroupedCard) => (c.tickets || []).reduce((m: string, t) => (String(t.ngay || '') > m ? String(t.ngay || '') : m), '')
+  const cardBanGiao = (c: GroupedCard) => (c.tickets || []).reduce((m: string, t) => { const d = String(t.ban_giao_kt_luc || t.ngay || ''); return d > m ? d : m }, '')
+  const cardXuat = (c: GroupedCard) => (c.tickets || []).reduce((m: string, t) => { const d = String(t.ngay_xuat_hd || t.ngay || ''); return d > m ? d : m }, '')
+  const cardThu = (c: GroupedCard) => (c.tickets || []).reduce((m: string, t) => { const d = String(t.thanh_toan_luc || t.ngay_xuat_hd || ''); return d > m ? d : m }, '')
 
   const cardsCol1 = getColumnCards(col1Tickets, 'Chờ xuất HĐ').sort((a, b) => cardNgay(b).localeCompare(cardNgay(a)))
 
   // ——— GỘP/TÁCH THỦ CÔNG (cột 1) ———
-  // Khóa gộp theo khách (cụm > điểm máy), khớp lan can server. Thuê/CPC & Phí BT không gộp.
-  const billKeyOf = (t: any) => t?.soct_khach_hang?.ma_khach_cum ? `cum:${t.soct_khach_hang.ma_khach_cum}` : `may:${t.id_khach_hang}`
-  const canSelectCard = (card: any) => !card.tickets.some((t: any) => t.nguon === 'thue_cpc' || t.nguon === 'phi_bao_tri')
-  // Thẻ đang khóa (bất kỳ phiếu nào trong lô bị khóa) -> KHÔNG đưa vào gộp (tránh đụng phiếu đang xử lý).
-  const isCardLocked = (card: any) => card.tickets.some((t: any) => !!t.khoa_boi)
-  // Tên khách hiển thị của 1 thẻ (cho dải tóm tắt gộp).
-  const cardKhachTen = (card: any) => {
-    const t0 = card.tickets[0]; const cum = t0?.soct_khach_hang?.soct_khach_cum
-    return t0?.ten_khach_hd || (cum ? (cum.ten_khach_hang || '') : (t0?.soct_khach_hang?.ten_khach_hang || '')) || 'Khách'
-  }
-  // Thẻ còn hiển thị ở cột 1 -> lọc selection chết (thẻ đã bàn giao/thu hồi).
   const selCardIds = Object.keys(selCot1).filter(k => selCot1[k] && cardsCol1.some(c => c.id === k))
   const clearSel = () => setSelCot1({})
 
@@ -1410,43 +1279,35 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     finally { setGopBusy(false) }
   }
 
-  // Gộp các THẺ đang chọn: gom ticket ids, kiểm cùng khách phía client (báo lỗi sớm).
+  // Gộp các THẺ đang chọn: kiểm khóa + cùng khách + cùng mức VAT (khớp chốt chặn server).
   const doGopSelected = () => {
     const cards = cardsCol1.filter(c => selCardIds.includes(c.id))
-    if (cards.some(isCardLocked)) { showNotification('error', 'Có thẻ đang khóa trong lựa chọn — bỏ chọn thẻ khóa rồi gộp lại.'); return }
-    if (cards.length < 2) { showNotification('error', 'Chọn ít nhất 2 thẻ để gộp.'); return }
-    const keys = [...new Set(cards.map(c => billKeyOf(c.tickets[0])))]
-    if (keys.length > 1) { showNotification('error', 'Các thẻ khác khách hàng — không gộp chung hóa đơn.'); return }
-    const ids = cards.flatMap(c => c.tickets.map((t: any) => t.id))
-    callGopApi('gop', ids)
+    const check = checkSelectedCardsForGop(cards)
+    if (!check.ok) { showNotification('error', check.error); return }
+    callGopApi('gop', check.ids)
   }
 
   // Tách 1 phiếu khỏi lô.
   const doTach = (ticketId: string) => callGopApi('tach', [ticketId])
 
-  // "Gộp hết theo khách": mỗi nhóm khách ở cột 1 có >=2 thẻ (bỏ Thuê/CPC·Phí BT) -> 1 lô.
+  // "Gộp hết theo khách": tự chia lô theo (khách + mức VAT) để cùng khách khác VAT vẫn gộp sạch thành các lô riêng.
   const doGopHetTheoKhach = () => {
-    const selectable = cardsCol1.filter(canSelectCard)
-    const lockedCount = selectable.filter(isCardLocked).length
-    const groups = new Map<string, any[]>()
-    selectable.filter(c => !isCardLocked(c)).forEach(c => {   // thẻ khóa bị loại khỏi danh sách gộp
-      const k = billKeyOf(c.tickets[0])
-      if (!groups.has(k)) groups.set(k, [])
-      groups.get(k)!.push(c)
-    })
-    const batches = [...groups.values()].filter(g => g.length >= 2)
-    const lockNote = lockedCount > 0 ? ` (đã bỏ qua ${lockedCount} thẻ đang khóa)` : ''
-    if (batches.length === 0) { showNotification('error', `Không có khách nào có từ 2 thẻ trở lên để gộp${lockNote}.`); return }
+    const { batches, lockedCount, mixedVatCount } = planGopHetTheoKhach(cardsCol1)
+    const notes: string[] = []
+    if (lockedCount > 0) notes.push(`bỏ qua ${lockedCount} thẻ đang khóa`)
+    if (mixedVatCount > 0) notes.push(`bỏ qua ${mixedVatCount} thẻ trộn nhiều VAT`)
+    const extraNote = notes.length > 0 ? ` (${notes.join(', ')})` : ''
+    if (batches.length === 0) { showNotification('error', `Không có khách nào có từ 2 thẻ cùng mức VAT trở lên để gộp${extraNote}.`); return }
     const soThe = batches.reduce((s, g) => s + g.length, 0)
     setConfirmDialog({
       title: 'Gộp hết theo khách hàng?',
-      message: `Sẽ gộp ${soThe} thẻ thành ${batches.length} lô (mỗi khách = 1 hóa đơn)${lockNote}. Sau đó bạn vẫn Tách lẻ lại được. Tiếp tục?`,
+      message: `Sẽ gộp ${soThe} thẻ thành ${batches.length} lô (tự tách riêng nếu cùng khách nhưng khác mức VAT)${extraNote}. Sau đó bạn vẫn Tách lẻ lại được. Tiếp tục?`,
       onConfirm: async () => {
         setGopBusy(true)
         let ok = 0; const failed: string[] = []
         try {
           for (const g of batches) {
-            const ids = g.flatMap((c: any) => c.tickets.map((t: any) => t.id))
+            const ids = g.flatMap(c => c.tickets.map(t => t.id))
             try {
               const res = await fetch('/api/admin/kanban-hd/gop', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1455,8 +1316,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
               if (res.ok) ok++; else failed.push(cardKhachTen(g[0]))
             } catch { failed.push(cardKhachTen(g[0])) }
           }
-          const parts = [`Đã gộp ${ok}/${batches.length} lô`]
-          if (lockedCount > 0) parts.push(`bỏ qua ${lockedCount} thẻ đang khóa`)
+          const parts = [`Đã gộp ${ok}/${batches.length} lô`, ...notes]
           if (failed.length > 0) {
             const list = failed.slice(0, 5).join(', ') + (failed.length > 5 ? '…' : '')
             showNotification('error', `${parts.join(' · ')} · ${failed.length} lô lỗi: ${list}`)
@@ -1471,34 +1331,22 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
 
   // Cột 2: gom theo LÔ ĐẨY (giữ nguyên qua bàn giao).
   const cardsCol2 = getColumnCards(col2Tickets, 'Đang xử lý HĐ').sort((a, b) => cardBanGiao(b).localeCompare(cardBanGiao(a)))
-  // M-invoice: thẻ CHƯA xuất (nút hàng loạt chỉ đụng các thẻ này) & số thẻ đã xuất nhưng CHƯA có số HĐ.
-  const cardsCol2ChuaXuat = cardsCol2.filter((c: any) => !cardMinvoiceExported(c.tickets))
-  const col2PendingCount = cardsCol2.filter((c: any) => cardMinvoicePending(c.tickets)).length
+  const cardsCol2ChuaXuat = cardsCol2.filter(c => !cardMinvoiceExported(c.tickets))
+  const col2PendingCount = cardsCol2.filter(c => cardMinvoicePending(c.tickets)).length
 
-  // Cột 3 & Cột 4: GOM THEO SỐ HÓA ĐƠN (1 thẻ = 1 hóa đơn = đơn vị thu tiền). Thẻ liệt kê
-  // các số phiếu bên trong -> kế toán thu theo HĐ, tech_admin vẫn thấy từng số phiếu.
-  const groupByHd = (list: Ticket[], state: string) => {
-    const m = new Map<string, any>()
-    for (const t of list) {
-      const key = t.so_hoa_don || `noHD:${t.id}`
-      if (!m.has(key)) m.set(key, { id: `hd:${key}`, customer: t.soct_khach_hang, tickets: [], trang_thai_hd: state })
-      m.get(key).tickets.push(t)
-    }
-    return [...m.values()]
-  }
+  // Cột 3 & Cột 4: GOM THEO SỐ HÓA ĐƠN (1 thẻ = 1 hóa đơn = đơn vị thu tiền).
   const cardsCol3 = groupByHd(col3Tickets, 'Đã lên hóa đơn').sort((a, b) => cardXuat(b).localeCompare(cardXuat(a)))
   const cardsCol4 = groupByHd(col4Tickets, 'Đã thanh toán').sort((a, b) => cardThu(b).localeCompare(cardThu(a)))
 
-  // Thông tin thu của 1 thẻ Cột 3: tổng HĐ, đã thu, còn nợ, tuổi, trạng thái thu.
-  const cardTong = (c: any) => Math.round(getVatTuStats(c.tickets.flatMap((t: any) => t.soct_chi_tiet_vat_tu || [])).sauVat) + cardLamTron(c.tickets)
-  const cardPay = (c: any) => {
-    const tong = cardTong(c); const daThu = Number(c.tickets[0].so_tien_da_thu) || 0
+  // Thông tin thu của 1 thẻ Cột 3 (chuẩn M-Invoice).
+  const cardPay = (c: GroupedCard) => {
+    const tong = cardTong(c.tickets, true); const daThu = Number(c.tickets[0].so_tien_da_thu) || 0
     const con = tong - daThu
     const pay = daThu <= 0 ? 'chua' : daThu > tong ? 'du' : daThu < tong ? 'phan' : 'du_dung'
     return { tong, daThu, con, pay, days: daysSince(c.tickets[0].ngay_xuat_hd) }
   }
   // Cột 3 sau bộ lọc trạng thái thu + tuổi nợ (kthc/admin). Banner giữ nguyên tổng (toàn cột).
-  const cardsCol3Shown = cardsCol3.filter((c: any) => {
+  const cardsCol3Shown = cardsCol3.filter(c => {
     const info = cardPay(c)
     if (col3Pay !== 'all' && info.pay !== col3Pay) return false
     if (col3Age !== 'all') {
@@ -1510,78 +1358,32 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     return true
   })
 
-  // IMPORT THANH TOÁN (FAST): đọc "Sổ chi tiết TK 112" — cột "Diễn giải" = số HĐ, "Phát sinh nợ" =
-  // tiền khách trả. Gộp tiền theo số HĐ -> ĐẶT số đã thu (ghi đè). THU = TỔNG HĐ (khớp chính xác) ->
-  // tự chuyển Cột 4; các trường hợp khác giữ Cột 3 để đối soát. Khoản gộp "Thu tiền hàng" (F là chữ)
-  // -> gộp theo khách để hỗ trợ đối chiếu tay. Chỉ kthc/admin.
+  // IMPORT THANH TOÁN (FAST): đọc "Sổ chi tiết TK 112" -> đối ứng công nợ Cột 3.
   const importThanhToanFast = async (file: File) => {
     setPayImporting(true)
     try {
-      const mod: any = await import('exceljs'); const ExcelJS = mod.default ?? mod
-      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer())
-      const ws = wb.worksheets[0]
-      const cell = (v: any) => { let x = v; if (x && typeof x === 'object' && 'result' in x) x = x.result; if (x && typeof x === 'object' && 'text' in x) x = x.text; if (x && typeof x === 'object' && 'richText' in x) x = x.richText.map((r: any) => r.text).join(''); return x }
-      const norm2 = (s: any) => String(s ?? '').replace(/\s+/g, ' ').trim()
-      // Tìm dòng tiêu đề + vị trí cột (theo tên; fallback F=6 diễn giải, H=8 phát sinh nợ).
-      let headRow = -1, colF = 6, colH = 8, colKhach = 5, colNgay = 1
-      for (let r = 1; r <= Math.min(ws.rowCount, 15); r++) {
-        const row = ws.getRow(r); let hit = false
-        for (let c = 1; c <= Math.min(ws.columnCount, 20); c++) {
-          const t = norm2(cell(row.getCell(c).value))
-          if (t === 'Diễn giải') { colF = c; hit = true }
-          else if (t === 'Phát sinh nợ') colH = c
-          else if (t === 'Tên khách hàng') colKhach = c
-          else if (t === 'Ngày ct') colNgay = c
-        }
-        if (hit) { headRow = r; break }
-      }
-      if (headRow < 0) { showNotification('error', 'Không nhận diện được file FAST (thiếu cột "Diễn giải" / "Phát sinh nợ").'); return }
-
-      // Chuẩn hóa tên khách: bỏ dấu + bỏ từ pháp lý (Công ty/CP/TNHH/…) để khớp FAST ⇄ app.
-      const custKey = (s: any) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
-        .replace(/cong ty|co phan|trach nhiem huu han|tnhh|mot thanh vien|mtv/g, ' ')
-        .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim()
+      const parsed = await parseFastThanhToanExcel(file)
+      if (!parsed.ok) { showNotification('error', parsed.error); return }
+      const { pays, lumpRows } = parsed.data
       const custMatch = (a: string, b: string) => !!a && !!b && (a === b || a.includes(b) || b.includes(a))
 
-      // Thu theo (số HĐ) KÈM KHÁCH — số HĐ ở FAST là chứng từ nội bộ, TRÙNG giữa các khách, nên PHẢI
-      // khớp đúng khách để không gán nhầm tiền của khách khác. Khoản "Thu tiền hàng" (F chữ) -> giữ theo
-      // khách KÈM NGÀY (để tách khoản trả TRƯỚC/ SAU ngày xuất HĐ khi đối chiếu tay).
-      const pays: { hd: string; kkey: string; h: number }[] = []
-      const lumpRows: { khach: string; kk: string; h: number; ngay: string }[] = []
-      for (let r = headRow + 1; r <= ws.rowCount; r++) {
-        const row = ws.getRow(r)
-        const h = Number(cell(row.getCell(colH).value)) || 0
-        if (h <= 0) continue // chỉ lấy tiền THU VÀO (phát sinh nợ TK 112)
-        const f = norm2(cell(row.getCell(colF).value))
-        const khach = norm2(cell(row.getCell(colKhach).value))
-        if (/^\d{1,7}$/.test(f)) { pays.push({ hd: f, kkey: custKey(khach), h }); continue }
-        if (!khach) continue
-        const ngayRaw = cell(row.getCell(colNgay).value)
-        let ngay = ''
-        if (ngayRaw instanceof Date) ngay = new Date(ngayRaw.getTime()).toISOString().slice(0, 10)
-        else if (typeof ngayRaw === 'string') ngay = ngayRaw.slice(0, 10)
-        lumpRows.push({ khach, kk: custKey(khach), h, ngay })
-      }
-
-      // Nạp TOÀN BỘ công nợ (gồm nợ cũ >7 ngày) rồi khớp — lazy-load không được bỏ sót HĐ cũ.
       const cardsCol3Full = groupByHd(await ensureCol3Full(true), 'Đã lên hóa đơn')
-      // Bản đồ số HĐ -> thẻ Cột 3.
-      const col3ByHd = new Map<string, any>()
+      const col3ByHd = new Map<string, GroupedCard>()
       for (const c of cardsCol3Full) { const hd = String(c.tickets[0].so_hoa_don || '').trim(); if (hd) col3ByHd.set(hd, c) }
 
-      const moved: { hd: string; tien: number }[] = []          // thu = tổng -> chuyển Cột 4
-      const partial: { hd: string; daThu: number; tong: number }[] = [] // ghi nhận, ở lại Cột 3
-      const over: { hd: string; daThu: number; tong: number }[] = []    // thu dư -> ở lại đối soát
-      const failed: { hd: string; reason: string }[] = []
-      const applied = new Set<any>()
-      // CHỈ duyệt theo HĐ đang ở Cột 3; chỉ nhận khoản thu KHỚP CẢ số HĐ + đúng khách.
+      const moved: FastPayResult['moved'] = []
+      const partial: FastPayResult['partial'] = []
+      const over: FastPayResult['over'] = []
+      const failed: FastPayResult['failed'] = []
+      const applied = new Set<(typeof pays)[number]>()
+
       for (const [hd, card] of col3ByHd) {
-        const ck = custKey(card.customer?.soct_khach_cum?.ten_khach_hang || card.customer?.ten_khach_hang || '')
+        const ck = normalizeCustKey(card.tickets[0]?.ten_khach_hd || card.customer?.soct_khach_cum?.ten_khach_hang || card.customer?.ten_khach_hang || '')
         const matched = pays.filter(p => p.hd === hd && custMatch(p.kkey, ck))
-        if (matched.length === 0) continue // FAST không có khoản thu cho HĐ này của đúng khách -> chưa thanh toán
+        if (matched.length === 0) continue
         matched.forEach(p => applied.add(p))
         const sum = matched.reduce((s, p) => s + p.h, 0)
-        const tong = cardTong(card)
+        const tong = cardTong(card.tickets, true)
         const exact = sum === tong
         try {
           const res = await fetch('/api/admin/hd-thu', {
@@ -1594,12 +1396,8 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           else partial.push({ hd, daThu: sum, tong })
         } catch { failed.push({ hd, reason: 'Lỗi kết nối' }) }
       }
-      // Số khoản thu (theo số HĐ) trong file KHÔNG đối ứng được vào Cột 3 -> chỉ đếm.
       const khacCount = pays.filter(p => !applied.has(p)).length
 
-      // Khoản gộp theo khách — CHỈ hiện khách CÓ HĐ đang ở Cột 3. TÁCH theo mốc = ngày xuất HĐ SỚM NHẤT
-      // của khách đó: khoản chuyển TRƯỚC mốc không thể là trả cho HĐ đang chờ -> để riêng, không tính vào
-      // "có thể đối ứng" (tránh kế toán bị chi phối bởi tiền khách chuyển trước khi có HĐ).
       const lumpMap = new Map<string, { khach: string; rows: { h: number; ngay: string }[] }>()
       for (const lr of lumpRows) {
         const g = lumpMap.get(lr.kk) || { khach: lr.khach, rows: [] }
@@ -1608,12 +1406,11 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       }
       const lumps = [...lumpMap.entries()].map(([kk, g]) => {
         const hds = cardsCol3Full
-          .filter((c: any) => custMatch(custKey(c.customer?.soct_khach_cum?.ten_khach_hang || c.customer?.ten_khach_hang || ''), kk))
-          .map((c: any) => ({ hd: c.tickets[0].so_hoa_don, ngayXuat: c.tickets[0].ngay_xuat_hd || '', con: Math.max(0, cardPay(c).con) }))
+          .filter(c => custMatch(normalizeCustKey(c.tickets[0]?.ten_khach_hd || c.customer?.soct_khach_cum?.ten_khach_hang || c.customer?.ten_khach_hang || ''), kk))
+          .map(c => ({ hd: c.tickets[0].so_hoa_don, ngayXuat: c.tickets[0].ngay_xuat_hd || '', con: Math.max(0, cardPay(c).con) }))
         if (hds.length === 0) return null
-        const moc = hds.map((h: any) => h.ngayXuat).filter(Boolean).sort()[0] || '' // ngày xuất HĐ sớm nhất
-        if (!moc) return null // không xác định được mốc ngày xuất -> bỏ (tránh tính bừa tiền cũ)
-        // CHỈ tính tiền khách chuyển KỂ TỪ ngày xuất HĐ; tiền chuyển trước = trả HĐ cũ -> bỏ hẳn.
+        const moc = hds.map(h => h.ngayXuat).filter(Boolean).sort()[0] || ''
+        if (!moc) return null
         let tienSau = 0, tuNgay = '', denNgay = ''
         for (const r of g.rows) {
           if (!r.ngay || r.ngay < moc) continue
@@ -1621,149 +1418,72 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           if (!tuNgay || r.ngay < tuNgay) tuNgay = r.ngay
           if (r.ngay > denNgay) denNgay = r.ngay
         }
-        if (tienSau <= 0) return null // không có khoản chuyển nào sau ngày xuất HĐ -> ẩn khách này
-        const tongCon = hds.reduce((s: number, h: any) => s + h.con, 0)
+        if (tienSau <= 0) return null
+        const tongCon = hds.reduce((s, h) => s + h.con, 0)
         return { khach: g.khach, tienSau, hds, tongCon, tuNgay, denNgay }
       }).filter((l): l is NonNullable<typeof l> => !!l).sort((a, b) => b.tienSau - a.tienSau)
 
       invalidateLazy(); await load()
       setPayResult({ moved, partial, over, khacCount, failed, lumps })
-    } catch (e: any) { showNotification('error', 'Lỗi đọc file FAST: ' + (e?.message || '')) }
+    } catch (e: unknown) { showNotification('error', 'Lỗi đọc file FAST: ' + (e instanceof Error ? e.message : '')) }
     finally { setPayImporting(false) }
   }
 
   // ===== ĐỐI CHIẾU SAO KÊ NGÂN HÀNG (MB / VCB) =====
-  // Upload sao kê -> tự nhận diện ngân hàng theo CHỮ KÝ CỘT tiêu đề (không theo tên file) -> chuẩn hóa
-  // {ngày, số tiền, người chuyển, nội dung, ref} -> khớp số HĐ + số tiền với thẻ Cột 3. KHÔNG ghi gì
-  // cho tới khi kế toán bấm "Ghi nhận" trong modal duyệt. Bản 1: chỉ 1-1, khớp đủ.
   const doiChieuNH = async (file: File, forced?: 'MB' | 'VCB') => {
     setDcImporting(true)
     try {
-      const mod: any = await import('exceljs'); const ExcelJS = mod.default ?? mod
-      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer())
-      const ws = wb.worksheets[0]
-      const cell = (v: any) => { let x = v; if (x && typeof x === 'object' && 'result' in x) x = x.result; if (x && typeof x === 'object' && 'text' in x) x = x.text; if (x && typeof x === 'object' && 'richText' in x) x = x.richText.map((r: any) => r.text).join(''); return x }
-      const norm2 = (s: any) => String(s ?? '').replace(/\s+/g, ' ').trim()
-      const up = (s: any) => norm2(s).toUpperCase()
-
-      // --- Nhận diện ngân hàng + vị trí cột (dò header trong 15 dòng đầu) ---
-      let bank: 'MB' | 'VCB' | '' = forced || ''
-      let headRow = -1, colNgay = -1, colTien = -1, colNguoi = -1, colND = -1, colRef = -1
-      for (let r = 1; r <= Math.min(ws.rowCount, 15); r++) {
-        const row = ws.getRow(r)
-        let ngay = -1, tien = -1, nguoi = -1, nd = -1, ref = -1, isVCB = false, isMB = false
-        for (let c = 1; c <= Math.min(ws.columnCount, 20); c++) {
-          const t = up(row.getCell(c).value)
-          if (!t) continue
-          // VCB: "Số tiền ghi có" / "Mô tả" / "Số tham chiếu" / "Ngày giao dịch"
-          if (t === 'SỐ TIỀN GHI CÓ') { isVCB = true; tien = c }
-          else if (t === 'MÔ TẢ') nd = c
-          else if (t === 'SỐ THAM CHIẾU') ref = c
-          // MB: "PHÁT SINH CÓ" / "ĐƠN VỊ THỤ HƯỞNG/ĐƠN VỊ CHUYỂN" / "NỘI DUNG"
-          else if (t === 'PHÁT SINH CÓ') { isMB = true; if (tien < 0) tien = c }
-          else if (t.startsWith('ĐƠN VỊ THỤ HƯỞNG')) nguoi = c
-          else if (t === 'NỘI DUNG' && nd < 0) nd = c
-          else if (t === 'NGÀY GIAO DỊCH' && ngay < 0) ngay = c
-        }
-        const detected = forced || (isVCB ? 'VCB' : isMB ? 'MB' : '')
-        if (detected && (tien > 0)) {
-          bank = detected; headRow = r; colNgay = ngay; colTien = tien; colNguoi = nguoi; colND = nd; colRef = ref
-          break
-        }
-      }
-      if (!bank || headRow < 0 || colTien < 0 || colND < 0) {
-        // Không tự nhận diện được -> mời chọn tay MB/VCB.
-        setDcNeedBank(file)
+      const parsed = await parseBankStatementExcel(file, forced)
+      if (!parsed.ok) {
+        if (parsed.needBank) { setDcNeedBank(file); return }
+        showNotification('error', parsed.error)
         return
       }
       setDcNeedBank(null)
+      const { bank, rows } = parsed
 
-      // --- Đọc + chuẩn hóa từng dòng ---
-      const parseAmt = (v: any) => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0
-      const parseNgay = (v: any) => {
-        if (v instanceof Date) { const d = v; return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
-        const s = norm2(v)
-        const m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/) // dd/mm/yyyy (MB)
-        if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
-        const iso = s.match(/(\d{4})-(\d{2})-(\d{2})/); if (iso) return iso[0]
-        return ''
-      }
-      // Số HĐ: thử cả bản gộp-space và bỏ-space (MB chèn khoảng trắng giữa từ).
-      const extractHd = (nd: string) => {
-        for (const s of [norm2(nd), norm2(nd).replace(/\s+/g, '')]) {
-          const m = s.match(/(H[ĐD]|HOA\s*DON|SO\s*HD|HOADON|SOHD)[^0-9]{0,4}(\d{2,7})/i)
-          if (m) return m[2].replace(/^0+/, '')
-        }
-        return ''
-      }
-      // Tên đơn vị chuyển: cột riêng (MB) hoặc bóc từ "BO:" / đầu mô tả (VCB).
-      const extractNguoi = (row: any, nd: string) => {
-        if (colNguoi > 0) { const v = norm2(cell(row.getCell(colNguoi).value)); if (v) return v }
-        const bo = norm2(nd).match(/BO:\s*([^.]+?)(?:\.|Remark|DD:|$)/i)
-        if (bo) return bo[1].trim()
-        return ''
-      }
-      const custKey = (s: any) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
-        .replace(/cong ty|co phan|trach nhiem huu han|tnhh|mot thanh vien|mtv|cty|ctcp|\bcp\b|chi nhanh/g, ' ')
-        .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim()
-      const custMatch = (a: string, b: string) => !!a && !!b && a.length >= 4 && b.length >= 4 && (a === b || a.includes(b) || b.includes(a))
-
-      type Tx = { ngay: string; so_tien: number; nguoi: string; nkey: string; nd: string; ref: string; soHD: string; tx_key: string }
-      const rows: Tx[] = []
-      for (let r = headRow + 1; r <= ws.rowCount; r++) {
-        const row = ws.getRow(r)
-        const so_tien = parseAmt(cell(row.getCell(colTien).value))
-        if (so_tien <= 0) continue
-        const nd = norm2(cell(row.getCell(colND).value))
-        if (!nd && colNguoi < 0) continue
-        const ngay = colNgay > 0 ? parseNgay(cell(row.getCell(colNgay).value)) : ''
-        const ref = colRef > 0 ? norm2(cell(row.getCell(colRef).value)) : ''
-        const nguoi = extractNguoi(row, nd)
-        const soHD = extractHd(nd)
-        const tx_key = `${bank}|${ngay}|${so_tien}|${ref}|${nd.slice(0, 50)}`
-        rows.push({ ngay, so_tien, nguoi, nkey: custKey(nguoi), nd, ref, soHD, tx_key })
-      }
-      if (rows.length === 0) { showNotification('error', `Sao kê ${bank}: không đọc được giao dịch Có nào.`); return }
-
-      // Bỏ giao dịch đã đối chiếu trước đó (chống thu đúp).
       let doneKeys = new Set<string>()
       try { const res = await fetch('/api/admin/doi-chieu-nh'); const j = await res.json(); if (res.ok) doneKeys = new Set(j.keys || []) } catch { /* vẫn chạy được, chỉ mất chống-trùng phía client */ }
       const fresh = rows.filter(t => !doneKeys.has(t.tx_key))
       const daDoiChieu = rows.length - fresh.length
 
-      // --- Khớp với Cột 3 (1-1) --- Nạp TOÀN BỘ công nợ (gồm nợ cũ >7 ngày) để không bỏ sót.
       const cardsCol3Full = groupByHd(await ensureCol3Full(true), 'Đã lên hóa đơn')
-      const normHd = (s: any) => String(s ?? '').replace(/\D/g, '').replace(/^0+/, '')
-      const col3 = cardsCol3Full.map((c: any) => ({
-        c, hd: normHd(c.tickets[0].so_hoa_don || ''), tong: cardTong(c),
-        name: custKey(c.customer?.soct_khach_cum?.ten_khach_hang || c.customer?.ten_khach_hang || ''),
-        khach: c.customer?.soct_khach_cum?.ten_khach_hang || c.customer?.ten_khach_hang || '—',
-        soHdRaw: c.tickets[0].so_hoa_don || '', id: c.tickets[0].id,
-        xuat: String(c.tickets[0].ngay_xuat_hd || '').slice(0, 10), // ngày xuất HĐ (để chặn theo ngày)
-      }))
+      const normHd = (s: unknown) => String(s ?? '').replace(/\D/g, '').replace(/^0+/, '')
+      const custMatch = (a: string, b: string) => !!a && !!b && a.length >= 4 && b.length >= 4 && (a === b || a.includes(b) || b.includes(a))
+      const col3 = cardsCol3Full.map(c => {
+        const khach = c.tickets[0]?.ten_khach_hd || c.customer?.soct_khach_cum?.ten_khach_hang || c.customer?.ten_khach_hang || '—'
+        return {
+          c,
+          hd: normHd(c.tickets[0].so_hoa_don || ''),
+          tong: cardTong(c.tickets, true),
+          name: normalizeCustKey(khach, true),
+          khach,
+          soHdRaw: c.tickets[0].so_hoa_don || '',
+          id: c.tickets[0].id,
+          xuat: String(c.tickets[0].ngay_xuat_hd || '').slice(0, 10),
+        }
+      })
       const TOL = 1000
-      // ĐIỀU KIỆN NGÀY: khách trả KHI/SAU khi có HĐ -> ngày GD >= ngày xuất HĐ − 5 ngày (trừ hao kế toán
-      // gửi HĐ nhưng quên kéo sang Cột 3 đúng hôm đó). GD trước mốc đó gần như chắc KHÔNG phải trả cho HĐ
-      // này (thường là HĐ TRÙNG SỐ của năm trước) -> không auto-tick, hạ xuống "gợi ý" kèm cảnh báo.
       const DAY_SLACK = 5
       const dGap = (txNgay: string, xuat: string) => (txNgay && xuat) ? Math.round((Date.parse(txNgay) - Date.parse(xuat)) / 86400000) : null
       const dateOk = (txNgay: string, xuat: string) => { const g = dGap(txNgay, xuat); return g == null || g >= -DAY_SLACK }
       const usedCard = new Set<string>(); const usedTx = new Set<number>()
-      const matches: any[] = []
-      const pack = (x: any, tx: Tx, kind: string, reason: string, pick: boolean) => ({
+      const matches: BankReconcileMatch[] = []
+      const pack = (x: (typeof col3)[number], tx: BankTx, kind: 'exact' | 'suggest', reason: string, pick: boolean): BankReconcileMatch => ({
         kind, reason, pick, tx, khach: x.khach, so_hoa_don: x.soHdRaw, id_cong_viec: x.id, tong: x.tong,
         con: Math.max(0, x.tong - (Number(x.c.tickets[0].so_tien_da_thu) || 0)), xuat: x.xuat, gap: dGap(tx.ngay, x.xuat),
       })
+
       // Pass 1: KHỚP CHẮC = số HĐ + số tiền + NGÀY hợp lệ (auto-tick).
       fresh.forEach((tx, i) => {
         if (!tx.soHD) return
-        const cand = col3.find((x: any) => !usedCard.has(x.c.id) && x.hd && x.hd === tx.soHD && Math.abs(x.tong - tx.so_tien) <= TOL && dateOk(tx.ngay, x.xuat))
+        const cand = col3.find(x => !usedCard.has(x.c.id) && x.hd && x.hd === tx.soHD && Math.abs(x.tong - tx.so_tien) <= TOL && dateOk(tx.ngay, x.xuat))
         if (cand) { usedTx.add(i); usedCard.add(cand.c.id); matches.push(pack(cand, tx, 'exact', 'Số HĐ + số tiền + ngày khớp', true)) }
       })
-      // Pass 2: GỢI Ý = số HĐ khớp nhưng LỆCH tiền hoặc SAI ngày (chờ duyệt, nêu rõ lý do).
+      // Pass 2: GỢI Ý = số HĐ khớp nhưng LỆCH tiền hoặc SAI ngày.
       fresh.forEach((tx, i) => {
         if (usedTx.has(i) || !tx.soHD) return
-        const cand = col3.find((x: any) => !usedCard.has(x.c.id) && x.hd && x.hd === tx.soHD)
+        const cand = col3.find(x => !usedCard.has(x.c.id) && x.hd && x.hd === tx.soHD)
         if (cand) {
           const tienLech = Math.abs(cand.tong - tx.so_tien) > TOL
           const gap = dGap(tx.ngay, cand.xuat)
@@ -1777,27 +1497,26 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       // Pass 3: GỢI Ý = tên khách + số tiền + NGÀY hợp lệ (không bắt được số HĐ).
       fresh.forEach((tx, i) => {
         if (usedTx.has(i) || !tx.nkey) return
-        const cand = col3.find((x: any) => !usedCard.has(x.c.id) && x.name && custMatch(x.name, tx.nkey) && Math.abs(x.tong - tx.so_tien) <= TOL && dateOk(tx.ngay, x.xuat))
+        const cand = col3.find(x => !usedCard.has(x.c.id) && x.name && custMatch(x.name, tx.nkey) && Math.abs(x.tong - tx.so_tien) <= TOL && dateOk(tx.ngay, x.xuat))
         if (cand) { usedTx.add(i); usedCard.add(cand.c.id); matches.push(pack(cand, tx, 'suggest', 'Tên khách + số tiền + ngày khớp (không có số HĐ)', false)) }
       })
-      // Giao dịch có số HĐ nhưng không thấy ở Cột 3 -> liệt kê để kế toán biết (có thể đã thanh toán / kỳ khác).
       const none = fresh.filter((tx, i) => !usedTx.has(i) && tx.soHD).map(tx => ({ tx }))
       const skipped = fresh.length - usedTx.size - none.length
 
       setDcResult({ bank, matches, none, skipped, daDoiChieu, total: rows.length })
-    } catch (e: any) {
-      showNotification('error', 'Lỗi đọc sao kê: ' + (e?.message || ''))
+    } catch (e: unknown) {
+      showNotification('error', 'Lỗi đọc sao kê: ' + (e instanceof Error ? e.message : ''))
     } finally { setDcImporting(false) }
   }
 
   // Ghi nhận các cặp đã tick trong modal duyệt -> gọi API đối chiếu.
   const applyDoiChieu = async () => {
     if (!dcResult) return
-    const picked = dcResult.matches.filter((m: any) => m.pick)
+    const picked = dcResult.matches.filter(m => m.pick)
     if (picked.length === 0) return showNotification('error', 'Chưa chọn cặp nào để ghi nhận.')
     setDcApplying(true)
     try {
-      const items = picked.map((m: any) => ({
+      const items = picked.map(m => ({
         tx_key: m.tx.tx_key, ngan_hang: dcResult.bank, ref: m.tx.ref, ngay: m.tx.ngay,
         so_tien: m.tx.so_tien, nguoi_chuyen: m.tx.nguoi, noi_dung: m.tx.nd,
         so_hoa_don: m.so_hoa_don, id_cong_viec: m.id_cong_viec, tong: m.tong,
@@ -1811,86 +1530,41 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     } catch { showNotification('error', 'Lỗi kết nối!') } finally { setDcApplying(false) }
   }
 
-  // IMPORT BÁO CÁO M-INVOICE: đọc file "Báo cáo tổng hợp doanh thu hóa đơn", TỰ ĐỘNG điền Số HĐ +
-  // chuyển thẻ từ cột "KT-HC lên hóa đơn" (Đang xử lý HĐ) sang "Chờ thanh toán" (Đã lên hóa đơn).
-  // AN TOÀN: chỉ áp dòng KHỚP CHẮC CHẮN (Số đơn hàng = report thẻ) VÀ khớp tổng tiền (±1.000đ do làm
-  // tròn). Dòng thiếu Số đơn hàng / không thấy thẻ / lệch tiền / HĐ âm (điều chỉnh) -> liệt kê làm tay.
+  // IMPORT BÁO CÁO M-INVOICE: đọc file "Báo cáo tổng hợp doanh thu hóa đơn" -> khớp Cột 2 -> Cột 3.
   const importMinvoiceReport = async (file: File) => {
     setImportingReport(true)
     try {
-      const mod: any = await import('exceljs'); const ExcelJS = mod.default ?? mod
-      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer())
-      const ws = wb.worksheets[0]
-      const cell = (v: any) => { let x = v; if (x && typeof x === 'object' && 'result' in x) x = x.result; if (x && typeof x === 'object' && 'text' in x) x = x.text; return x }
-      const norm2 = (s: any) => String(s ?? '').replace(/\s+/g, ' ').trim()
-      // Tìm dòng tiêu đề (ô = 'Số HĐ') + vị trí các cột cần dùng.
-      let headRow = -1, colHD = -1, colDH = -1, colTong = -1, colNgay = -1, colTen = -1
-      for (let r = 1; r <= Math.min(ws.rowCount, 15); r++) {
-        const row = ws.getRow(r)
-        for (let c = 1; c <= ws.columnCount; c++) {
-          const t = norm2(cell(row.getCell(c).value))
-          if (t === 'Số HĐ') { headRow = r; colHD = c }
-          if (headRow === r) {
-            if (t === 'Số đơn hàng') colDH = c
-            else if (t === 'Tổng tiền sau thuế') colTong = c
-            else if (t === 'Ngày hóa đơn') colNgay = c
-            else if (t === 'Tên đơn vị bên mua') colTen = c
-          }
-        }
-        if (headRow === r) break
-      }
-      if (headRow < 0 || colHD < 0 || colDH < 0 || colTong < 0) {
-        showNotification('error', 'Không nhận diện được file báo cáo M-invoice (thiếu cột Số HĐ / Số đơn hàng / Tổng tiền sau thuế).')
-        return
-      }
-      // Đọc dòng dữ liệu.
-      const dataRows: { soHD: string; soDH: string; tong: number; ngay: string; ten: string }[] = []
-      for (let r = headRow + 1; r <= ws.rowCount; r++) {
-        const row = ws.getRow(r)
-        const soHDraw = cell(row.getCell(colHD).value)
-        const soHD = soHDraw == null ? '' : String(soHDraw).trim()
-        if (!soHD) continue // dòng trống / tổng cộng
-        const soDH = norm2(cell(row.getCell(colDH).value))
-        const tong = Number(cell(row.getCell(colTong).value)) || 0
-        const ten = colTen > 0 ? norm2(cell(row.getCell(colTen).value)) : ''
-        const ngayRaw = colNgay > 0 ? cell(row.getCell(colNgay).value) : null
-        let ngay = ''
-        if (ngayRaw instanceof Date) ngay = new Date(ngayRaw.getTime()).toISOString().slice(0, 10)
-        else if (typeof ngayRaw === 'string' && ngayRaw) ngay = ngayRaw.slice(0, 10)
-        dataRows.push({ soHD, soDH, tong, ngay, ten })
-      }
-      if (dataRows.length === 0) { showNotification('error', 'File không có dòng hóa đơn nào.'); return }
+      const parsed = await parseMinvoiceReportExcel(file)
+      if (!parsed.ok) { showNotification('error', parsed.error); return }
+      const dataRows = parsed.rows
 
-      // Khớp từng dòng với thẻ ở cột 2.
-      const matched: { card: any; soHD: string; ngay: string }[] = []
+      const matched: { card: GroupedCard; soHD: string; ngay: string }[] = []
       const skipped: { soHD: string; ten: string; reason: string }[] = []
       const usedCards = new Set<string>()
       for (const row of dataRows) {
         if (row.tong <= 0) { skipped.push({ soHD: row.soHD, ten: row.ten, reason: 'HĐ điều chỉnh/hủy (tổng ≤ 0) — bỏ qua' }); continue }
         if (!row.soDH) { skipped.push({ soHD: row.soHD, ten: row.ten, reason: 'Thiếu "Số đơn hàng" — HĐ nhập tay, không khớp tự động' }); continue }
         const card = cardsCol2.find(
-          (c: any) =>
+          c =>
             !usedCards.has(c.id) &&
-            (c.tickets.some((t: any) => String(t.report || '').trim() === row.soDH) ||
+            (c.tickets.some(t => String(t.report || '').trim() === row.soDH) ||
               soDonHangCard(c.tickets) === row.soDH)
         )
         if (!card) { skipped.push({ soHD: row.soHD, ten: row.ten, reason: `Không thấy thẻ "KT-HC lên hóa đơn" cho đơn hàng ${row.soDH} (có thể đã xử lý)` }); continue }
-        // Tổng KỲ VỌNG tính GIỐNG hệt lúc xuất M-invoice (làm tròn từng dòng qua aggVatTu) -> khớp đúng M-invoice.
-        const cardTong = calcInvoiceTotals(aggVatTu(card.tickets.flatMap((t: any) => t.soct_chi_tiet_vat_tu || []))).tong
-        const diff = Math.abs(cardTong - row.tong)
-        if (diff > 1000) { skipped.push({ soHD: row.soHD, ten: row.ten, reason: `Lệch tổng tiền: thẻ ${fmtVnd(cardTong)}đ ≠ HĐ ${fmtVnd(row.tong)}đ` }); continue }
+        const expectedTong = cardTong(card.tickets, false)
+        const diff = Math.abs(expectedTong - row.tong)
+        if (diff > 1000) { skipped.push({ soHD: row.soHD, ten: row.ten, reason: `Lệch tổng tiền: thẻ ${fmtVnd(expectedTong)}đ ≠ HĐ ${fmtVnd(row.tong)}đ` }); continue }
         usedCards.add(card.id)
         matched.push({ card, soHD: row.soHD, ngay: row.ngay })
       }
 
-      // Áp các thẻ khớp: điền số HĐ + chuyển sang "Chờ thanh toán".
       let ok = 0
       const failed: { soHD: string; reason: string }[] = []
       for (const m of matched) {
         try {
           const res = await fetch('/api/admin/kanban-hd', {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ids: m.card.tickets.map((t: any) => t.id), trang_thai_hd: 'Đã lên hóa đơn', so_hoa_don: m.soHD, ...(m.ngay ? { ngay_xuat_hd: m.ngay } : {}) }),
+            body: JSON.stringify({ ids: m.card.tickets.map(t => t.id), trang_thai_hd: 'Đã lên hóa đơn', so_hoa_don: m.soHD, ...(m.ngay ? { ngay_xuat_hd: m.ngay } : {}) }),
           })
           if (res.ok) ok++
           else { const e = await res.json(); failed.push({ soHD: m.soHD, reason: e.error || 'Lỗi cập nhật' }) }
@@ -1898,20 +1572,17 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
       }
       invalidateLazy(); await load()
       setImportResult({ ok, total: dataRows.length, skipped, failed })
-    } catch (e: any) { showNotification('error', 'Lỗi đọc file báo cáo: ' + (e?.message || '')) }
+    } catch (e: unknown) { showNotification('error', 'Lỗi đọc file báo cáo: ' + (e instanceof Error ? e.message : '')) }
     finally { setImportingReport(false) }
   }
 
-  // Tổng nợ đọng cột 3 (Chờ thanh toán) theo TUỔI NỢ (ngay_xuat_hd) — 3 mức khớp màu badge thẻ:
-  // <15 ngày (trong hạn) · 15–30 ngày (chớm quá hạn) · >30 ngày (quá hạn). Chỉ tính HĐ còn nợ
-  // (đã thu < tổng). 1 thẻ = 1 hóa đơn. Banner đầu cột cho MỌI role cùng theo dõi.
+  // Tổng nợ đọng cột 3 (Chờ thanh toán) theo TUỔI NỢ (chuẩn M-Invoice).
   const col3Debt = (() => {
     const b = { n0: 0, t0: 0, n1: 0, t1: 0, n2: 0, t2: 0, nAll: 0, tAll: 0 }
     for (const c of cardsCol3) {
-      const { sauVat } = getVatTuStats(c.tickets.flatMap((t: any) => t.soct_chi_tiet_vat_tu || []))
-      const tong = Math.round(sauVat) + cardLamTron(c.tickets)
+      const tong = cardTong(c.tickets, true)
       const con = Math.max(0, tong - (Number(c.tickets[0].so_tien_da_thu) || 0))
-      if (con <= 0) continue // đã thu đủ (chưa kịp sang cột 4) -> không phải nợ đọng
+      if (con <= 0) continue
       const d = daysSince(c.tickets[0].ngay_xuat_hd)
       b.nAll++; b.tAll += con
       if (d != null && d > 30) { b.n2++; b.t2 += con }
@@ -1957,357 +1628,71 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
     )
   }
 
-  const renderCardList = (cards: any[], state: 'Chờ xuất HĐ' | 'Đang xử lý HĐ' | 'Đã lên hóa đơn' | 'Đã thanh toán', kdCards: KdTicket[] = []) => {
-    return (
-      <div
-        onDragOver={e => e.preventDefault()}
-        onDrop={e => handleDrop(e, state)}
-        className="flex-1 overflow-y-auto p-3 space-y-3 bg-slate-50 min-h-[500px] max-h-[700px] rounded-b-xl border-t border-slate-100"
-      >
-        {cards.length === 0 && kdCards.length === 0 ? (
-          <div className="text-center py-12 text-xs text-slate-400 italic">
-            Trống
-          </div>
-        ) : (
-          cards.map(card => {
-            const allVt = card.tickets.flatMap((t: any) => t.soct_chi_tiet_vat_tu || [])
-            const isCol1Or2 = state === 'Chờ xuất HĐ' || state === 'Đang xử lý HĐ'
-            const cardTotals = isCol1Or2
-              ? calcInvoiceTotals(aggVatTu(allVt), state === 'Chờ xuất HĐ' ? 0 : cardLamTron(card.tickets))
-              : null
-            const { truocVat, sauVat } = cardTotals
-              ? { truocVat: cardTotals.truocVat, sauVat: cardTotals.tong }
-              : getVatTuStats(allVt)
-            const tong = cardTotals ? cardTotals.tong : (Math.round(sauVat) + cardLamTron(card.tickets))
-            const count = card.tickets.length
-            const dragData = card.tickets.length > 1
-              ? { ids: card.tickets.map((t: any) => t.id), currentState: state }
-              : { id: card.tickets[0].id, currentState: state }
-            const selectableCot1 = state === 'Chờ xuất HĐ' && canSelectCard(card)
-            const selected = selectableCot1 && !!selCot1[card.id]
-            const laLo = state === 'Chờ xuất HĐ' && count > 1 && !!card.tickets[0]?.hd_lo // thẻ lô (gộp) ở cột 1 -> cho Tách
+  const handleOpenCard = (card: GroupedCard) => {
+    setInvoiceNum(card.tickets[0].so_hoa_don || "")
+    openOrCloseActiveCard({
+      type: card.tickets.length > 1 ? 'group' : 'single',
+      tickets: card.tickets,
+    })
+  }
 
-            return (
-              <div
-                key={card.id}
-                draggable
-                onDragStart={e => handleDragStart(e, dragData)}
-                onClick={() => {
-                  // Mở thẻ ở MỌI cột (kể cả Cột 1 Chờ lên HĐ) để tech_admin sửa tên hàng
-                  // TRƯỚC khi bàn giao kế toán. Modal tự ẩn phần Số HĐ / nút Hoàn tất ở Cột 1.
-                  setInvoiceNum(card.tickets[0].so_hoa_don || "")
-                  setActiveCard({
-                    type: count > 1 ? 'group' : 'single',
-                    tickets: card.tickets
-                  })
-                }}
-                className={`bg-white border rounded-lg p-3 shadow-sm hover:shadow transition cursor-grab active:cursor-grabbing relative overflow-hidden hover:bg-slate-50/50 ${selected ? 'border-blue-500 ring-1 ring-blue-400' : 'border-slate-200'}`}
-              >
-                {/* Đường viền trang trí trạng thái */}
-                <div className={`absolute top-0 left-0 bottom-0 w-1 ${state === 'Chờ xuất HĐ' ? 'bg-blue-400' : state === 'Đang xử lý HĐ' ? 'bg-amber-400' : state === 'Đã lên hóa đơn' ? 'bg-emerald-500' : 'bg-indigo-500'}`}></div>
-
-                {(() => {
-                  const cum = card.customer?.soct_khach_cum
-                  const tenKh = card.tickets[0]?.ten_khach_hd || (cum ? (cum.ten_khach_hang || '') : (card.customer?.ten_khach_hang || 'Khách hàng lẻ'))
-                  const mst = cum ? cum.ma_so_thue : card.customer?.ma_so_thue
-
-                  return (
-                    <div className="pl-1.5 space-y-2">
-                      <div className="flex justify-between items-start gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="font-bold text-slate-800 t1 leading-snug line-clamp-2">
-                            {tenKh}
-                          </div>
-                          {(state === 'Đang xử lý HĐ' || laLo) && card.tickets.length > 1 && (
-                            <span className="inline-block mt-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200" title="Lô gộp — xuất 1 hóa đơn cho cả nhóm phiếu này">Gộp {card.tickets.length} phiếu</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                        {/* Chọn thẻ để GỘP (chỉ Cột 1, không hiện với Thuê/CPC·Phí BT). Bấm = không mở modal. */}
-                        {selectableCot1 && (
-                          <button
-                            onClick={(e) => { e.stopPropagation(); setSelCot1(s => ({ ...s, [card.id]: !s[card.id] })) }}
-                            title={selected ? 'Bỏ chọn thẻ' : 'Chọn thẻ để gộp'}
-                            aria-label={selected ? 'Bỏ chọn thẻ' : 'Chọn thẻ để gộp'}
-                            className={`p-1 rounded border transition ${selected ? 'text-blue-600 bg-blue-50 border-blue-300' : 'text-slate-400 border-slate-200 hover:text-slate-600 hover:bg-slate-50'}`}
-                          >
-                            {selected ? <CheckSquare className="w-3.5 h-3.5" /> : <Layers className="w-3.5 h-3.5" />}
-                          </button>
-                        )}
-                        {/* KHÓA phiếu (chỉ Cột 1): icon = trạng thái hiện tại. Ổ khóa MỞ = chưa khóa
-                            (bấm để khóa); ổ khóa ĐÓNG (nền xanh) = đang khóa (bấm để mở). */}
-                        {state === 'Chờ xuất HĐ' && (() => {
-                          const lockedBy = card.tickets[0]?.khoa_boi || null
-                          const locked = !!lockedBy
-                          const nguoiKhoa = card.tickets[0]?.nguoi_khoa?.full_name || 'người khác'
-                          return (
-                            <button
-                              onClick={(e) => { e.stopPropagation(); toggleLock(card) }}
-                              title={locked ? `Đang khóa bởi ${nguoiKhoa} — bấm để mở (chủ phiếu/admin)` : 'Khóa phiếu — đang làm dở, không cho người khác động'}
-                              aria-label={locked ? 'Mở khóa phiếu' : 'Khóa phiếu'}
-                              className={`p-1 rounded transition border ${locked ? 'text-blue-600 bg-blue-50 border-blue-200 hover:bg-blue-100' : 'text-slate-400 border-slate-200 hover:text-slate-600 hover:bg-slate-50'}`}
-                            >
-                              {locked ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
-                            </button>
-                          )
-                        })()}
-                        {/* Xuất riêng THẺ NÀY ra M-invoice (1 chạm) — chỉ kế toán, chỉ cột KT-HC lên hóa đơn.
-                            Thẻ đã xuất -> nút chuyển "Xuất lại" (cam) + XÁC NHẬN, vì xuất lại = có thể tạo HĐ trùng. */}
-                        {state === 'Đang xử lý HĐ' && isKeToan && (() => {
-                          const daXuat = cardMinvoiceExported(card.tickets)
-                          const doExport = () => exportMinvoice([{ tickets: card.tickets, soDonHang: soDonHangCard(card.tickets) }], `minvoice-${soDonHangCard(card.tickets)}.xlsx`)
-                          return (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                if (daXuat) {
-                                  setConfirmDialog({
-                                    title: 'Xuất lại M-invoice thẻ này?',
-                                    message: 'Thẻ này ĐÃ xuất M-invoice. Chỉ xuất lại khi đã đối chiếu MISA và chắc chắn hóa đơn CHƯA được tạo (VD lỡ quên import). Nếu MISA đã có hóa đơn, hãy nhập số HĐ thay vì xuất lại (xuất lại có thể gây hóa đơn đúp).',
-                                    onConfirm: doExport,
-                                  })
-                                } else doExport()
-                              }}
-                              title={daXuat ? 'Thẻ đã xuất — bấm để XUẤT LẠI (có xác nhận)' : 'Xuất riêng thẻ này ra file M-invoice'}
-                              className={`p-1 rounded transition border ${daXuat ? 'text-amber-600 hover:text-amber-800 hover:bg-amber-50 border-amber-300' : 'text-blue-600 hover:text-blue-800 hover:bg-blue-50 border-blue-200'}`}
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </button>
-                          )
-                        })()}
-                        {(state === 'Chờ xuất HĐ' || role === 'admin') && (() => {
-                          // Vá UX: phiếu đang bị người KHÁC khóa -> non-admin không thu hồi được
-                          // (nhất quán với nút Khóa + chốt chặn server 403, khỏi bấm rồi mới báo lỗi).
-                          const lockedByOther = role !== 'admin' && !!card.tickets[0]?.khoa_boi && card.tickets[0]?.khoa_boi !== currentUserId
-                          const nguoiKhoaTH = card.tickets[0]?.nguoi_khoa?.full_name || 'người khác'
-                          return (
-                          <button
-                            disabled={lockedByOther}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              if (lockedByOther) return
-                              const laThueCpc = card.tickets.every((t: any) => t.nguon === 'thue_cpc')
-                              const laPhiBT = card.tickets.every((t: any) => t.nguon === 'phi_bao_tri')
-                              const laBilling = laThueCpc || laPhiBT
-                              if (!laBilling) {
-                                const hasSnap = card.tickets.some((t: any) => !!t._co_gia_goc)
-                                setThuHoiDialog({
-                                  ids: card.tickets.map((t: any) => t.id),
-                                  hasSnapshot: hasSnap,
-                                  restoreOriginal: hasSnap,
-                                  busy: false,
-                                })
-                                return
-                              }
-                              setConfirmDialog({
-                                title: laThueCpc ? "Gỡ phiếu Thuê/CPC" : "Gỡ phiếu Phí bảo trì",
-                                message: laThueCpc
-                                  ? "Phiếu Thuê/CPC không có Công nợ. Thu hồi = GỠ phiếu này khỏi Kanban (bảng kê sẽ đẩy lại được). Tiếp tục?"
-                                  : "Phiếu Phí bảo trì không có Công nợ. Thu hồi = GỠ phiếu này khỏi Kanban, xử lý lại ở tab Phí bảo trì (dòng dịch vụ đã sửa tay sẽ nhập lại). Tiếp tục?",
-                                onConfirm: async () => {
-                                  try {
-                                    const targetIds = card.tickets.map((t: any) => t.id)
-                                    const res = await fetch('/api/admin/kanban-hd', {
-                                      method: 'PUT',
-                                      headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ ids: targetIds, trang_thai_hd: 'Chưa hóa đơn' })
-                                    })
-                                    if (res.ok) {
-                                      showNotification('success', 'Đã gỡ phiếu khỏi Kanban (xử lý lại ở tab nguồn).')
-                                      load()
-                                    } else {
-                                      const err = await res.json()
-                                      showNotification('error', err.error || 'Lỗi thu hồi')
-                                    }
-                                  } catch {
-                                    showNotification('error', 'Lỗi kết nối')
-                                  }
-                                }
-                              })
-                            }}
-                            className={`px-1 py-0.5 rounded transition t3 font-bold shrink-0 border ${lockedByOther ? 'text-slate-300 border-slate-200 cursor-not-allowed' : 'text-red-500 hover:text-red-700 hover:bg-red-50 border-red-200'}`}
-                            title={lockedByOther ? `Đang khóa bởi ${nguoiKhoaTH} — không thu hồi được` : "Thu hồi quay lại Công nợ"}
-                          >
-                            Thu hồi
-                          </button>
-                          )
-                        })()}
-                        </div>
-                      </div>
-
-                      {mst && (
-                        <div className="t3 text-slate-400 font-mono">
-                          MST: {mst}
-                        </div>
-                      )}
-                      {/* Kế toán TRẢ LẠI: hiện lý do cần sửa (ở Cột 1) */}
-                      {state === 'Chờ xuất HĐ' && card.tickets.find((t: any) => t.ly_do_tra)?.ly_do_tra && (
-                        <div className="t3 bg-rose-50 border border-rose-200 text-rose-700 rounded px-1.5 py-1 leading-snug">
-                          <b>KT trả lại:</b> {card.tickets.find((t: any) => t.ly_do_tra)?.ly_do_tra}
-                        </div>
-                      )}
-                      {/* Badge Miễn phí (MF) — kế toán nhận biết phiếu 0đ máy thuê/CPC. Kèm cảnh báo
-                          nếu đánh dấu MF nhưng vẫn có tiền (dễ là quên bỏ giá / đánh dấu nhầm). */}
-                      {(() => {
-                        const allMF = card.tickets.every((t: any) => t.mien_phi)
-                        const someMF = card.tickets.some((t: any) => t.mien_phi)
-                        if (!someMF) return null
-                        const loai = String(card.customer?.loai_hd || '').trim()
-                        const loaiLbl = loai === 'Máy thuê' ? ' · Thuê' : loai === 'Máy CPC' ? ' · CPC' : ''
-                        return (
-                          <div className="flex flex-wrap gap-1">
-                            {allMF
-                              ? <span className="t3 font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">MF{loaiLbl}</span>
-                              : <span className="t3 font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">MF một phần</span>}
-                            {allMF && tong > 0 && <span className="t3 font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-200" title="Đánh dấu MF nhưng vẫn có tiền — kiểm tra lại">⚠ có tiền</span>}
-                          </div>
-                        )
-                      })()}
-                      {/* Badge M-invoice: thẻ ĐÃ xuất mà CHƯA có số HĐ -> nhắc kthc đối chiếu MISA (chống quên/đúp). */}
-                      {state === 'Đang xử lý HĐ' && cardMinvoicePending(card.tickets) && (() => {
-                        const t = card.tickets.find((x: any) => x.minvoice_luc)
-                        const d = new Date(new Date(t.minvoice_luc).getTime() + 7 * 3600 * 1000)
-                        const label = `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`
-                        const lan = Math.max(0, ...card.tickets.map((x: any) => Number(x.minvoice_lan) || 0))
-                        return (
-                          <div className="t3 bg-amber-50 border border-amber-300 text-amber-800 rounded px-1.5 py-1 leading-snug" title="Đã xuất file M-invoice, chờ nhập số HĐ. Đối chiếu MISA rồi nhập số HĐ để chốt.">
-                            ⚠ Đã xuất M-inv {label}{lan > 1 ? ` (${lan}×)` : ''} — <b>chưa có số HĐ</b>
-                          </div>
-                        )
-                      })()}
-                    </div>
-                  )
-                })()}
-
-                  {laLo ? (
-                    /* Thẻ LÔ ở cột 1: liệt kê từng phiếu + nút Tách (gỡ phiếu khỏi lô). */
-                    <div className="space-y-1">
-                      {card.tickets.map((t: any) => (
-                        <div key={t.id} className="flex items-center justify-between gap-2 t3 bg-slate-100 rounded px-2 py-1">
-                          <span className="font-medium text-slate-600 truncate">Phiếu {t.report || '—'}</span>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); doTach(t.id) }}
-                            disabled={gopBusy}
-                            title="Tách phiếu này khỏi lô (lên hóa đơn riêng)"
-                            className="inline-flex items-center gap-1 shrink-0 text-slate-500 border border-slate-300 rounded px-1.5 py-0.5 hover:bg-white hover:text-slate-700 disabled:opacity-50"
-                          >
-                            <Scissors className="w-3 h-3" /> Tách
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex justify-between items-start gap-2 t3 text-slate-500">
-                      <span className="bg-slate-100 px-2 py-0.5 rounded font-medium leading-relaxed">
-                        {count > 1 ? `${count} phiếu: ${card.tickets.map((t: any) => t.report || '—').join(', ')}` : `Phiếu: ${card.tickets[0].report || '—'}`}
-                      </span>
-                      <span className="font-mono text-slate-400 shrink-0">
-                        {count === 1 ? fmtDate(card.tickets[0].ngay) : ''}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Timeline chuyển cột: Bàn giao (cột 2) → Lên HĐ (cột 3) → Thu (cột 4). "—" nếu chưa qua. */}
-                  {(() => {
-                    const t0 = card.tickets[0]
-                    const bg = card.tickets.find((t: any) => t.ban_giao_kt_luc)?.ban_giao_kt_luc
-                    const xh = t0.ngay_xuat_hd
-                    const tt = t0.thanh_toan_luc
-                    const dm = (s: any) => { if (!s) return '—'; const p = String(s).slice(0, 10).split('-'); return p.length === 3 ? `${p[2]}/${p[1]}` : '—' }
-                    const full = (lbl: string, s: any) => `${lbl}: ${s ? fmtDate(String(s).slice(0, 10)) : '#N/A'}`
-                    return (
-                      <div
-                        className="mt-1 flex items-center gap-1 text-[9px] text-slate-400 font-medium"
-                        title={[full('Bàn giao KT', bg), full('Lên hóa đơn', xh), full('Thanh toán', tt)].join('\n')}
-                      >
-                        <span className="inline-flex items-center gap-0.5"><Upload className="w-2.5 h-2.5" />{dm(bg)}</span>
-                        <span className="text-slate-300">›</span>
-                        <span className="inline-flex items-center gap-0.5"><FileText className="w-2.5 h-2.5" />{dm(xh)}</span>
-                        <span className="text-slate-300">›</span>
-                        <span className="inline-flex items-center gap-0.5"><Landmark className="w-2.5 h-2.5" />{dm(tt)}</span>
-                      </div>
-                    )
-                  })()}
-
-                  <div className="pt-1.5 border-t border-dashed border-slate-100 flex justify-between items-end">
-                    <div className="t3 text-slate-400">Thành tiền:</div>
-                    <div className="text-right">
-                      <div className="text-xs font-bold text-slate-800">{fmtVnd(tong)} đ</div>
-                      <div className="text-[9px] text-slate-400 font-mono">Trước VAT: {fmtVnd(truocVat)}</div>
-                    </div>
-                  </div>
-                  {/* Cột 2: dấu hiệu phiếu có làm tròn -> kế toán tự nhập giá sau thuế tay trên MInvoice */}
-                  {state === 'Đang xử lý HĐ' && cardLamTron(card.tickets) !== 0 && (
-                    <div className="mt-1 flex items-center gap-1 t3 font-semibold text-red-600"
-                      title={`Tổng đã làm tròn. Vào MInvoice nhập ĐƠN GIÁ SAU THUẾ tay để tổng khớp ${fmtVnd(tong)}đ (MInvoice tự chia ngược trước thuế + 8%).`}>
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>Làm tròn {cardLamTron(card.tickets) > 0 ? '+' : ''}{fmtVnd(cardLamTron(card.tickets))}đ. Cần kiểm tra.</span>
-                    </div>
-                  )}
-
-                  {(state === 'Đã lên hóa đơn' || state === 'Đã thanh toán') && card.tickets[0].so_hoa_don && (
-                    <div className="mt-2 space-y-1">
-                      <div className={`border rounded px-2 py-1 t3 font-semibold flex items-center gap-1 ${state === 'Đã thanh toán' ? 'bg-indigo-50 text-indigo-800 border-indigo-100' : 'bg-emerald-50 text-emerald-800 border-emerald-100'}`}>
-                        <CheckCircle className="w-3.5 h-3.5" /> HĐ: {card.tickets[0].so_hoa_don}
-                      </div>
-                      {/* Xuất Đề nghị thanh toán (.docx) cho hóa đơn này + badge đã xuất */}
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <button
-                          onClick={(e) => { e.stopPropagation(); exportDntt(card.tickets[0].so_hoa_don) }}
-                          className="t3 font-semibold px-2 py-0.5 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1"
-                          title="Xuất Đề nghị thanh toán (.docx)"
-                        >
-                          <FileText className="w-3 h-3" /> Xuất ĐNTT
-                        </button>
-                        {(() => {
-                          // Badge = NGÀY xuất gần nhất (dntt_luc, giờ VN) + SỐ LẦN xuất trong ngoặc. VD "đã xuất 24-8 (2)".
-                          const t = card.tickets.find((x: any) => x.dntt_luc)
-                          if (!t) return null
-                          const d = new Date(new Date(t.dntt_luc).getTime() + 7 * 3600 * 1000)
-                          const label = `${d.getUTCDate()}-${d.getUTCMonth() + 1}`
-                          const lan = Math.max(0, ...card.tickets.map((x: any) => Number(x.dntt_lan) || 0))
-                          const soDntt = card.tickets.find((x: any) => x.so_dntt)?.so_dntt || ''
-                          return (
-                            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200" title={`ĐNTT số ${soDntt} · đã xuất ${lan} lần · lần gần nhất ${label}`}>
-                              ✓ đã xuất {label}{lan > 0 ? ` (${lan})` : ''}
-                            </span>
-                          )
-                        })()}
-                      </div>
-                      {(card.tickets[0].nguoi_xuat?.full_name || card.tickets[0].ngay_xuat_hd) && (
-                        <div className="text-[9px] text-slate-400">
-                          {[card.tickets[0].nguoi_xuat?.full_name ? `KT: ${card.tickets[0].nguoi_xuat.full_name}` : '', card.tickets[0].ngay_xuat_hd ? fmtDate(card.tickets[0].ngay_xuat_hd) : ''].filter(Boolean).join(' · ')}
-                        </div>
-                      )}
-                      {state === 'Đã thanh toán' && card.tickets[0].thanh_toan_luc && (
-                        <div className="text-[9px] font-semibold text-indigo-500">Thu: {fmtDate(String(card.tickets[0].thanh_toan_luc).slice(0, 10))}</div>
-                      )}
-                      {state === 'Đã lên hóa đơn' && (() => {
-                        const daThu = Number(card.tickets[0].so_tien_da_thu) || 0
-                        const con = Math.max(0, tong - daThu)
-                        return <div className="flex flex-wrap items-center gap-1.5">
-                          {daThu > 0 && (
-                            <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold bg-blue-50 text-blue-700 border-blue-200">
-                              Đã thu {fmtVnd(daThu)}{con > 0 ? ` · còn ${fmtVnd(con)}` : daThu > tong ? ` · dư ${fmtVnd(daThu - tong)}` : ' · đủ'}
-                            </span>
-                          )}
-                          {(() => {
-                            const d = daysSince(card.tickets[0].ngay_xuat_hd)
-                            if (d == null) return null
-                            const cls = d > 30 ? 'bg-red-50 text-red-700 border-red-200' : d > 15 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-slate-50 text-slate-500 border-slate-200'
-                            return <span className={`inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold ${cls}`}>Chờ thu {d} ngày</span>
-                          })()}
-                        </div>
-                      })()}
-                    </div>
-                  )}
-              </div>
-            )
-          })
-        )}
-        {kdCards.map(renderKdCard)}
-      </div>
+  const handleExportMinvoiceCard = (card: GroupedCard) => {
+    const daXuat = cardMinvoiceExported(card.tickets)
+    const doExport = () => exportMinvoice(
+      [{ tickets: card.tickets, soDonHang: soDonHangCard(card.tickets) }],
+      `minvoice-${soDonHangCard(card.tickets)}.xlsx`
     )
+    if (daXuat) {
+      setConfirmDialog({
+        title: 'Xuất lại M-invoice thẻ này?',
+        message: 'Thẻ này ĐÃ xuất M-invoice. Chỉ xuất lại khi đã đối chiếu MISA và chắc chắn hóa đơn CHƯA được tạo (VD lỡ quên import). Nếu MISA đã có hóa đơn, hãy nhập số HĐ thay vì xuất lại (xuất lại có thể gây hóa đơn đúp).',
+        onConfirm: doExport,
+      })
+    } else {
+      doExport()
+    }
+  }
+
+  const handleRecallCard = (card: GroupedCard) => {
+    const laThueCpc = card.tickets.every((t) => t.nguon === 'thue_cpc')
+    const laPhiBT = card.tickets.every((t) => t.nguon === 'phi_bao_tri')
+    const laBilling = laThueCpc || laPhiBT
+    if (!laBilling) {
+      const hasSnap = card.tickets.some((t) => !!t._co_gia_goc)
+      setThuHoiDialog({
+        ids: card.tickets.map((t) => t.id),
+        hasSnapshot: hasSnap,
+        restoreOriginal: hasSnap,
+        busy: false,
+      })
+      return
+    }
+    setConfirmDialog({
+      title: laThueCpc ? "Gỡ phiếu Thuê/CPC" : "Gỡ phiếu Phí bảo trì",
+      message: laThueCpc
+        ? "Phiếu Thuê/CPC không có Công nợ. Thu hồi = GỠ phiếu này khỏi Kanban (bảng kê sẽ đẩy lại được). Tiếp tục?"
+        : "Phiếu Phí bảo trì không có Công nợ. Thu hồi = GỠ phiếu này khỏi Kanban, xử lý lại ở tab Phí bảo trì (dòng dịch vụ đã sửa tay sẽ nhập lại). Tiếp tục?",
+      onConfirm: async () => {
+        try {
+          const targetIds = card.tickets.map((t) => t.id)
+          const res = await fetch('/api/admin/kanban-hd', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: targetIds, trang_thai_hd: 'Chưa hóa đơn' })
+          })
+          if (res.ok) {
+            showNotification('success', 'Đã gỡ phiếu khỏi Kanban (xử lý lại ở tab nguồn).')
+            invalidateLazy()
+            load()
+          } else {
+            const err = await res.json()
+            showNotification('error', err.error || 'Lỗi thu hồi')
+          }
+        } catch {
+          showNotification('error', 'Lỗi kết nối')
+        }
+      }
+    })
   }
 
   // Thu thập toàn bộ danh sách vật tư gộp (1 nguồn chân lý từ invoice-math.ts)
@@ -2352,7 +1737,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
             <SearchInput value={search} onChange={setSearch} placeholder="Tìm khách / số phiếu / số HĐ..." className="w-64" />
             <label className="flex items-center gap-1.5 text-xs text-slate-600">
               Kỳ đối chiếu:
-              <MonthField value={thang} onChange={setThang} className="h-9 px-2 text-xs w-36" />
+              <MonthField value={thang} onChange={handleThangChange} className="h-9 px-2 text-xs w-36" />
               <span className="inline-flex" title="Kỳ đối chiếu = THÁNG THU. Cột 'Đã thanh toán' hiện HĐ thu trong tháng này (theo ngày thu, KHÔNG theo ngày xuất HĐ) → HĐ xuất cuối tháng trước thu đầu tháng này vẫn hiện đúng. Tick 'chỉ kỳ này' bên dưới để áp thêm cột 'Chờ thanh toán'. Cột 1, 2 luôn hiện toàn bộ.">
                 <Info className="w-3.5 h-3.5 text-slate-400 cursor-help shrink-0" aria-label="Trợ giúp" />
               </span>
@@ -2422,7 +1807,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
             <div className="border border-slate-200 rounded-xl bg-white flex flex-col shadow-sm">
               <div className="p-3 bg-blue-50/50 rounded-t-xl flex justify-between items-center gap-2">
                 <h3 className="text-xs font-bold text-blue-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <Clock className="w-4 h-4" /> 1. Chờ lên hóa đơn ({cardsCol1.length})
+                  <Clock className="w-4 h-4" /> 1. Chờ lên hóa đơn ({cardsCol1.length + kdCol1.length})
                 </h3>
                 <button
                   onClick={doGopHetTheoKhach}
@@ -2447,7 +1832,26 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                   </div>
                 </div>
               )}
-              {renderCardList(cardsCol1, 'Chờ xuất HĐ', kdCol1)}
+              <KanbanCardColumn
+                cards={cardsCol1}
+                state="Chờ xuất HĐ"
+                kdNodes={kdCol1.map(renderKdCard)}
+                kdCount={kdCol1.length}
+                role={role}
+                currentUserId={currentUserId}
+                isKeToan={isKeToan}
+                selCot1={selCot1}
+                gopBusy={gopBusy}
+                onToggleSelect={(cardId) => setSelCot1(s => ({ ...s, [cardId]: !s[cardId] }))}
+                onDragStart={handleDragStart}
+                onDrop={handleDrop}
+                onOpenCard={handleOpenCard}
+                onToggleLock={toggleLock}
+                onExportMinvoiceCard={handleExportMinvoiceCard}
+                onRecallCard={handleRecallCard}
+                onTachTicket={doTach}
+                onExportDntt={exportDntt}
+              />
             </div>
           )}
 
@@ -2455,7 +1859,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           <div className="border border-slate-200 rounded-xl bg-white flex flex-col shadow-sm">
             <div className="p-3 bg-amber-50/50 rounded-t-xl flex flex-col items-stretch gap-2">
               <h3 className="text-xs font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1.5">
-                <FileText className="w-4 h-4" /> {role === 'kthc' ? '1.' : '2.'} KT-HC lên hóa đơn ({cardsCol2.length})
+                <FileText className="w-4 h-4" /> {role === 'kthc' ? '1.' : '2.'} KT-HC lên hóa đơn ({cardsCol2.length + kdCol2.length})
               </h3>
               {isKeToan && (
                 <div className="flex gap-2 flex-wrap">
@@ -2464,7 +1868,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                   onClick={() => {
                     const runExport = () => {
                       const d = new Date(); const stamp = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}`
-                      return exportMinvoice(cardsCol2ChuaXuat.map((c: any) => ({ tickets: c.tickets, soDonHang: soDonHangCard(c.tickets) })), `minvoice-cot2-${stamp}.xlsx`)
+                      return exportMinvoice(cardsCol2ChuaXuat.map((c) => ({ tickets: c.tickets, soDonHang: soDonHangCard(c.tickets) })), `minvoice-cot2-${stamp}.xlsx`)
                     }
                     // Còn phiếu đã xuất mà CHƯA có số HĐ -> nhắc đối chiếu MISA trước khi tạo lô mới (chống đúp).
                     if (col2PendingCount > 0) {
@@ -2494,14 +1898,33 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                 ⚠ <b>{col2PendingCount}</b> phiếu đã xuất M-invoice nhưng <b>chưa nhập số HĐ</b>. Hãy đối chiếu đã lên hóa đơn trên MISA chưa — nhập số HĐ để chốt sang <i>Chờ thanh toán</i>. (Nếu thực sự chưa lên: mở thẻ, bấm <b>Xuất lại</b>.)
               </div>
             )}
-            {renderCardList(cardsCol2, 'Đang xử lý HĐ', kdCol2)}
+            <KanbanCardColumn
+              cards={cardsCol2}
+              state="Đang xử lý HĐ"
+              kdNodes={kdCol2.map(renderKdCard)}
+              kdCount={kdCol2.length}
+              role={role}
+              currentUserId={currentUserId}
+              isKeToan={isKeToan}
+              selCot1={selCot1}
+              gopBusy={gopBusy}
+              onToggleSelect={(cardId) => setSelCot1(s => ({ ...s, [cardId]: !s[cardId] }))}
+              onDragStart={handleDragStart}
+              onDrop={handleDrop}
+              onOpenCard={handleOpenCard}
+              onToggleLock={toggleLock}
+              onExportMinvoiceCard={handleExportMinvoiceCard}
+              onRecallCard={handleRecallCard}
+              onTachTicket={doTach}
+              onExportDntt={exportDntt}
+            />
           </div>
 
           {/* CỘT 3: CHỜ THANH TOÁN (Trạng thái Đã lên hóa đơn) */}
           <div className="border border-slate-200 rounded-xl bg-white flex flex-col shadow-sm">
             <div className="p-3 bg-emerald-50/50 rounded-t-xl flex flex-col items-stretch gap-2">
               <h3 className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
-                <CheckCircle className="w-4 h-4" /> {role === 'kthc' ? '2.' : '3.'} Chờ thanh toán ({col3FullLoaded ? (col3Pay !== 'all' || col3Age !== 'all' ? `${cardsCol3Shown.length}/${cardsCol3.length}` : cardsCol3.length) : (summary?.col3 ?? cardsCol3.length)})
+                <CheckCircle className="w-4 h-4" /> {role === 'kthc' ? '2.' : '3.'} Chờ thanh toán ({col3FullLoaded ? (col3Pay !== 'all' || col3Age !== 'all' ? `${cardsCol3Shown.length + kdCol3.length}/${cardsCol3.length + kdCol3.length}` : cardsCol3.length + kdCol3.length) : ((summary?.col3 ?? cardsCol3.length) + kdCol3.length)})
               </h3>
               {isKeToan && (
                 <div className="flex gap-2 flex-wrap">
@@ -2575,14 +1998,33 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                 )}
               </div>
             )}
-            {renderCardList(cardsCol3Shown, 'Đã lên hóa đơn', kdCol3)}
+            <KanbanCardColumn
+              cards={cardsCol3Shown}
+              state="Đã lên hóa đơn"
+              kdNodes={kdCol3.map(renderKdCard)}
+              kdCount={kdCol3.length}
+              role={role}
+              currentUserId={currentUserId}
+              isKeToan={isKeToan}
+              selCot1={selCot1}
+              gopBusy={gopBusy}
+              onToggleSelect={(cardId) => setSelCot1(s => ({ ...s, [cardId]: !s[cardId] }))}
+              onDragStart={handleDragStart}
+              onDrop={handleDrop}
+              onOpenCard={handleOpenCard}
+              onToggleLock={toggleLock}
+              onExportMinvoiceCard={handleExportMinvoiceCard}
+              onRecallCard={handleRecallCard}
+              onTachTicket={doTach}
+              onExportDntt={exportDntt}
+            />
           </div>
 
           {/* CỘT 4: ĐÃ THANH TOÁN — lazy-load (họa hoằn mới xem): mặc định thu gọn, bấm "Tải danh sách". */}
           <div className="border border-slate-200 rounded-xl bg-white flex flex-col shadow-sm">
             <div className="p-3 bg-indigo-50/50 rounded-t-xl flex justify-between items-center gap-2">
               <h3 className="text-xs font-bold text-indigo-800 uppercase tracking-wider flex items-center gap-1.5">
-                <Landmark className="w-4 h-4" /> {role === 'kthc' ? '3.' : '4.'} Đã thanh toán ({col4Loaded ? cardsCol4.length : (summary?.col4 ?? 0)})
+                <Landmark className="w-4 h-4" /> {role === 'kthc' ? '3.' : '4.'} Đã thanh toán ({col4Loaded ? (cardsCol4.length + kdCol4.length) : ((summary?.col4 ?? 0) + kdCol4.length)})
               </h3>
               {!col4Loaded && (
                 <button onClick={loadCol4} disabled={loadingCol4}
@@ -2592,7 +2034,28 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
               )}
             </div>
             {col4Loaded
-              ? renderCardList(cardsCol4, 'Đã thanh toán', kdCol4)
+              ? (
+                <KanbanCardColumn
+                  cards={cardsCol4}
+                  state="Đã thanh toán"
+                  kdNodes={kdCol4.map(renderKdCard)}
+                  kdCount={kdCol4.length}
+                  role={role}
+                  currentUserId={currentUserId}
+                  isKeToan={isKeToan}
+                  selCot1={selCot1}
+                  gopBusy={gopBusy}
+                  onToggleSelect={(cardId) => setSelCot1(s => ({ ...s, [cardId]: !s[cardId] }))}
+                  onDragStart={handleDragStart}
+                  onDrop={handleDrop}
+                  onOpenCard={handleOpenCard}
+                  onToggleLock={toggleLock}
+                  onExportMinvoiceCard={handleExportMinvoiceCard}
+                  onRecallCard={handleRecallCard}
+                  onTachTicket={doTach}
+                  onExportDntt={exportDntt}
+                />
+              )
               : (
                 /* Cột 4 thu gọn (lazy) nhưng VẪN là vùng thả — kéo thẻ "Chờ thanh toán" vào đây
                    để ghi thu/chuyển Đã thanh toán (mở modal thu tiền), khỏi phải Tải danh sách trước. */
@@ -2822,7 +2285,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           importingXlsx={importingXlsx}
           itemImportResult={itemImportResult}
           onClearImportResult={() => setItemImportResult(null)}
-          onClose={() => { latestActiveRef.current = null; setActiveCard(null) }}
+          onClose={() => { latestActiveRef.current = null; openOrCloseActiveCard(null) }}
           onSaveBatch={saveBatchLines}
           onResetRow={resetRowTemplate}
           onRestoreOriginal={restoreOriginalCard}
@@ -2849,7 +2312,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           onReturnToCol1={() => setReturnTarget({ ids: activeCard.tickets.map(t => t.id), reason: '' })}
           onCompleteInvoice={handleCompleteInvoice}
           onMoveBackToCol2={() => moveStatus('Đang xử lý HĐ')}
-          onOpenPayModal={() => { const ids = activeCard.tickets.map(t => t.id); setActiveCard(null); openPayModal(ids) }}
+          onOpenPayModal={() => { const ids = activeCard.tickets.map(t => t.id); openOrCloseActiveCard(null); openPayModal(ids) }}
           onUnmarkPaid={() => moveStatus('Đã lên hóa đơn', true)}
           renderSheetPreview={(sheetItems) => (
             <InvoiceSheet
@@ -3026,7 +2489,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                     {draft ? '← Quay lại sửa' : 'Hủy'}
                   </Button>
                   {!draft && (
-                    <Button variant="outline" disabled={handingOver} onClick={() => { const ts = giaoReview.tickets; setGiaoReview(null); latestActiveRef.current = null; setInvoiceNum(ts[0]?.so_hoa_don || ''); setActiveCard({ type: ts.length > 1 ? 'group' : 'single', tickets: ts }) }} className="h-9 text-xs">
+                    <Button variant="outline" disabled={handingOver} onClick={() => { const ts = giaoReview.tickets; setGiaoReview(null); latestActiveRef.current = null; setInvoiceNum(ts[0]?.so_hoa_don || ''); openOrCloseActiveCard({ type: ts.length > 1 ? 'group' : 'single', tickets: ts }) }} className="h-9 text-xs">
                       Mở thẻ để sửa
                     </Button>
                   )}
@@ -3101,6 +2564,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                           : 'Đã thu hồi phiếu quay lại Công nợ.'
                       )
                       setThuHoiDialog(null)
+                      invalidateLazy()
                       load()
                     } else {
                       const err = await res.json().catch(() => ({}))
@@ -3129,9 +2593,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         const vatRates = [...new Set(kdItems.filter(it => (Number(it.don_gia) || 0) > 0).map(it => Number(it.vat) || 0))]
         const multiVat = vatRates.length > 1
         const lt = Number(t.lam_tron) || 0
-        const truoc = kdItems.reduce((s, it) => s + it.so_luong * it.don_gia, 0)
-        const vat = kdItems.reduce((s, it) => s + it.so_luong * it.don_gia * it.vat / 100, 0)
-        const tong = Math.round(truoc + vat) + lt
+        const tong = calcInvoiceTotals(kdItems, lt).tong
         return (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
@@ -3257,7 +2719,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-slate-100 shrink-0">
               <h3 className="font-bold text-slate-800">Kết quả đối ứng thanh toán (FAST)</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Thu = tổng HĐ → tự chuyển "Đã thanh toán". Các trường hợp khác giữ ở "Chờ thanh toán" để đối soát.</p>
+              <p className="text-xs text-slate-500 mt-0.5">Thu = tổng HĐ → tự chuyển &quot;Đã thanh toán&quot;. Các trường hợp khác giữ ở &quot;Chờ thanh toán&quot; để đối soát.</p>
             </div>
             <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0 text-sm">
               <div className="flex flex-wrap gap-3">
@@ -3279,7 +2741,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                 <div>
                   <p className="text-xs font-semibold text-red-600 uppercase mb-1.5">Lỗi ghi nhận ({payResult.failed.length})</p>
                   <div className="rounded-lg border border-red-100 divide-y divide-red-50">
-                    {payResult.failed.map((f: any, i: number) => <div key={i} className="px-3 py-1.5 text-xs flex gap-2"><span className="font-mono font-semibold shrink-0">HĐ {f.hd}</span><span className="text-red-600">{f.reason}</span></div>)}
+                    {payResult.failed.map((f, i) => <div key={i} className="px-3 py-1.5 text-xs flex gap-2"><span className="font-mono font-semibold shrink-0">HĐ {f.hd}</span><span className="text-red-600">{f.reason}</span></div>)}
                   </div>
                 </div>
               )}
@@ -3288,17 +2750,17 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                 <div>
                   <p className="text-xs font-semibold text-amber-600 uppercase mb-1.5">Đã ghi nhận — ở lại Chờ thanh toán</p>
                   <div className="rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-[24vh] overflow-y-auto">
-                    {payResult.partial.map((p: any, i: number) => <div key={'p' + i} className="px-3 py-1.5 text-xs flex justify-between gap-2"><span className="font-mono font-semibold">HĐ {p.hd}</span><span className="text-amber-700">đã thu {fmtVnd(p.daThu)} / {fmtVnd(p.tong)} · còn {fmtVnd(p.tong - p.daThu)}</span></div>)}
-                    {payResult.over.map((p: any, i: number) => <div key={'o' + i} className="px-3 py-1.5 text-xs flex justify-between gap-2"><span className="font-mono font-semibold">HĐ {p.hd}</span><span className="text-rose-600">thu DƯ {fmtVnd(p.daThu - p.tong)} (thu {fmtVnd(p.daThu)} / {fmtVnd(p.tong)}) — kiểm tra</span></div>)}
+                    {payResult.partial.map((p, i) => <div key={'p' + i} className="px-3 py-1.5 text-xs flex justify-between gap-2"><span className="font-mono font-semibold">HĐ {p.hd}</span><span className="text-amber-700">đã thu {fmtVnd(p.daThu)} / {fmtVnd(p.tong)} · còn {fmtVnd(p.tong - p.daThu)}</span></div>)}
+                    {payResult.over.map((p, i) => <div key={'o' + i} className="px-3 py-1.5 text-xs flex justify-between gap-2"><span className="font-mono font-semibold">HĐ {p.hd}</span><span className="text-rose-600">thu DƯ {fmtVnd(p.daThu - p.tong)} (thu {fmtVnd(p.daThu)} / {fmtVnd(p.tong)}) — kiểm tra</span></div>)}
                   </div>
                 </div>
               )}
 
               {payResult.lumps.length > 0 && (
                 <div>
-                  <p className="text-xs font-semibold text-slate-600 uppercase mb-1.5">Khoản gộp "Thu tiền hàng" — đối chiếu tay theo khách</p>
+                  <p className="text-xs font-semibold text-slate-600 uppercase mb-1.5">Khoản gộp &quot;Thu tiền hàng&quot; — đối chiếu tay theo khách</p>
                   <div className="rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-[28vh] overflow-y-auto">
-                    {payResult.lumps.map((l: any, i: number) => (
+                    {payResult.lumps.map((l, i) => (
                       <div key={i} className="px-3 py-2 text-xs space-y-0.5">
                         <div className="flex justify-between gap-2">
                           <span className="font-medium text-slate-800 truncate">{l.khach}</span>
@@ -3306,7 +2768,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                         </div>
                         <div className="text-emerald-700 font-semibold">Đã chuyển (sau ngày xuất HĐ): {fmtVnd(l.tienSau)} đ</div>
                         <div className="t2 text-slate-500">
-                          HĐ chờ (tổng còn nợ <b className="text-slate-700">{fmtVnd(l.tongCon)}</b>): {l.hds.map((h: any) => `${h.hd}${h.ngayXuat ? ` · xuất ${fmtDate(h.ngayXuat)}` : ''} · còn ${fmtVnd(h.con)}`).join('  ·  ')}
+                          HĐ chờ (tổng còn nợ <b className="text-slate-700">{fmtVnd(l.tongCon)}</b>): {l.hds.map((h) => `${h.hd}${h.ngayXuat ? ` · xuất ${fmtDate(h.ngayXuat)}` : ''} · còn ${fmtVnd(h.con)}`).join('  ·  ')}
                         </div>
                       </div>
                     ))}
@@ -3316,7 +2778,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
               )}
 
               {payResult.khacCount > 0 && (
-                <p className="t2 text-slate-400">Bỏ qua <b>{payResult.khacCount}</b> khoản thu cho HĐ không thuộc "Chờ thanh toán" (đã ở Đã thanh toán / kỳ khác).</p>
+                <p className="t2 text-slate-400">Bỏ qua <b>{payResult.khacCount}</b> khoản thu cho HĐ không thuộc &quot;Chờ thanh toán&quot; (đã ở Đã thanh toán / kỳ khác).</p>
               )}
             </div>
             <div className="px-5 py-4 border-t border-slate-100 flex justify-end shrink-0">
@@ -3328,11 +2790,11 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
 
       {/* MODAL DUYỆT ĐỐI CHIẾU SAO KÊ NGÂN HÀNG */}
       {dcResult && (() => {
-        const exact = dcResult.matches.filter((m: any) => m.kind === 'exact')
-        const suggest = dcResult.matches.filter((m: any) => m.kind === 'suggest')
-        const nPicked = dcResult.matches.filter((m: any) => m.pick).length
-        const toggle = (target: any) => setDcResult((prev: any) => ({ ...prev, matches: prev.matches.map((m: any) => m === target ? { ...m, pick: !m.pick } : m) }))
-        const row = (m: any, idx: number) => (
+        const exact = dcResult.matches.filter((m) => m.kind === 'exact')
+        const suggest = dcResult.matches.filter((m) => m.kind === 'suggest')
+        const nPicked = dcResult.matches.filter((m) => m.pick).length
+        const toggle = (target: BankReconcileMatch) => setDcResult(prev => prev ? { ...prev, matches: prev.matches.map(m => m === target ? { ...m, pick: !m.pick } : m) } : prev)
+        const row = (m: BankReconcileMatch, idx: number) => (
           <label key={idx} className={`flex items-start gap-2 px-3 py-2 text-xs cursor-pointer ${m.pick ? 'bg-emerald-50/60' : ''}`}>
             <input type="checkbox" checked={m.pick} onChange={() => toggle(m)} className="mt-0.5 shrink-0" />
             <div className="flex-1 min-w-0">
@@ -3378,7 +2840,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                   <div>
                     <p className="text-xs font-semibold text-emerald-600 uppercase mb-1.5">Khớp chắc — tick sẵn</p>
                     <div className="rounded-lg border border-emerald-100 divide-y divide-emerald-50 max-h-[30vh] overflow-y-auto">
-                      {exact.map((m: any, i: number) => row(m, i))}
+                      {exact.map((m, i) => row(m, i))}
                     </div>
                   </div>
                 )}
@@ -3387,16 +2849,16 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                   <div>
                     <p className="text-xs font-semibold text-amber-600 uppercase mb-1.5">Gợi ý — kiểm rồi tick</p>
                     <div className="rounded-lg border border-amber-100 divide-y divide-amber-50 max-h-[26vh] overflow-y-auto">
-                      {suggest.map((m: any, i: number) => row(m, i))}
+                      {suggest.map((m, i) => row(m, i))}
                     </div>
                   </div>
                 )}
 
                 {dcResult.none.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-slate-500 uppercase mb-1.5">Giao dịch có số HĐ nhưng không ở "Chờ thanh toán"</p>
+                    <p className="text-xs font-semibold text-slate-500 uppercase mb-1.5">Giao dịch có số HĐ nhưng không ở &quot;Chờ thanh toán&quot;</p>
                     <div className="rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-[20vh] overflow-y-auto">
-                      {dcResult.none.map((n: any, i: number) => (
+                      {dcResult.none.map((n, i) => (
                         <div key={i} className="px-3 py-1.5 text-xs flex justify-between gap-2">
                           <span className="font-mono font-semibold shrink-0">HĐ {n.tx.soHD}</span>
                           <span className="text-slate-500 truncate flex-1">{n.tx.nguoi || n.tx.nd.slice(0, 40)}</span>

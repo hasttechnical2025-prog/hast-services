@@ -1,22 +1,26 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase-admin'
+import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
 import { broadcastJobsChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 // GET: trả về danh sách tx_key các giao dịch ĐÃ đối chiếu trước đó -> client bỏ qua khi import lại
-// (chống thu đúp). Chỉ kế toán.
+// (chống thu đúp). Dùng selectAll để không bị cắt ở ngưỡng 1.000 dòng. Chỉ kế toán.
 export async function GET() {
   try {
     const session = await requireRole('admin', 'kthc')
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
-    const { data } = await supabaseAdmin.from('soct_sao_ke_nh').select('tx_key')
-    return NextResponse.json({ keys: (data || []).map((r: any) => r.tx_key) })
-  } catch (error: any) {
+    const data = await selectAll<{ tx_key: string }>((from, to) =>
+      supabaseAdmin.from('soct_sao_ke_nh').select('tx_key').range(from, to)
+    )
+    return NextResponse.json({ keys: (data || []).map((r) => r.tx_key) })
+  } catch (error: unknown) {
     console.error('Error GET doi-chieu-nh:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi tải dữ liệu đối chiếu' }, { status: 500 })
   }
 }
 
@@ -32,7 +36,7 @@ export async function POST(request: Request) {
     if (!Array.isArray(items) || items.length === 0) return NextResponse.json({ error: 'Không có cặp nào để ghi nhận' }, { status: 400 })
 
     // Mốc thu = 12h trưa (giờ VN) của ngày giao dịch -> slice(0,7) ra đúng 'YYYY-MM' theo lịch VN.
-    const tsFromNgay = (ngay: any) => {
+    const tsFromNgay = (ngay: unknown) => {
       const s = String(ngay || '').slice(0, 10)
       if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T12:00:00+07:00`).toISOString()
       return new Date(Date.now() + 7 * 3600 * 1000).toISOString()
@@ -51,14 +55,22 @@ export async function POST(request: Request) {
       const { data: existed } = await supabaseAdmin.from('soct_sao_ke_nh').select('id').eq('tx_key', tx_key).maybeSingle()
       if (existed) { failed.push({ hd: so_hoa_don, reason: 'Giao dịch đã đối chiếu trước đó' }); continue }
 
-      // Đặt số đã thu = số tiền giao dịch (ghi đè, idempotent như import FAST).
+      // Cộng dồn vào số đã thu hiện tại (tránh ghi đè mất các đợt thu trước; vẫn chống thu đúp
+      // vì tx_key đã được kiểm tra duy nhất ở bảng soct_sao_ke_nh ngay phía trên).
+      const { data: curThu } = await supabaseAdmin
+        .from('soct_hd_thu')
+        .select('so_tien_da_thu')
+        .eq('so_hoa_don', so_hoa_don)
+        .maybeSingle()
+      const daThuMoi = (Number(curThu?.so_tien_da_thu) || 0) + so_tien
+
       const { error: eThu } = await supabaseAdmin.from('soct_hd_thu')
-        .upsert({ so_hoa_don, so_tien_da_thu: so_tien, updated_at: new Date().toISOString() }, { onConflict: 'so_hoa_don' })
+        .upsert({ so_hoa_don, so_tien_da_thu: daThuMoi, updated_at: new Date().toISOString() }, { onConflict: 'so_hoa_don' })
       if (eThu) { failed.push({ hd: so_hoa_don, reason: eThu.message }); continue }
       thu++
 
-      // Đủ (thu >= tổng, dung sai 1.000đ) -> chuyển các phiếu của HĐ sang 'Đã thanh toán'.
-      const du = tong > 0 && so_tien + 1000 >= tong
+      // Đủ (tổng đã thu lũy kế >= tổng HĐ, dung sai 1.000đ) -> chuyển các phiếu của HĐ sang 'Đã thanh toán'.
+      const du = tong > 0 && daThuMoi + 1000 >= tong
       if (du) {
         const { error: eMove } = await supabaseAdmin.from('soct_cong_viec')
           .update({ trang_thai_hd: 'Đã thanh toán', thanh_toan_luc: tsFromNgay(it.ngay) })
@@ -86,8 +98,8 @@ export async function POST(request: Request) {
     await logAudit(session, 'Đối chiếu sao kê ngân hàng', `ghi thu ${thu} HĐ, chuyển thanh toán ${chuyen}`)
     await broadcastJobsChanged()
     return NextResponse.json({ success: true, thu, chuyen, failed })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error POST doi-chieu-nh:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi ghi nhận đối chiếu' }, { status: 500 })
   }
 }

@@ -4,6 +4,8 @@ import { requireRole } from '@/lib/session'
 import { clearCauHinhCache } from '@/lib/config'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 // PUT: Lưu "Ký hiệu HĐ M-invoice" (key soct_cau_hinh.minvoice_ky_hieu).
 // Cho KẾ TOÁN (admin + kthc) tự chủ — không phải nhờ admin vào Cấu hình. Chỉ đụng đúng 1 key.
@@ -23,8 +25,8 @@ export async function PUT(request: Request) {
     clearCauHinhCache()
 
     return NextResponse.json({ success: true, gia_tri: val })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error minvoice-kyhieu:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Lỗi lưu ký hiệu' }, { status: 500 })
   }
 }
