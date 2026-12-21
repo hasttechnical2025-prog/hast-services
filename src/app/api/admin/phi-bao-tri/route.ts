@@ -5,11 +5,12 @@ import { logAudit } from '@/lib/audit'
 import { broadcastBaoTriChanged, broadcastKhachChanged } from '@/lib/realtime'
 import { doiChieuKy, monthsInRange, currentYmVN } from '@/lib/bao-tri'
 import { mirrorActiveHdbtToKhachHang } from '@/lib/hdbt-mirror'
+import { calcInvoiceTotals, roundDec } from '@/lib/invoice-math'
+import { phiBtCandidateReports } from '@/lib/phi-bao-tri'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-const sanitize = (s: string) => String(s || '').replace(/[^A-Za-z0-9]+/g, '').slice(0, 40)
+export const revalidate = 0
 
 interface HdbtRawRow {
   id: string
@@ -83,54 +84,85 @@ export async function GET() {
         report: string | null
         so_hoa_don: string | null
         trang_thai_hd: string | null
-        soct_chi_tiet_vat_tu?: { so_luong: number; don_gia: number; da_tra?: boolean }[] | null
+        soct_chi_tiet_vat_tu?: { so_luong: number; don_gia: number; vat?: number | null; da_tra?: boolean }[] | null
       }>((from, to) =>
         supabaseAdmin
           .from('soct_cong_viec')
-          .select('report, so_hoa_don, trang_thai_hd, soct_chi_tiet_vat_tu ( so_luong, don_gia, da_tra )')
+          .select('report, so_hoa_don, trang_thai_hd, soct_chi_tiet_vat_tu ( so_luong, don_gia, vat, da_tra )')
           .eq('nguon', 'phi_bao_tri')
           .not('report', 'is', null)
           .range(from, to)
       ),
     ])
 
-    // Tải sổ bảo trì trong khoảng [minStartYm, maxEndYm] để đếm tiến độ sổ cứng (da_lam / theo_hd) cho từng HĐ.
+    // Tải sổ bảo trì CHỈ cho các máy thuộc HĐBT trong khoảng [minStartYm, maxEndYm] (cắt egress Supabase Free).
     let minYm = ''
     let maxYm = ''
+    const maMaySet = new Set<string>()
     for (const c of contracts || []) {
       const ms = monthsInRange(c.ngay_bat_dau, c.ngay_ket_thuc)
-      if (!ms.length) continue
-      if (!minYm || ms[0] < minYm) minYm = ms[0]
-      if (!maxYm || ms[ms.length - 1] > maxYm) maxYm = ms[ms.length - 1]
+      if (ms.length) {
+        if (!minYm || ms[0] < minYm) minYm = ms[0]
+        if (!maxYm || ms[ms.length - 1] > maxYm) maxYm = ms[ms.length - 1]
+      }
+      for (const m of c.soct_hdbt_may || []) {
+        const mm = String(m.ma_may || '').trim()
+        if (mm) maMaySet.add(mm)
+        const kh = Array.isArray(m.soct_khach_hang) ? m.soct_khach_hang[0] : m.soct_khach_hang
+        const khMm = String(kh?.ma_may || '').trim()
+        if (khMm) maMaySet.add(khMm)
+      }
     }
     const doneByMay = new Map<string, Set<string>>()
-    if (minYm && maxYm) {
-      const btRows = await selectAll<{ ma_may: string; thang_nam: string }>((from, to) =>
-        supabaseAdmin
-          .from('soct_bao_tri')
-          .select('ma_may, thang_nam')
-          .gte('thang_nam', minYm)
-          .lte('thang_nam', maxYm)
-          .range(from, to)
+    const maMayList = [...maMaySet]
+    if (minYm && maxYm && maMayList.length > 0) {
+      const chunks: string[][] = []
+      for (let i = 0; i < maMayList.length; i += 200) chunks.push(maMayList.slice(i, i + 200))
+      const chunkResults = await Promise.all(
+        chunks.map(chunk =>
+          selectAll<{ ma_may: string; thang_nam: string }>((from, to) =>
+            supabaseAdmin
+              .from('soct_bao_tri')
+              .select('ma_may, thang_nam')
+              .in('ma_may', chunk)
+              .gte('thang_nam', minYm)
+              .lte('thang_nam', maxYm)
+              .range(from, to)
+          )
+        )
       )
-      for (const r of btRows || []) {
-        const k = String(r.ma_may || '').toLowerCase()
-        if (!k) continue
-        if (!doneByMay.has(k)) doneByMay.set(k, new Set())
-        doneByMay.get(k)!.add(String(r.thang_nam).slice(0, 7))
+      for (const btRows of chunkResults) {
+        for (const r of btRows || []) {
+          const k = String(r.ma_may || '').toLowerCase()
+          if (!k) continue
+          if (!doneByMay.has(k)) doneByMay.set(k, new Set())
+          doneByMay.get(k)!.add(String(r.thang_nam).slice(0, 7))
+        }
       }
     }
 
     // Bản đồ hóa đơn đã đẩy theo report
-    const billedByReport = new Map<string, { report: string; thanh_tien: number; so_hoa_don: string | null; trang_thai_hd: string | null }>()
+    const billedByReport = new Map<
+      string,
+      { report: string; thanh_tien: number; tien_vat: number; sau_vat: number; vat_rates: number[]; so_hoa_don: string | null; trang_thai_hd: string | null }
+    >()
     for (const p of phieu || []) {
       if (!p.report) continue
-      const tt = (p.soct_chi_tiet_vat_tu || [])
+      const activeLines = (p.soct_chi_tiet_vat_tu || [])
         .filter(v => !v.da_tra)
-        .reduce((s, v) => s + Math.round((Number(v.so_luong) || 0) * (Number(v.don_gia) || 0)), 0)
+        .map(v => ({
+          so_luong: Number(v.so_luong) || 0,
+          don_gia: Number(v.don_gia) || 0,
+          vat: Number(v.vat ?? 0) || 0,
+        }))
+      const totals = calcInvoiceTotals(activeLines)
+      const vatRates = [...new Set(activeLines.map(v => v.vat))]
       billedByReport.set(p.report, {
         report: p.report,
-        thanh_tien: tt,
+        thanh_tien: totals.truocVat,
+        tien_vat: totals.tienVat,
+        sau_vat: totals.tong,
+        vat_rates: vatRates,
         so_hoa_don: p.so_hoa_don || null,
         trang_thai_hd: p.trang_thai_hd || null,
       })
@@ -144,7 +176,10 @@ export async function GET() {
       let so_theo_hd = 0
       let so_thieu = 0
 
-      const mays = (c.soct_hdbt_may || []).map(m => {
+      const sortedRawMays = [...(c.soct_hdbt_may || [])].sort((a, b) =>
+        String(a.ma_may || '').localeCompare(String(b.ma_may || ''), 'vi', { numeric: true })
+      )
+      const mays = sortedRawMays.map(m => {
         const kh = Array.isArray(m.soct_khach_hang) ? m.soct_khach_hang[0] : m.soct_khach_hang
         const dc = doiChieuKy(
           {
@@ -185,16 +220,21 @@ export async function GET() {
       })
 
       // Kiểm tra HĐ này đã lên Kanban chưa (khớp cả mã mới PBT-HD-<id8> lẫn mã cũ PBT-<năm>-<hddv>).
-      const newKey = `PBT-HD-${c.id.slice(0, 8).toUpperCase()}`
-      let billInfo = billedByReport.get(newKey) || null
-      if (!billInfo && c.so_hddv) {
-        const sHd = sanitize(c.so_hddv)
-        const yEnd = String(c.ngay_ket_thuc || '').slice(0, 4)
-        const yStart = String(c.ngay_bat_dau || '').slice(0, 4)
-        billInfo =
-          billedByReport.get(`PBT-${yEnd}-${sHd}`) ||
-          billedByReport.get(`PBT-${yStart}-${sHd}`) ||
-          null
+      let billInfo: {
+        report: string
+        thanh_tien: number
+        tien_vat: number
+        sau_vat: number
+        vat_rates: number[]
+        so_hoa_don: string | null
+        trang_thai_hd: string | null
+      } | null = null
+      for (const key of phiBtCandidateReports(c.id, c.so_hddv, c.ngay_bat_dau, c.ngay_ket_thuc)) {
+        const hit = billedByReport.get(key)
+        if (hit) {
+          billInfo = hit
+          break
+        }
       }
 
       return {
@@ -240,14 +280,50 @@ export async function PUT(request: Request) {
 
     const { data: hd, error: hdErr } = await supabaseAdmin
       .from('soct_hdbt')
-      .select('id, loai_hd, trang_thai')
+      .select('id, loai_hd, trang_thai, so_hddv, ngay_bat_dau, ngay_ket_thuc')
       .eq('id', hdbt_id)
       .maybeSingle()
     if (hdErr) throw hdErr
     if (!hd) return NextResponse.json({ error: 'Không tìm thấy hợp đồng' }, { status: 404 })
     if (hd.loai_hd !== 'HĐBT') return NextResponse.json({ error: 'Chỉ cập nhật phí cho hợp đồng HĐBT' }, { status: 400 })
 
-    const hdUpdates: Record<string, unknown> = { updated_at: new Date().toISOString() }
+    // Khóa chỉnh sửa khi HĐ đã đẩy sang Kanban để không lệch giá giữa Phí bảo trì và phiếu hóa đơn.
+    const candidateReports = phiBtCandidateReports(hd.id, hd.so_hddv, hd.ngay_bat_dau, hd.ngay_ket_thuc)
+    if (candidateReports.length > 0) {
+      const { data: existed } = await supabaseAdmin
+        .from('soct_cong_viec')
+        .select('id')
+        .eq('nguon', 'phi_bao_tri')
+        .in('report', candidateReports)
+        .limit(1)
+      if (existed && existed.length > 0) {
+        return NextResponse.json(
+          { error: 'Hợp đồng kỳ này đã đẩy sang Kanban — thu hồi phiếu trên Kanban trước nếu muốn sửa cấu hình giá.' },
+          { status: 409 }
+        )
+      }
+    }
+
+    // Validate toàn bộ danh sách máy TRƯỚC khi ghi DB để tránh cập nhật dở dang (partial update).
+    const rawItems: { id: string; don_gia_bt?: unknown; so_thang_bt?: unknown }[] = Array.isArray(body.items) ? body.items : []
+    const parsedItems: { id: string; don_gia_bt: number | null; so_thang_bt: number | null }[] = []
+    for (const it of rawItems) {
+      const id = String(it.id || '').trim()
+      if (!id) continue
+      const vRaw = it.don_gia_bt === '' || it.don_gia_bt == null ? null : Number(it.don_gia_bt)
+      if (vRaw != null && (!Number.isFinite(vRaw) || vRaw < 0)) {
+        return NextResponse.json({ error: 'Đơn giá không hợp lệ' }, { status: 400 })
+      }
+      const v = vRaw != null ? roundDec(vRaw) : null
+      const t = it.so_thang_bt === '' || it.so_thang_bt == null ? null : parseInt(String(it.so_thang_bt), 10)
+      if (t != null && (!Number.isInteger(t) || t < 0 || t > 24)) {
+        return NextResponse.json({ error: 'Số tháng phải từ 0 đến 24' }, { status: 400 })
+      }
+      parsedItems.push({ id, don_gia_bt: v, so_thang_bt: t })
+    }
+
+    const nowIso = new Date().toISOString()
+    const hdUpdates: Record<string, unknown> = { updated_at: nowIso }
     if ('so_hddv' in body) hdUpdates.so_hddv = String(body.so_hddv || '').trim() || null
     if ('ngay_ky_hddv' in body) {
       const nk = String(body.ngay_ky_hddv || '').slice(0, 10)
@@ -256,26 +332,20 @@ export async function PUT(request: Request) {
     const { error: uHdErr } = await supabaseAdmin.from('soct_hdbt').update(hdUpdates).eq('id', hdbt_id)
     if (uHdErr) throw uHdErr
 
-    const items: { id: string; don_gia_bt?: unknown; so_thang_bt?: unknown }[] = Array.isArray(body.items) ? body.items : []
-    let saved = 0
-    for (const it of items) {
-      if (!it.id) continue
-      const v = it.don_gia_bt === '' || it.don_gia_bt == null ? null : Number(it.don_gia_bt)
-      if (v != null && (!Number.isFinite(v) || v < 0)) {
-        return NextResponse.json({ error: 'Đơn giá không hợp lệ' }, { status: 400 })
-      }
-      const t = it.so_thang_bt === '' || it.so_thang_bt == null ? null : parseInt(String(it.so_thang_bt), 10)
-      if (t != null && (!Number.isInteger(t) || t < 0 || t > 24)) {
-        return NextResponse.json({ error: 'Số tháng phải từ 0 đến 24' }, { status: 400 })
-      }
-      const { error } = await supabaseAdmin
-        .from('soct_hdbt_may')
-        .update({ don_gia_bt: v, so_thang_bt: t, updated_at: new Date().toISOString() })
-        .eq('id', it.id)
-        .eq('hdbt_id', hdbt_id)
-      if (error) throw error
-      saved++
+    if (parsedItems.length > 0) {
+      const results = await Promise.all(
+        parsedItems.map(it =>
+          supabaseAdmin
+            .from('soct_hdbt_may')
+            .update({ don_gia_bt: it.don_gia_bt, so_thang_bt: it.so_thang_bt, updated_at: nowIso })
+            .eq('id', it.id)
+            .eq('hdbt_id', hdbt_id)
+        )
+      )
+      const firstErr = results.find(r => r.error)?.error
+      if (firstErr) throw firstErr
     }
+    const saved = parsedItems.length
 
     if (hd.trang_thai === 'hieu_luc') {
       const { data: mRows } = await supabaseAdmin.from('soct_hdbt_may').select('id_khach_hang').eq('hdbt_id', hdbt_id)
