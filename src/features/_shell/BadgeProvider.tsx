@@ -66,17 +66,22 @@ export function BadgeProvider({ children }: { children: React.ReactNode }) {
   }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
   useRealtimeRefetch([JOBS_TOPIC, CSKH_TOPIC, BAOTRI_TOPIC, GIAMDINH_TOPIC], 'changed', refetch, !!user, 300000, undefined, 60000)
 
-  // Badge Thuê/CPC + Kanban: ĐỌC LẠI từ chuông (AlertsProvider) thay vì fetch riêng — chuông đã tải
-  // counter/muc-sap-het/kanban rồi, dùng chung 1 nguồn (hết trùng, hết bắn lại mỗi lần đổi tab).
+  // Badge Thuê/CPC + Kho máy thuê + Kanban: ĐỌC LẠI từ chuông (AlertsProvider) thay vì fetch riêng.
   useEffect(() => {
     if (user && subVisible('tai_chinh', 'thue_cpc')) {
       const due = subSubVisible('tai_chinh', 'thue_cpc', 'counter') ? alerts.counterDueList.length : 0
-      let nhom = 'muc'; try { nhom = localStorage.getItem('soct_cbvt_nhom2') || 'muc' } catch {}
-      const muc = subSubVisible('tai_chinh', 'thue_cpc', 'canh_bao_muc')
-        ? alerts.mucSapHet.filter((r: any) => (r.trang_thai ? r.trang_thai === 'canh_bao' : true) && (nhom === 'all' || (r.nhom || 'muc') === nhom)).length
-        : 0
-      setKey('tai_chinh.thue_cpc', due + muc)
+      setKey('tai_chinh.thue_cpc', due)
     } else setKey('tai_chinh.thue_cpc', 0)
+
+    if (user && subVisible('kho_hang', 'may_thue')) {
+      let nhom = 'muc'; try { nhom = localStorage.getItem('soct_cbvt_nhom2') || 'muc' } catch {}
+      const muc = alerts.mucSapHet.filter(
+        (r: { trang_thai?: string; nhom?: string }) =>
+          (!r.trang_thai || r.trang_thai === 'canh_bao') && (nhom === 'all' || (r.nhom || 'muc') === nhom)
+      ).length
+      setKey('kho_hang.may_thue', muc)
+    } else setKey('kho_hang.may_thue', 0)
+
     setKey('tai_chinh.kanban', (user && subVisible('tai_chinh', 'kanban')) ? (alerts.kanban.col2_chua_minv || 0) : 0)
   }, [user, subVisible, subSubVisible, alerts.counterDueList, alerts.mucSapHet, alerts.kanban]) // eslint-disable-line react-hooks/exhaustive-deps
 

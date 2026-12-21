@@ -24,7 +24,7 @@ export function NotificationCenter() {
   const sections: Section[] = [
     {
       key: 'muc', icon: Droplets, tone: 'red', label: 'Mực máy thuê đã hết', count: a.mucCanhBao.length,
-      navHref: `${V2_BASE}/tai-chinh/thue-cpc?tab=canh_bao_muc`, navLabel: '→ Mở Thuê/CPC › Cảnh báo vật tư', canSee: subVisible('tai_chinh', 'thue_cpc'),
+      navHref: `${V2_BASE}/kho-hang/may-thue?tab=vat_tu`, navLabel: '→ Mở Kho hàng › Kho máy thuê › Vật tư tiêu hao', canSee: subVisible('kho_hang', 'may_thue'),
       detail: (
         <div className="border border-red-100 rounded-lg overflow-hidden">
           <table className="w-full text-left text-xs text-slate-600">
@@ -45,7 +45,7 @@ export function NotificationCenter() {
     },
     {
       key: 'muc_sap_het', icon: Droplets, tone: 'amber', label: 'Máy thuê sắp cần thay vật tư', count: a.mucSapHet.length,
-      navHref: `${V2_BASE}/tai-chinh/thue-cpc?tab=canh_bao_muc`, navLabel: '→ Mở Thuê/CPC › Cảnh báo vật tư', canSee: subVisible('tai_chinh', 'thue_cpc'),
+      navHref: `${V2_BASE}/kho-hang/may-thue?tab=canh_bao`, navLabel: '→ Mở Kho hàng › Kho máy thuê › Cảnh báo vật tư', canSee: subVisible('kho_hang', 'may_thue'),
       detail: (
         <div className="border border-amber-100 rounded-lg overflow-hidden">
           <table className="w-full text-left text-xs text-slate-600">

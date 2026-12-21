@@ -1,18 +1,45 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { requireRole } from '@/lib/session'
-import { tinhDongMay, tinhTongBangKe, kyTruoc, MayBilling } from '@/lib/thue-cpc'
+import { requireTab } from '@/lib/session'
+import { tinhDongMay, tinhTongBangKe, tinhBangKeGop, kyTruoc, MayBilling, KhungBilling, CounterKy } from '@/lib/thue-cpc'
 import { broadcastThueCpcChanged, broadcastJobsChanged } from '@/lib/realtime'
+import { logAudit } from '@/lib/audit'
+
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 const MAY_BILLING_SELECT =
   'id, ten_khach_hang, ma_may, model, dia_chi, don_gia_bw, don_gia_mau, ' +
   'dinh_muc_mien_phi_bw, dinh_muc_mien_phi_mau, cam_ket_toi_thieu_bw, cam_ket_toi_thieu_mau, ' +
   'phi_thue_thang, vat_thue_cpc'
 
+type MayRow = MayBilling & {
+  ten_khach_hang?: string | null
+  ma_may?: string | null
+  model?: string | null
+  dia_chi?: string | null
+}
+
+type KhungRow = KhungBilling & {
+  id: string
+  ten_hop_dong: string
+}
+
+type CounterRow = {
+  id_khach_hang: string
+  thang_nam: string
+  so_bw: number | null
+  so_mau: number | null
+}
+
+function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
 // GET: danh sách bảng kê (?thang_nam) hoặc chi tiết 1 bảng kê (?id)
 export async function GET(request: Request) {
   try {
-    const session = await requireRole('admin', 'tech_admin', 'staff')
+    const session = await requireTab('tai_chinh', 'tai_chinh.thue_cpc')
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
 
     const { searchParams } = new URL(request.url)
@@ -21,74 +48,149 @@ export async function GET(request: Request) {
     if (id) {
       const { data: bk, error } = await supabaseAdmin
         .from('soct_thue_cpc_bk')
-        .select('*, soct_khach_hang(ten_khach_hang, ma_may), soct_thue_cpc_hop_dong_khung(ten_hop_dong), soct_cong_viec:id_cong_viec(trang_thai_hd, so_hoa_don)')
+        .select(
+          '*, soct_khach_hang(ten_khach_hang, ma_may, model), ' +
+          'soct_thue_cpc_hop_dong_khung(ten_hop_dong, phi_co_ban, vat_thue_cpc, don_gia_bw, don_gia_mau, mien_phi_bw, mien_phi_mau, card_reader), ' +
+          'soct_cong_viec:id_cong_viec(trang_thai_hd, so_hoa_don)'
+        )
         .eq('id', id)
         .single()
       if (error) throw error
 
       const { data: ct, error: ctErr } = await supabaseAdmin
         .from('soct_thue_cpc_bk_ct')
-        .select('*, soct_khach_hang(ten_khach_hang, ma_may, model)')
+        .select(
+          '*, soct_khach_hang(ten_khach_hang, ma_may, model, phi_thue_thang, don_gia_bw, don_gia_mau, dinh_muc_mien_phi_bw, dinh_muc_mien_phi_mau, cam_ket_toi_thieu_bw, cam_ket_toi_thieu_mau)'
+        )
         .eq('id_bk', id)
       if (ctErr) throw ctErr
 
-      return NextResponse.json({ data: { ...bk, ct: ct || [] } })
+      const bkObj = (bk && typeof bk === 'object' ? bk : {}) as Record<string, unknown>
+      return NextResponse.json({ data: { ...bkObj, ct: ct || [] } })
     }
 
     const thang_nam = searchParams.get('thang_nam')
     let q = supabaseAdmin
       .from('soct_thue_cpc_bk')
-      .select('id, thang_nam, loai, tong_truoc_vat, vat_rate, tong_sau_vat, so_hoa_don_ke_toan, id_cong_viec, created_at, soct_khach_hang(ten_khach_hang, ma_may), soct_thue_cpc_hop_dong_khung(ten_hop_dong), soct_cong_viec:id_cong_viec(trang_thai_hd, so_hoa_don)')
+      .select(
+        'id, thang_nam, loai, id_khach_hang, id_hop_dong_khung, tong_truoc_vat, vat_rate, tong_sau_vat, ' +
+        'so_hoa_don_ke_toan, id_cong_viec, created_at, ' +
+        'soct_khach_hang(ten_khach_hang, ma_may), ' +
+        'soct_thue_cpc_hop_dong_khung(ten_hop_dong), ' +
+        'soct_cong_viec:id_cong_viec(trang_thai_hd, so_hoa_don)'
+      )
       .order('created_at', { ascending: false })
     if (thang_nam) q = q.eq('thang_nam', thang_nam)
     const { data, error } = await q
     if (error) throw error
     return NextResponse.json({ data: data || [] })
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error fetching bang-ke:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }
 
-// POST: tính & lưu bảng kê. Body { thang_nam, loai:'rieng'|'gop', id_khach_hang?|id_hop_dong_khung?, so_hoa_don_ke_toan? }
+// POST: tính & lưu bảng kê. Body { thang_nam, loai:'rieng'|'gop', id_khach_hang?|id_hop_dong_khung?, so_hoa_don_ke_toan?, replace?: boolean }
 export async function POST(request: Request) {
   try {
-    const session = await requireRole('admin', 'tech_admin', 'staff')
+    const session = await requireTab('tai_chinh', 'tai_chinh.thue_cpc')
     if (!session) return NextResponse.json({ error: 'Không có quyền thực hiện thao tác này' }, { status: 401 })
 
-    const body = await request.json()
-    const { thang_nam, loai } = body
-    if (!/^\d{4}-\d{2}$/.test(thang_nam || '')) return NextResponse.json({ error: 'Tháng không hợp lệ (YYYY-MM)' }, { status: 400 })
+    const body = (await request.json()) as Record<string, unknown>
+    const thang_nam = String(body.thang_nam || '').trim()
+    const loai = String(body.loai || '').trim()
+    const replace = body.replace === true
+    if (!/^\d{4}-\d{2}$/.test(thang_nam)) return NextResponse.json({ error: 'Tháng không hợp lệ (YYYY-MM)' }, { status: 400 })
     if (loai !== 'rieng' && loai !== 'gop') return NextResponse.json({ error: 'Loại bảng kê không hợp lệ' }, { status: 400 })
+
+    const idKhachHang = body.id_khach_hang ? String(body.id_khach_hang) : ''
+    const idHopDongKhung = body.id_hop_dong_khung ? String(body.id_hop_dong_khung) : ''
+    if (loai === 'rieng' && !idKhachHang) return NextResponse.json({ error: 'Thiếu khách hàng' }, { status: 400 })
+    if (loai === 'gop' && !idHopDongKhung) return NextResponse.json({ error: 'Thiếu hợp đồng khung' }, { status: 400 })
+
+    // 0. Kiểm tra trùng bảng kê cùng kỳ (Option 3.A):
+    //    - Đã đẩy Kanban (và phiếu còn tồn tại) -> chặn cứng 409 (DUPLICATE_PUSHED).
+    //    - Chưa đẩy Kanban -> nếu !replace trả 409 (DUPLICATE_UNPUSHED) để UI hỏi xác nhận thay thế.
+    let dupQ = supabaseAdmin
+      .from('soct_thue_cpc_bk')
+      .select('id, id_cong_viec')
+      .eq('thang_nam', thang_nam)
+      .eq('loai', loai)
+    dupQ = loai === 'rieng' ? dupQ.eq('id_khach_hang', idKhachHang) : dupQ.eq('id_hop_dong_khung', idHopDongKhung)
+    const { data: existingList, error: dupErr } = await dupQ
+    if (dupErr) throw dupErr
+
+    const unpushedIds: string[] = []
+    for (const ex of (existingList || []) as { id: string; id_cong_viec: string | null }[]) {
+      if (ex.id_cong_viec) {
+        const { data: phieu } = await supabaseAdmin
+          .from('soct_cong_viec')
+          .select('id')
+          .eq('id', ex.id_cong_viec)
+          .maybeSingle()
+        if (phieu) {
+          return NextResponse.json(
+            {
+              code: 'DUPLICATE_PUSHED',
+              existing_id: ex.id,
+              error: 'Kỳ này đã lập bảng kê và đẩy sang Kanban rồi. Thu hồi phiếu ở Kanban trước nếu muốn lập lại.',
+            },
+            { status: 409 }
+          )
+        }
+      }
+      unpushedIds.push(ex.id)
+    }
+
+    if (unpushedIds.length > 0 && !replace) {
+      return NextResponse.json(
+        {
+          code: 'DUPLICATE_UNPUSHED',
+          existing_id: unpushedIds[0],
+          error: 'Kỳ này đã có bảng kê (chưa đẩy Kanban). Xác nhận để cập nhật thay thế bảng kê cũ?',
+        },
+        { status: 409 }
+      )
+    }
 
     const prev = kyTruoc(thang_nam)
 
     // 1. Lấy danh sách máy cần tính + vat_rate + phí cơ bản (nếu gộp)
-    let mays: any[] = []
+    let mays: MayRow[] = []
     let vatRate = 8
     let phiCoBan = 0
-    let khung: any = null
-    let headerBase: any = { thang_nam, loai, so_hoa_don_ke_toan: body.so_hoa_don_ke_toan?.trim() || null, created_by: session.id }
+    let khung: KhungRow | null = null
+    let targetLabel = ''
+    const headerBase: Record<string, unknown> = {
+      thang_nam,
+      loai,
+      so_hoa_don_ke_toan: typeof body.so_hoa_don_ke_toan === 'string' && body.so_hoa_don_ke_toan.trim() ? body.so_hoa_don_ke_toan.trim() : null,
+      created_by: session.id,
+    }
 
     if (loai === 'rieng') {
-      if (!body.id_khach_hang) return NextResponse.json({ error: 'Thiếu khách hàng' }, { status: 400 })
-      const { data: mayData, error } = await supabaseAdmin.from('soct_khach_hang').select(MAY_BILLING_SELECT).eq('id', body.id_khach_hang).single()
+      const { data: mayData, error } = await supabaseAdmin.from('soct_khach_hang').select(MAY_BILLING_SELECT).eq('id', idKhachHang).single()
       if (error) throw error
-      const may: any = mayData
+      const may = mayData as unknown as MayRow
       mays = [may]
       vatRate = Number(may.vat_thue_cpc ?? 8)
-      headerBase.id_khach_hang = body.id_khach_hang
+      headerBase.id_khach_hang = idKhachHang
+      targetLabel = `${may.ma_may || ''} ${may.ten_khach_hang || ''}`.trim()
     } else {
-      if (!body.id_hop_dong_khung) return NextResponse.json({ error: 'Thiếu hợp đồng khung' }, { status: 400 })
-      const { data: khungData, error: kErr } = await supabaseAdmin.from('soct_thue_cpc_hop_dong_khung').select('*').eq('id', body.id_hop_dong_khung).single()
+      const { data: khungData, error: kErr } = await supabaseAdmin.from('soct_thue_cpc_hop_dong_khung').select('*').eq('id', idHopDongKhung).single()
       if (kErr) throw kErr
-      khung = khungData
+      khung = khungData as unknown as KhungRow
       vatRate = Number(khung.vat_thue_cpc ?? 8)
       phiCoBan = Number(khung.phi_co_ban ?? 0)
-      const { data: list, error: lErr } = await supabaseAdmin.from('soct_khach_hang').select(MAY_BILLING_SELECT).eq('id_hop_dong_khung', body.id_hop_dong_khung).order('ten_khach_hang')
+      const { data: list, error: lErr } = await supabaseAdmin
+        .from('soct_khach_hang')
+        .select(MAY_BILLING_SELECT)
+        .eq('id_hop_dong_khung', idHopDongKhung)
+        .order('ma_may')
       if (lErr) throw lErr
-      mays = list || []
-      headerBase.id_hop_dong_khung = body.id_hop_dong_khung
+      mays = (list || []) as unknown as MayRow[]
+      headerBase.id_hop_dong_khung = idHopDongKhung
+      targetLabel = khung.ten_hop_dong || idHopDongKhung
     }
 
     if (mays.length === 0) return NextResponse.json({ error: 'Không có máy nào để lập bảng kê' }, { status: 400 })
@@ -101,34 +203,38 @@ export async function POST(request: Request) {
       .in('id_khach_hang', mayIds)
       .in('thang_nam', [thang_nam, prev])
     if (cErr) throw cErr
-    const thisMap = new Map<string, any>()
-    const prevMap = new Map<string, any>()
-    for (const c of counters || []) {
-      if (c.thang_nam === thang_nam) thisMap.set(c.id_khach_hang, c)
-      else prevMap.set(c.id_khach_hang, c)
+    const thisMap = new Map<string, CounterKy>()
+    const prevMap = new Map<string, CounterKy>()
+    for (const c of (counters || []) as CounterRow[]) {
+      if (c.thang_nam === thang_nam) thisMap.set(c.id_khach_hang, { so_bw: c.so_bw, so_mau: c.so_mau })
+      else prevMap.set(c.id_khach_hang, { so_bw: c.so_bw, so_mau: c.so_mau })
     }
 
-    // 3. Tính từng dòng (đầu/cuối/sử dụng theo máy) — dùng cho ct + mẫu riêng
-    const dongList = mays.map(m => tinhDongMay(m as MayBilling, thisMap.get(m.id) || null, prevMap.get(m.id) || null))
-    let tong_truoc_vat = 0, tong_sau_vat = 0
+    // 3. Tính từng dòng (đầu/cuối/sử dụng theo máy) — dùng chung 1 nguồn chân lý
+    const dongList = mays.map(m => tinhDongMay(m, thisMap.get(m.id) || null, prevMap.get(m.id) || null))
+    let tong_truoc_vat = 0
+    let tong_sau_vat = 0
     if (loai === 'rieng') {
       const r = tinhTongBangKe(dongList, vatRate, phiCoBan)
-      tong_truoc_vat = r.tong_truoc_vat; tong_sau_vat = r.tong_sau_vat
+      tong_truoc_vat = r.tong_truoc_vat
+      tong_sau_vat = r.tong_sau_vat
     } else {
-      // GỘP: tính ở cấp hợp đồng khung (miễn phí / đơn giá / card reader dùng chung)
-      const sumBw = dongList.reduce((s, d) => s + d.so_bw_su_dung, 0)
-      const sumMau = dongList.reduce((s, d) => s + d.so_mau_su_dung, 0)
-      const tinhPhiBw = Math.max(sumBw - Number(khung?.mien_phi_bw || 0), 0)
-      const tinhPhiMau = Math.max(sumMau - Number(khung?.mien_phi_mau || 0), 0)
-      const thanhTienBw = tinhPhiBw * Number(khung?.don_gia_bw || 0)
-      const thanhTienMau = tinhPhiMau * Number(khung?.don_gia_mau || 0)
-      const giaThue = Number(khung?.phi_co_ban || 0) + mays.reduce((s, m) => s + Number(m.phi_thue_thang || 0), 0)
-      const card = Number(khung?.card_reader || 0)
-      tong_truoc_vat = Math.round(giaThue + thanhTienBw + thanhTienMau + card)
-      tong_sau_vat = Math.round(tong_truoc_vat * (1 + vatRate / 100))
+      const gop = tinhBangKeGop(
+        dongList.map((d, i) => ({
+          so_bw_dau_ky: d.so_bw_dau_ky,
+          so_bw_cuoi_ky: d.so_bw_cuoi_ky,
+          so_mau_dau_ky: d.so_mau_dau_ky,
+          so_mau_cuoi_ky: d.so_mau_cuoi_ky,
+          phi_thue_thang: mays[i].phi_thue_thang,
+        })),
+        khung || {},
+        vatRate
+      )
+      tong_truoc_vat = gop.tongTruocVat
+      tong_sau_vat = gop.tongSauVat
     }
 
-    // 4. Lưu header
+    // 4. Lưu header mới trước (an toàn: chỉ xóa bản cũ sau khi lưu mới thành công)
     const { data: header, error: hErr } = await supabaseAdmin
       .from('soct_thue_cpc_bk')
       .insert({ ...headerBase, tong_truoc_vat, vat_rate: vatRate, tong_sau_vat })
@@ -136,7 +242,7 @@ export async function POST(request: Request) {
       .single()
     if (hErr) throw hErr
 
-    // 5. Lưu dòng chi tiết
+    // 5. Lưu dòng chi tiết — rollback header nếu lỗi
     const ctRows = mays.map((m, i) => ({
       id_bk: header.id,
       id_khach_hang: m.id,
@@ -151,42 +257,58 @@ export async function POST(request: Request) {
       thanh_tien: Math.round(dongList[i].thanh_tien),
     }))
     const { error: ctErr } = await supabaseAdmin.from('soct_thue_cpc_bk_ct').insert(ctRows)
-    if (ctErr) throw ctErr
+    if (ctErr) {
+      await supabaseAdmin.from('soct_thue_cpc_bk').delete().eq('id', header.id)
+      throw ctErr
+    }
 
+    // 6. Nếu là thay thế (replace=true) -> xóa các bản nháp cũ chưa đẩy
+    if (replace && unpushedIds.length > 0) {
+      await supabaseAdmin.from('soct_thue_cpc_bk').delete().in('id', unpushedIds)
+    }
+
+    await logAudit(
+      session,
+      replace && unpushedIds.length > 0 ? 'Cập nhật bảng kê Thuê/CPC' : 'Lập bảng kê Thuê/CPC',
+      `${thang_nam} · ${loai === 'gop' ? 'Gộp' : 'Riêng'} · ${targetLabel} (${tong_sau_vat.toLocaleString('vi-VN')}đ)`
+    )
     await broadcastThueCpcChanged()
     return NextResponse.json({ data: { id: header.id, tong_truoc_vat, tong_sau_vat, vat_rate: vatRate } })
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error creating bang-ke:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }
 
 // PUT: cập nhật số hóa đơn kế toán. Body { id, so_hoa_don_ke_toan }
 export async function PUT(request: Request) {
   try {
-    const session = await requireRole('admin', 'tech_admin', 'staff')
+    const session = await requireTab('tai_chinh', 'tai_chinh.thue_cpc')
     if (!session) return NextResponse.json({ error: 'Không có quyền thực hiện thao tác này' }, { status: 401 })
-    const body = await request.json()
-    if (!body.id) return NextResponse.json({ error: 'Thiếu ID bảng kê' }, { status: 400 })
+    const body = (await request.json()) as Record<string, unknown>
+    const id = String(body.id || '').trim()
+    if (!id) return NextResponse.json({ error: 'Thiếu ID bảng kê' }, { status: 400 })
+    const soHd = typeof body.so_hoa_don_ke_toan === 'string' && body.so_hoa_don_ke_toan.trim() ? body.so_hoa_don_ke_toan.trim() : null
     const { data, error } = await supabaseAdmin
       .from('soct_thue_cpc_bk')
-      .update({ so_hoa_don_ke_toan: body.so_hoa_don_ke_toan?.trim() || null })
-      .eq('id', body.id)
-      .select('id, so_hoa_don_ke_toan')
+      .update({ so_hoa_don_ke_toan: soHd })
+      .eq('id', id)
+      .select('id, thang_nam, so_hoa_don_ke_toan')
       .single()
     if (error) throw error
+    await logAudit(session, 'Cập nhật số HĐ bảng kê Thuê/CPC', `${data.thang_nam} · ${soHd || '(xóa số HĐ)'}`)
     await broadcastThueCpcChanged()
     return NextResponse.json({ data })
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error updating bang-ke:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }
 
 // DELETE ?id : xóa bảng kê (ct tự CASCADE)
 export async function DELETE(request: Request) {
   try {
-    const session = await requireRole('admin', 'tech_admin', 'staff')
+    const session = await requireTab('tai_chinh', 'tai_chinh.thue_cpc')
     if (!session) return NextResponse.json({ error: 'Không có quyền thực hiện thao tác này' }, { status: 401 })
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
@@ -195,22 +317,38 @@ export async function DELETE(request: Request) {
     // Bảng kê ĐÃ ĐẨY (có phiếu Kanban): đồng bộ để không mồ côi phiếu.
     //  - Phiếu còn ở 'Chờ xuất HĐ' (kthc CHƯA xử lý) -> xóa luôn phiếu (thu hồi) rồi xóa bảng kê.
     //  - Phiếu đã sang KT-HC/đã lên HĐ/đã thanh toán -> CHẶN xóa (kthc đang/đã xử lý, phải thu hồi ở Kanban trước).
-    const { data: bk } = await supabaseAdmin.from('soct_thue_cpc_bk').select('id_cong_viec').eq('id', id).single()
+    const { data: bk } = await supabaseAdmin
+      .from('soct_thue_cpc_bk')
+      .select('id_cong_viec, thang_nam, loai, tong_sau_vat')
+      .eq('id', id)
+      .single()
     if (bk?.id_cong_viec) {
-      const { data: phieu } = await supabaseAdmin.from('soct_cong_viec').select('trang_thai_hd').eq('id', bk.id_cong_viec).maybeSingle()
+      const { data: phieu } = await supabaseAdmin
+        .from('soct_cong_viec')
+        .select('trang_thai_hd')
+        .eq('id', bk.id_cong_viec)
+        .maybeSingle()
       if (phieu && phieu.trang_thai_hd !== 'Chờ xuất HĐ') {
-        return NextResponse.json({ error: 'Bảng kê đã đẩy và kế toán đang/đã xử lý hóa đơn — không xóa được. Hãy Thu hồi phiếu ở Kanban trước.' }, { status: 409 })
+        return NextResponse.json(
+          { error: 'Bảng kê đã đẩy và kế toán đang/đã xử lý hóa đơn — không xóa được. Hãy Thu hồi phiếu ở Kanban trước.' },
+          { status: 409 }
+        )
       }
-      if (phieu) await supabaseAdmin.from('soct_cong_viec').delete().eq('id', bk.id_cong_viec) // thu hồi phiếu chờ
+      if (phieu) await supabaseAdmin.from('soct_cong_viec').delete().eq('id', bk.id_cong_viec)
     }
 
     const { error } = await supabaseAdmin.from('soct_thue_cpc_bk').delete().eq('id', id)
     if (error) throw error
+    await logAudit(
+      session,
+      'Xóa bảng kê Thuê/CPC',
+      `${bk?.thang_nam || ''} · ${bk?.loai || ''} · ${Math.round(Number(bk?.tong_sau_vat || 0)).toLocaleString('vi-VN')}đ`
+    )
     await broadcastThueCpcChanged()
     await broadcastJobsChanged()
     return NextResponse.json({ success: true })
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error deleting bang-ke:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }

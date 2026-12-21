@@ -18,7 +18,7 @@ export const TAB_TREE: { key: string, label: string, subs: TabSub[], alwaysOn?: 
   {
     key: 'tai_chinh', label: 'Tài chính', subs: [
       { key: 'cong_no', label: 'Công nợ' },
-      { key: 'thue_cpc', label: 'Thuê / CPC', subs: [['don_gia', 'Đơn giá HĐ'], ['counter', 'Nhập counter'], ['khung', 'Hợp đồng khung'], ['bang_ke', 'Bảng kê'], ['canh_bao_muc', 'Cảnh báo vật tư']] },
+      { key: 'thue_cpc', label: 'Thuê / CPC', subs: [['counter', 'Chốt counter'], ['bang_ke', 'Bảng kê & Đẩy HĐ'], ['don_gia', 'Danh sách máy & HĐ khung']] },
       { key: 'phi_bao_tri', label: 'Phí bảo trì' },
       { key: 'kanban', label: 'Kanban Hóa đơn' },
     ]
@@ -64,8 +64,11 @@ export const DEFAULT_TAB_VIS: Record<string, Record<string, boolean>> = {
 // admin luôn true. `savedJson` là chuỗi JSON của cấu hình tab_visibility (có thể rỗng).
 export function roleCanTab(role: string, tabKey: string, savedJson: string | undefined, subKey?: string): boolean {
   if (role === 'admin') return true
-  let saved: any = {}
-  try { saved = (JSON.parse(savedJson || '{}') || {})[role] || {} } catch { /* dùng mặc định */ }
+  let saved: Record<string, boolean> = {}
+  try {
+    const parsed = JSON.parse(savedJson || '{}') as Record<string, Record<string, boolean>>
+    saved = parsed?.[role] || {}
+  } catch { /* dùng mặc định */ }
   const vis = { ...(DEFAULT_TAB_VIS[role] || {}), ...saved }
   if (!vis[tabKey]) return false
   if (subKey) { const v = vis[subKey]; if (v !== undefined && !v) return false }

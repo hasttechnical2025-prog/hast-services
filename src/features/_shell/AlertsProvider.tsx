@@ -4,7 +4,7 @@ import { useSession } from './SessionProvider'
 import { useShared } from './SharedDataProvider'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
 import { JOBS_TOPIC, KHO_TOPIC, CSKH_TOPIC, THUECPC_TOPIC, DATHANG_TOPIC, CONGNO_TOPIC, LEAVE_TOPIC } from '@/lib/realtime'
-import { chotSoDate, counterStatus } from '@/lib/thue-cpc'
+import { chotSoDate, counterStatus, defaultBillingMonthVN } from '@/lib/thue-cpc'
 
 // Gom DỮ LIỆU cho chuông cảnh báo xuyên-module (như /admin). Chỉ fetch + tính; render ở NotificationCenter.
 export type AlertsData = {
@@ -69,7 +69,7 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
 
   const fetchKhoAlerts = useCallback(() => {
     if (!user) return
-    const seeMucMap = subVisible('tai_chinh', 'thue_cpc') || subVisible('kho_hang', 'may_thue')
+    const seeMucMap = subVisible('kho_hang', 'may_thue')
     const seeTon = subVisible('kho_hang', 'thong_ke')
     if (seeMucMap) getJson('/api/admin/muc-may-thue', { data: [] }).then(j => setMucMap(j.data || [])); else setMucMap([])
     if (seeTon) getJson('/api/admin/canh-bao-ton', { items: [] }).then(j => setCanhBaoTon(j.items || [])); else setCanhBaoTon([])
@@ -77,14 +77,14 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
 
   const fetchThueCpcAlerts = useCallback(() => {
     if (!user) return
+    const seeMayThue = subVisible('kho_hang', 'may_thue')
     const seeThue = subVisible('tai_chinh', 'thue_cpc')
-    if (!seeThue) { setMucSapHet([]); setCounterDueList([]); return }
-    getJson('/api/admin/muc-sap-het', { data: [] }).then(j => setMucSapHet(j.data || []))
+    if (seeMayThue) getJson('/api/admin/muc-sap-het', { data: [] }).then(j => setMucSapHet(j.data || []))
+    else setMucSapHet([])
+    if (!seeThue) { setCounterDueList([]); return }
     const vnNow = new Date(Date.now() + 7 * 3600 * 1000)
     const today = vnNow.toISOString().slice(0, 10)
-    const dTmp = new Date(vnNow.getTime())
-    if (dTmp.getUTCDate() <= counterChuyenKyNgay) { dTmp.setUTCDate(1); dTmp.setUTCMonth(dTmp.getUTCMonth() - 1) }
-    const thang = dTmp.toISOString().slice(0, 7)
+    const thang = defaultBillingMonthVN(counterChuyenKyNgay)
     getJson(`/api/admin/thue-cpc/counter?thang_nam=${thang}`, { data: { rows: [] } }).then(j => {
       const due = (j.data?.rows || [])
         .map((m: any) => {

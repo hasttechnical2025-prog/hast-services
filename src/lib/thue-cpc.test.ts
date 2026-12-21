@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  soBanTinhPhi, tinhDongMay, tinhTongBangKe, kyTruoc,
+  soBanTinhPhi, tinhDongMay, tinhTongBangKe, tinhBangKeGop, defaultBillingMonthVN, kyTruoc,
   chotSoDate, kyNgayHoaDon, kyLabel, counterStatus,
 } from './thue-cpc'
 
@@ -77,5 +77,45 @@ describe('thue-cpc billing calculations', () => {
     expect(counterStatus(chot, false, '2026-09-28', 3)).toEqual({ status: 'overdue', days: 3 })
     expect(counterStatus(chot, false, '2026-09-23', 3)).toEqual({ status: 'due_soon', days: 2 })
     expect(counterStatus(chot, false, '2026-09-20', 3)).toEqual({ status: 'not_yet', days: 5 })
+  })
+
+  it('tinhBangKeGop: tính đúng HĐ khung và kẹp từng máy >= 0 khi 1 máy chưa nhập/reset counter', () => {
+    const khung = {
+      phi_co_ban: 10_000_000,
+      don_gia_bw: 100.5,
+      don_gia_mau: 800,
+      mien_phi_bw: 2000,
+      mien_phi_mau: 100,
+      card_reader: 500_000,
+      vat_thue_cpc: 8,
+    }
+    const calc = tinhBangKeGop(
+      [
+        { so_bw_dau_ky: 10000, so_bw_cuoi_ky: 15000, so_mau_dau_ky: 500, so_mau_cuoi_ky: 750, phi_thue_thang: 0 },
+        // Máy 2 chưa nhập counter cuối kỳ (= 0 < đầu kỳ 8000): KHÔNG được trừ âm vào máy 1!
+        { so_bw_dau_ky: 8000, so_bw_cuoi_ky: 0, so_mau_dau_ky: 300, so_mau_cuoi_ky: 0, phi_thue_thang: 1_000_000 },
+      ],
+      khung
+    )
+    expect(calc.sumBw).toBe(5000)
+    expect(calc.sumMau).toBe(250)
+    expect(calc.tpBw).toBe(3000)
+    expect(calc.tpMau).toBe(150)
+    expect(calc.ttBw).toBe(Math.round(3000 * 100.5)) // 301_500
+    expect(calc.ttMau).toBe(150 * 800) // 120_000
+    expect(calc.giaThue).toBe(11_000_000)
+    expect(calc.ttMayBc).toBe(11_421_500)
+    expect(calc.tongTruocVat).toBe(11_921_500)
+    expect(calc.tienVat).toBe(Math.round(11_921_500 * 0.08))
+    expect(calc.tongSauVat).toBe(calc.tongTruocVat + calc.tienVat)
+  })
+
+  it('defaultBillingMonthVN: chuyển kỳ đúng mốc cutoff theo giờ Việt Nam (UTC+7)', () => {
+    // 2026-01-20 23:00 VN (16:00 UTC) -> <= 20 -> lùi về 2025-12
+    expect(defaultBillingMonthVN(20, Date.parse('2026-01-20T16:00:00Z'))).toBe('2025-12')
+    // 2026-01-21 00:30 VN (2026-01-20 17:30 UTC) -> ngày 21 VN > 20 -> 2026-01
+    expect(defaultBillingMonthVN(20, Date.parse('2026-01-20T17:30:00Z'))).toBe('2026-01')
+    // 2026-03-31 10:00 VN -> > 20 -> 2026-03 (không bị bug JS setMonth tràn ngày 31)
+    expect(defaultBillingMonthVN(20, Date.parse('2026-03-31T03:00:00Z'))).toBe('2026-03')
   })
 })

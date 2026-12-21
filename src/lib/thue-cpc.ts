@@ -44,9 +44,45 @@ export type DongBangKe = {
   thanh_tien: number
 }
 
-const n = (v: any): number => {
-  const x = typeof v === 'number' ? v : parseFloat(v)
-  return Number.isFinite(x) ? x : 0
+export type KhungBilling = {
+  phi_co_ban?: number | null
+  don_gia_bw?: number | null
+  don_gia_mau?: number | null
+  mien_phi_bw?: number | null
+  mien_phi_mau?: number | null
+  card_reader?: number | null
+  vat_thue_cpc?: number | null
+}
+
+export type BangKeGopCalc = {
+  sumBw: number
+  sumMau: number
+  mpBw: number
+  mpMau: number
+  tpBw: number
+  tpMau: number
+  dgBw: number
+  dgMau: number
+  ttBw: number
+  ttMau: number
+  phiCoBan: number
+  phiMayThem: number
+  giaThue: number
+  cardReader: number
+  ttMayBc: number
+  vatRate: number
+  tongTruocVat: number
+  tienVat: number
+  tongSauVat: number
+}
+
+const n = (v: unknown): number => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0
+  if (typeof v === 'string') {
+    const x = parseFloat(v)
+    return Number.isFinite(x) ? x : 0
+  }
+  return 0
 }
 
 // Số bản tính phí theo mục 2/mục 4: cam kết tối thiểu và định mức miễn phí LOẠI TRỪ nhau.
@@ -80,11 +116,61 @@ export function tinhDongMay(may: MayBilling, counterThis: CounterKy, counterPrev
   }
 }
 
+// 1 nguồn chân lý tính tiền BẢNG KÊ GỘP (Hợp đồng khung) — dùng chung cho lập bảng kê, xuất Word,
+// đẩy Kanban và xem chi tiết. Mỗi máy kẹp sử dụng >= 0 để máy chưa nhập/reset không trừ âm máy khác.
+export function tinhBangKeGop(
+  lines: { so_bw_dau_ky?: number | null; so_bw_cuoi_ky?: number | null; so_mau_dau_ky?: number | null; so_mau_cuoi_ky?: number | null; phi_thue_thang?: number | null }[],
+  khung: KhungBilling,
+  vatOverride?: number | null,
+): BangKeGopCalc {
+  let sumBw = 0
+  let sumMau = 0
+  let phiMayThem = 0
+  for (const r of lines) {
+    sumBw += Math.max(n(r.so_bw_cuoi_ky) - n(r.so_bw_dau_ky), 0)
+    sumMau += Math.max(n(r.so_mau_cuoi_ky) - n(r.so_mau_dau_ky), 0)
+    phiMayThem += n(r.phi_thue_thang)
+  }
+  const mpBw = n(khung.mien_phi_bw)
+  const mpMau = n(khung.mien_phi_mau)
+  const tpBw = Math.max(sumBw - mpBw, 0)
+  const tpMau = Math.max(sumMau - mpMau, 0)
+  const dgBw = n(khung.don_gia_bw)
+  const dgMau = n(khung.don_gia_mau)
+  const ttBw = Math.round(tpBw * dgBw)
+  const ttMau = Math.round(tpMau * dgMau)
+  const phiCoBan = n(khung.phi_co_ban)
+  const giaThue = Math.round(phiCoBan + phiMayThem)
+  const cardReader = Math.round(n(khung.card_reader))
+  const ttMayBc = giaThue + ttBw + ttMau
+  const tongTruocVat = ttMayBc + cardReader
+  const vatRate = vatOverride != null ? n(vatOverride) : n(khung.vat_thue_cpc ?? 8)
+  const tienVat = Math.round((tongTruocVat * vatRate) / 100)
+  const tongSauVat = tongTruocVat + tienVat
+  return {
+    sumBw, sumMau, mpBw, mpMau, tpBw, tpMau, dgBw, dgMau,
+    ttBw, ttMau, phiCoBan, phiMayThem, giaThue, cardReader,
+    ttMayBc, vatRate, tongTruocVat, tienVat, tongSauVat,
+  }
+}
+
 // Tổng bảng kê. loai='rieng': 1 dòng. loai='gop': phi_co_ban + SUM(thành tiền các dòng).
 export function tinhTongBangKe(dong: DongBangKe[], vatRate: number, phiCoBan = 0) {
   const tong_truoc_vat = Math.round(phiCoBan + dong.reduce((s, d) => s + d.thanh_tien, 0))
   const tong_sau_vat = Math.round(tong_truoc_vat * (1 + n(vatRate) / 100))
   return { tong_truoc_vat, tong_sau_vat }
+}
+
+// Kỳ mặc định theo giờ VN (UTC+7): ngày <= cutoff hiển thị kỳ tháng trước, sau cutoff nhảy sang tháng hiện tại.
+export function defaultBillingMonthVN(cutoff = 20, nowMs = Date.now()): string {
+  const vn = new Date(nowMs + 7 * 3600 * 1000)
+  let y = vn.getUTCFullYear()
+  let m = vn.getUTCMonth() + 1 // 1..12
+  if (vn.getUTCDate() <= cutoff) {
+    m -= 1
+    if (m === 0) { m = 12; y -= 1 }
+  }
+  return `${y}-${String(m).padStart(2, '0')}`
 }
 
 // Kỳ liền trước của 'YYYY-MM'
