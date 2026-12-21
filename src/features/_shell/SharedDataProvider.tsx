@@ -24,6 +24,7 @@ type Ctx = {
   refetchInventory: () => void
   refetchCustomers: () => void
   refetchUsers: () => void
+  refetchDanhMuc: () => void
   /** Giá trị danh mục đang dùng theo nhóm (fallback nếu bảng trống). */
   dmOptions: (nhom: string, fallback?: string[]) => string[]
 }
@@ -69,6 +70,7 @@ export function SharedDataProvider({ children }: { children: React.ReactNode }) 
   }, [refetchCommitted])
   const refetchCustomers = useCallback(() => { getJson('/api/admin/khach-hang').then(setCustomers) }, [])
   const refetchUsers = useCallback(() => { getJson('/api/admin/users').then(setUsers) }, [])
+  const refetchDanhMuc = useCallback(() => { getJson('/api/admin/danh-muc').then((d) => setDanhMuc(d as DanhMucItem[])) }, [])
 
   const refetchAll = useCallback(() => {
     refetchInventory()
@@ -98,7 +100,7 @@ export function SharedDataProvider({ children }: { children: React.ReactNode }) 
   }, [danhMuc])
 
   return (
-    <SharedCtx.Provider value={{ customers, inventory, users, danhMuc, committed, choVe, loading, refetchAll, refetchInventory, refetchCustomers, refetchUsers, dmOptions }}>
+    <SharedCtx.Provider value={{ customers, inventory, users, danhMuc, committed, choVe, loading, refetchAll, refetchInventory, refetchCustomers, refetchUsers, refetchDanhMuc, dmOptions }}>
       {children}
     </SharedCtx.Provider>
   )
