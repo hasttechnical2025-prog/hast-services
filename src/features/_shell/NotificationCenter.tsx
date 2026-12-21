@@ -65,7 +65,7 @@ export function NotificationCenter() {
     },
     {
       key: 'chua_map_muc', icon: Droplets, tone: 'amber', label: 'Model máy thuê chưa gán vật tư (Mực/Trống)', count: a.modelsChuaMapMuc.length,
-      navHref: `${V2_BASE}/kho-hang/may-thue`, navLabel: '→ Mở Kho hàng › Kho máy thuê', canSee: subVisible('kho_hang', 'may_thue'),
+      navHref: `${V2_BASE}/kho-hang/may-thue?tab=vat_tu`, navLabel: '→ Mở Kho hàng › Kho máy thuê › Vật tư tiêu hao', canSee: subVisible('kho_hang', 'may_thue'),
       detail: (
         <div className="px-1 py-1 space-y-1">
           <p className="text-[11px] text-slate-500 px-1">Chưa gán Mực/Trống → không cảnh báo được tồn. Vào <b>Kho hàng › Kho máy thuê › Vật tư tiêu hao</b> để gán.</p>
@@ -77,7 +77,7 @@ export function NotificationCenter() {
     },
     {
       key: 'vat_tu_chua_dinh_luong', icon: Droplets, tone: 'amber', label: 'Vật tư máy thuê chưa có định lượng', count: a.vatTuChuaDinhLuong.length,
-      navHref: `${V2_BASE}/kho-hang/may-thue`, navLabel: '→ Mở Kho hàng › Kho máy thuê', canSee: subVisible('kho_hang', 'may_thue'),
+      navHref: `${V2_BASE}/kho-hang/may-thue?tab=vat_tu`, navLabel: '→ Mở Kho hàng › Kho máy thuê › Vật tư tiêu hao', canSee: subVisible('kho_hang', 'may_thue'),
       detail: (
         <div className="border border-amber-100 rounded-lg overflow-hidden">
           <p className="text-[11px] text-slate-500 px-2 py-1 bg-amber-50/50">Đã gán nhưng chưa nhập định lượng → KHÔNG cảnh báo được sắp cần thay. Vào <b>Kho hàng › Kho máy thuê › Vật tư tiêu hao</b> để nhập.</p>

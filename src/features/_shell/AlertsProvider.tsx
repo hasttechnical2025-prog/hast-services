@@ -69,9 +69,9 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
 
   const fetchKhoAlerts = useCallback(() => {
     if (!user) return
-    const seeThue = subVisible('tai_chinh', 'thue_cpc')
+    const seeMucMap = subVisible('tai_chinh', 'thue_cpc') || subVisible('kho_hang', 'may_thue')
     const seeTon = subVisible('kho_hang', 'thong_ke')
-    if (seeThue) getJson('/api/admin/muc-may-thue', { data: [] }).then(j => setMucMap(j.data || [])); else setMucMap([])
+    if (seeMucMap) getJson('/api/admin/muc-may-thue', { data: [] }).then(j => setMucMap(j.data || [])); else setMucMap([])
     if (seeTon) getJson('/api/admin/canh-bao-ton', { items: [] }).then(j => setCanhBaoTon(j.items || [])); else setCanhBaoTon([])
   }, [user, subVisible])
 
