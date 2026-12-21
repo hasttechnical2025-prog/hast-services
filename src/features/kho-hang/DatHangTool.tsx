@@ -847,7 +847,7 @@ export function DatHangTool({
                       <tr key={item.ma_hang} className={`hover:bg-slate-50/80 transition-colors ${underInfo.isUnder ? 'bg-rose-50/30' : ''}`}>
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono text-slate-800">{item.ma_hang}</span>
+                            <span className="font-mono t2 font-bold text-slate-800">{item.ma_hang}</span>
                             {underInfo.isUnder && (
                               <span
                                 className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded t3 font-normal bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap"
@@ -1013,7 +1013,7 @@ export function DatHangTool({
                   return (
                     <div key={l.ma_hang} className="flex gap-2 items-center justify-between bg-slate-50/60 p-2 rounded border border-slate-100">
                       <div className="flex-1 min-w-0 pr-1">
-                        <div className="font-mono text-xs text-slate-800">{l.ma_hang}</div>
+                        <div className="font-mono t2 font-bold text-slate-800">{l.ma_hang}</div>
                         <div className="t3 text-slate-500 truncate" title={item?.ten_hang || ''}>{item?.ten_hang || '—'}</div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -1260,7 +1260,7 @@ export function DatHangTool({
                             <Fragment key={line.id}>
                               <tr className={hit ? 'bg-amber-100 ring-1 ring-inset ring-amber-300' : line.hoan_thanh ? 'bg-emerald-50/40' : editing ? 'bg-blue-50/40' : ''}>
                                 <td className="px-3 py-2">
-                                  <span className={`font-mono ${hit ? 'text-amber-900' : 'text-slate-800'}`}>{line.ma_hang}</span>
+                                  <span className={`font-mono t2 font-bold ${hit ? 'text-amber-900' : 'text-slate-800'}`}>{line.ma_hang}</span>
                                   {line.soct_kho_hang?.ten_hang && (
                                     <span className={`ml-1.5 ${hit ? 'text-amber-800' : 'text-slate-500'}`}>{line.soct_kho_hang.ten_hang}</span>
                                   )}
