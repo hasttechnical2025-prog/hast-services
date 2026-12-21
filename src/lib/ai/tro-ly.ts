@@ -169,6 +169,11 @@ const modelHit = (modelDb: any, q: string) => {
 // Bộ biệt danh, nạp 1 lần rồi cache ngắn (dùng cho CẢ câu hỏi lẫn dữ liệu).
 let _alias: { map: Map<string, string>, re: RegExp | null, at: number } = { map: new Map(), re: null, at: 0 }
 
+/** Xóa cache biệt danh ngay khi admin thêm/sửa/xóa để câu hỏi tiếp theo nhận luôn. */
+export function clearAliasCache(): void {
+  _alias = { map: new Map(), re: null, at: 0 }
+}
+
 async function loadAliases(): Promise<void> {
   if (_alias.re !== null && Date.now() - _alias.at < 60_000) return
   const { data } = await supabaseAdmin.from('soct_alias').select('tu_khoa, mo_rong')
