@@ -1,19 +1,25 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
+import { nextMonthStart } from '@/lib/ot'
+import { currentYmVN } from '@/lib/bao-tri'
+import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 const YM = /^\d{4}-\d{2}$/
-function nextMonthStart(thang: string): string {
-  const [y, m] = thang.split('-').map(Number)
-  const ny = m === 12 ? y + 1 : y
-  const nm = m === 12 ? 1 : m + 1
-  return `${ny}-${String(nm).padStart(2, '0')}-01`
-}
-function thisMonth(): string {
-  const d = new Date(Date.now() + 7 * 3600 * 1000) // giờ VN
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+
+interface KtvOtRow {
+  id: string
+  ngay: string
+  tu_gio: string | null
+  den_gio: string | null
+  dia_diem: string | null
+  dau_viec: string | null
+  ket_qua: string | null
+  ghi_chu: string | null
 }
 
 // GET ?thang=YYYY-MM : ca OT CỦA CHÍNH MÌNH trong tháng (read-only — KTV không tự đăng ký).
@@ -23,20 +29,26 @@ export async function GET(request: Request) {
     if (!session) return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 })
 
     const sp = new URL(request.url).searchParams
-    const thang = YM.test(sp.get('thang') || '') ? sp.get('thang')! : thisMonth()
+    const rawThang = (sp.get('thang') || '').trim()
+    const thang = YM.test(rawThang) ? rawThang : currentYmVN()
     const start = `${thang}-01`
     const end = nextMonthStart(thang)
 
-    const data = await selectAll<any>((from, to) => supabaseAdmin
-      .from('soct_ot')
-      .select('id, ngay, tu_gio, den_gio, dia_diem, dau_viec, ket_qua, ghi_chu')
-      .eq('nhan_vien_id', session.id)
-      .gte('ngay', start).lt('ngay', end)
-      .order('ngay', { ascending: true }).range(from, to))
+    const data = (await selectAll<unknown>((from, to) =>
+      supabaseAdmin
+        .from('soct_ot')
+        .select('id, ngay, tu_gio, den_gio, dia_diem, dau_viec, ket_qua, ghi_chu')
+        .eq('nhan_vien_id', session.id)
+        .gte('ngay', start)
+        .lt('ngay', end)
+        .order('ngay', { ascending: true })
+        .order('created_at', { ascending: true })
+        .range(from, to)
+    )) as unknown as KtvOtRow[]
 
-    return NextResponse.json({ data: data || [], thang })
-  } catch (error: any) {
+    return NextResponse.json({ data, thang })
+  } catch (error: unknown) {
     console.error('Error GET ktv/ot:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ error: errMsg(error) }, { status: 500 })
   }
 }
