@@ -28,18 +28,33 @@ export function fmtThoiLuong(phut: number | null | undefined): string {
 }
 
 // Chặn số phút xác nhận vào khoảng hợp lệ [0, 1 ngày]
-export function clampPhut(p: any): number {
+export function clampPhut(p: unknown): number {
   const n = Math.round(Number(p) || 0)
   return Math.min(PHUT_TOI_DA, Math.max(0, n))
 }
 
 // Server: giờ chạm (client gửi lên) phải nằm trong [lúc tạo phiếu, giờ server nhận].
 // Ngoài khoảng -> coi là đồng hồ máy sai / gửi trễ -> dùng giờ server. Trả về ISO.
-export function clampTapISO(tappedAt: any, createdAtISO: string | null | undefined, serverMs = Date.now()): string {
+export function clampTapISO(tappedAt: unknown, createdAtISO: string | null | undefined, serverMs = Date.now()): string {
   const t = Date.parse(String(tappedAt || ''))
   const floor = createdAtISO ? Date.parse(createdAtISO) : NaN
   if (isNaN(t)) return new Date(serverMs).toISOString()
   if (t > serverMs) return new Date(serverMs).toISOString()          // không thể ở tương lai
   if (!isNaN(floor) && t < floor) return new Date(serverMs).toISOString() // trước cả lúc tạo phiếu -> vô lý
   return new Date(t).toISOString()
+}
+
+// Lùi `workdays` ngày làm việc (bỏ T7/CN) từ ngày ISO 'YYYY-MM-DD', thuần UTC không lệch múi giờ.
+export function subtractWorkdaysIso(isoDate: string, workdays: number): string {
+  const m = String(isoDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!m) return isoDate
+  let ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  let count = 0
+  const target = Math.max(0, Math.floor(workdays))
+  while (count < target) {
+    ms -= 86400000
+    const dow = new Date(ms).getUTCDay()
+    if (dow !== 0 && dow !== 6) count++
+  }
+  return new Date(ms).toISOString().slice(0, 10)
 }
