@@ -10,7 +10,6 @@ import {
   CheckSquare,
   Download,
   FileText,
-  GripVertical,
   Hash,
   Lock,
   RefreshCw,
@@ -209,7 +208,6 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
   const [applyingTpl, setApplyingTpl] = useState(false)
   const [restoringOrig, setRestoringOrig] = useState(false)
   const [resettingKey, setResettingKey] = useState<string | null>(null)
-  const [dragIdx, setDragIdx] = useState<number | null>(null)
 
   const serverSig = computeRowsSignature(rows)
   const [prevSig, setPrevSig] = useState(serverSig)
@@ -781,19 +779,7 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                           return (
                             <tr
                               key={r.key}
-                              draggable
-                              onDragStart={e => {
-                                setDragIdx(i)
-                                e.dataTransfer.effectAllowed = 'move'
-                              }}
-                              onDragOver={e => e.preventDefault()}
-                              onDrop={e => {
-                                e.preventDefault()
-                                if (dragIdx != null) moveDraftRow(dragIdx, i)
-                                setDragIdx(null)
-                              }}
-                              onDragEnd={() => setDragIdx(null)}
-                              className={`align-top ${dragIdx === i ? 'opacity-40 bg-blue-50/30' : 'hover:bg-slate-50/40'}`}
+                              className="align-top hover:bg-slate-50/40"
                             >
                               <td className="px-1.5 py-2 text-center">
                                 <div className="inline-flex flex-col items-center gap-0.5">
@@ -806,7 +792,7 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                                   >
                                     <ArrowUp className="w-3 h-3" />
                                   </button>
-                                  <GripVertical className="w-3 h-3 text-slate-300 cursor-move" />
+                                  <span className="text-[11px] font-medium text-slate-500 leading-none py-0.5">{i + 1}</span>
                                   <button
                                     type="button"
                                     onClick={() => moveDraftRow(i, i + 1)}
