@@ -264,3 +264,31 @@ export function nextContractPeriod(ngayBatDau: string, ngayKetThuc: string): { n
   }
   return { ngay_bat_dau: addYear(s), ngay_ket_thuc: addYear(e) }
 }
+
+// Kỳ 1 năm tính từ NGÀY KÝ (dùng khi tái ký "theo ngày ký mới"):
+// - 01/03/2027  =>  01/03/2027 → 29/02/2028 (1 năm trừ 1 ngày; xử lý năm nhuận)
+// - 01/01/2026  =>  01/01/2026 → 31/12/2026
+export function periodFromSignDate(ngayKy: string): { ngay_bat_dau: string; ngay_ket_thuc: string } {
+  const s = String(ngayKy || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const y = Number(todayIsoVN().slice(0, 4))
+    return { ngay_bat_dau: `${y}-01-01`, ngay_ket_thuc: `${y}-12-31` }
+  }
+  const [y, m, d] = s.split('-').map(Number)
+  const end = new Date(Date.UTC(y + 1, m - 1, d)) // +1 năm
+  end.setUTCDate(end.getUTCDate() - 1)            // lùi 1 ngày -> hết ngày trước mốc năm sau
+  const ey = end.getUTCFullYear()
+  const em = String(end.getUTCMonth() + 1).padStart(2, '0')
+  const ed = String(end.getUTCDate()).padStart(2, '0')
+  return { ngay_bat_dau: s, ngay_ket_thuc: `${ey}-${em}-${ed}` }
+}
+
+// Cộng N ngày vào mốc ISO 'YYYY-MM-DD' (UTC, tránh lệch timezone). Dùng cho "nối tiếp kỳ cũ".
+export function addDaysIso(iso: string, days: number): string {
+  const s = String(iso || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  const [y, m, d] = s.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  dt.setUTCDate(dt.getUTCDate() + days)
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
+}

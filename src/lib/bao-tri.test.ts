@@ -3,6 +3,7 @@ import {
   parseThangBaoTri, formatThangBaoTri, dangTamDung, nghiBaoTri,
   canBaoTriThang, congThang, demThangHieuLuc, demThangHieuLucKy,
   doiChieuNam, doiChieuKy, monthsInRange, nextContractPeriod,
+  periodFromSignDate, addDaysIso,
   CELL_DA_LAM, CELL_THIEU, CELL_CHUA_TOI, CELL_CHUA_CO, CELL_NGUNG,
 } from './bao-tri'
 
@@ -100,6 +101,22 @@ describe('bao-tri schedule & reconciliation', () => {
       ngay_bat_dau: '2027-07-01',
       ngay_ket_thuc: '2028-06-30',
     })
+  })
+
+  it('periodFromSignDate: kỳ 1 năm kể từ ngày ký (xử lý năm nhuận)', () => {
+    // Ký đầu năm dương lịch
+    expect(periodFromSignDate('2026-01-01')).toEqual({ ngay_bat_dau: '2026-01-01', ngay_ket_thuc: '2026-12-31' })
+    // Ký giữa năm -> vắt sang năm sau
+    expect(periodFromSignDate('2027-03-01')).toEqual({ ngay_bat_dau: '2027-03-01', ngay_ket_thuc: '2028-02-29' }) // 2028 nhuận
+    expect(periodFromSignDate('2026-03-01')).toEqual({ ngay_bat_dau: '2026-03-01', ngay_ket_thuc: '2027-02-28' })
+    // Ngày hỏng/trống -> fallback cả năm hiện tại (không ném lỗi)
+    expect(periodFromSignDate('').ngay_bat_dau.endsWith('-01-01')).toBe(true)
+  })
+
+  it('addDaysIso: cộng ngày qua mốc tháng/năm (nối tiếp kỳ cũ)', () => {
+    expect(addDaysIso('2026-12-31', 1)).toBe('2027-01-01')
+    expect(addDaysIso('2027-06-30', 1)).toBe('2027-07-01')
+    expect(addDaysIso('2028-02-28', 1)).toBe('2028-02-29') // nhuận
   })
 
   it('doiChieuKy & demThangHieuLucKy: máy hỏng tháng 6/12 và máy lắp giữa kỳ vắt năm', () => {

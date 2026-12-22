@@ -606,6 +606,7 @@ export default function PhiBaoTriModule({
                 const tt = c.billed ? c.billed.thanh_tien : tongOf(c)
                 const thieuThang = c.mays.filter(m => thangOf(m) < c.so_thang_ky).length
                 const duSo = c.so_theo_hd > 0 && c.so_da_lam >= c.so_theo_hd
+                const needSo = !c.so_hddv.trim() // chưa có Số HĐDV -> chưa đẩy Kanban được (số in lên dòng hóa đơn)
                 return (
                   <tr key={c.id} className="hover:bg-slate-50">
                     <td className="px-3 py-2.5 whitespace-nowrap">
@@ -688,11 +689,15 @@ export default function PhiBaoTriModule({
                             <button
                               type="button"
                               onClick={() => openBillModal(c)}
-                              title="Đẩy Kanban"
-                              aria-label="Đẩy Kanban"
-                              className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition"
+                              title={needSo ? 'Chưa có Số HĐDV — nhập số trước khi đẩy Kanban (số sẽ in trên dòng hóa đơn)' : 'Đẩy Kanban'}
+                              aria-label={needSo ? 'Chưa có Số HĐDV — nhập số trước khi đẩy Kanban' : 'Đẩy Kanban'}
+                              className={`inline-flex items-center justify-center w-7 h-7 rounded-md border transition ${
+                                needSo
+                                  ? 'bg-amber-50 text-amber-600 border-amber-200 hover:bg-amber-100'
+                                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200'
+                              }`}
                             >
-                              <Send className="w-3.5 h-3.5" />
+                              {needSo ? <AlertTriangle className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
                             </button>
                           </>
                         )}

@@ -11,7 +11,7 @@ import {
   CELL_CHUA_CO, CELL_CHUA_TOI, CELL_DA_LAM, CELL_NGUNG, CELL_THIEU,
   coBaoTriThang, currentYmVN, doiChieuKy, fmtThang, fmtThangShort,
   formatThangBaoTri, moTaLichBaoTri, monthsInRange, nextContractPeriod,
-  parseThangBaoTri, todayIsoVN,
+  parseThangBaoTri, periodFromSignDate, addDaysIso, todayIsoVN,
 } from '@/lib/bao-tri'
 import { fmtDate, normVi, SearchInput } from '@/ui'
 import {
@@ -543,6 +543,8 @@ export function HdbtEditModal({
   const [ghiChu, setGhiChu] = useState(mode === 'edit' ? (initial?.ghi_chu || '') : '')
   const [trangThai, setTrangThai] = useState<'hieu_luc' | 'ket_thuc'>(mode === 'edit' ? (initial?.trang_thai || 'hieu_luc') : 'hieu_luc')
   const [dongKyTruoc, setDongKyTruoc] = useState(true)
+  // Tái ký: chọn cách tính kỳ mới — nối tiếp kỳ cũ (+1 năm liền mạch) hay theo ngày ký mới (kỳ 1 năm từ ngày ký).
+  const [kyMode, setKyMode] = useState<'noi_tiep' | 'theo_ngay_ky'>('noi_tiep')
 
   const [items, setItems] = useState<DraftMay[]>(() => {
     if (mode === 'create' && prefillCust) {
@@ -591,6 +593,33 @@ export function HdbtEditModal({
   const [addOpen, setAddOpen] = useState(false)
   const [editLichIdx, setEditLichIdx] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+
+  // Chuyển cách tính kỳ tái ký; tự điền lại Từ ngày / Đến hết ngày theo lựa chọn.
+  const applyKyMode = (m: 'noi_tiep' | 'theo_ngay_ky') => {
+    setKyMode(m)
+    if (mode !== 'renew' || !initial) return
+    if (m === 'noi_tiep') {
+      const p = nextContractPeriod(initial.ngay_bat_dau, initial.ngay_ket_thuc)
+      setNgayBatDau(p.ngay_bat_dau)
+      setNgayKetThuc(p.ngay_ket_thuc)
+    } else {
+      // Theo ngày ký: chưa nhập thì gợi ý = ngày liền sau kỳ cũ (liền mạch), vẫn sửa được.
+      const base = /^\d{4}-\d{2}-\d{2}$/.test(ngayKy) ? ngayKy : addDaysIso(initial.ngay_ket_thuc, 1)
+      if (base !== ngayKy) setNgayKy(base)
+      const p = periodFromSignDate(base)
+      setNgayBatDau(p.ngay_bat_dau)
+      setNgayKetThuc(p.ngay_ket_thuc)
+    }
+  }
+
+  // Tái ký "theo ngày ký mới": đổi Ngày ký -> kỳ mới tự tính lại (1 năm kể từ ngày ký).
+  useEffect(() => {
+    if (mode !== 'renew' || kyMode !== 'theo_ngay_ky') return
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ngayKy)) return
+    const p = periodFromSignDate(ngayKy)
+    setNgayBatDau(p.ngay_bat_dau)
+    setNgayKetThuc(p.ngay_ket_thuc)
+  }, [mode, kyMode, ngayKy])
 
   // Khi chọn cụm lúc Tạo mới -> tự nạp toàn bộ máy của cụm đó vào danh sách
   const handleSelectCluster = (newMaCum: string) => {
@@ -699,12 +728,24 @@ export function HdbtEditModal({
           ...(mode === 'renew' ? { don_gia_bt: it.don_gia_bt ?? null } : {}),
         })),
       }
-      const res = await fetch('/api/admin/hdbt', {
-        method: mode === 'edit' ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      const j = await res.json()
+      const sendTo = (force: boolean) =>
+        fetch('/api/admin/hdbt', {
+          method: mode === 'edit' ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(force ? { ...payload, force: true } : payload),
+        })
+      let res = await sendTo(false)
+      let j = await res.json()
+      // ① HĐ chồng kỳ: admin được xác nhận để vẫn tạo; non-admin bị chặn (báo lỗi gợi Tái ký).
+      if (!res.ok && res.status === 409 && j?.overlap && j?.canOverride) {
+        const ok = await confirm(`${j.error}\n\nVẫn tạo hợp đồng mới (chồng kỳ)?`, {
+          danger: true,
+          confirmLabel: 'Vẫn tạo mới',
+        })
+        if (!ok) return
+        res = await sendTo(true)
+        j = await res.json()
+      }
       if (!res.ok) throw new Error(j.error || 'Lỗi lưu hợp đồng')
       showNotification(
         'success',
@@ -752,11 +793,16 @@ export function HdbtEditModal({
               {mode === 'renew' ? <RefreshCw className="w-4 h-4 text-amber-600" /> : <CalendarClock className="w-4 h-4 text-blue-600" />}
               {mode === 'renew' ? 'Tái ký Hợp đồng Bảo trì kỳ mới' : mode === 'edit' ? 'Chỉnh sửa Hợp đồng Bảo trì' : 'Tạo Hợp đồng Bảo trì mới'}
               {mode !== 'create' && (
-                <span className="t3 font-normal px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">Chỉ Admin</span>
+                <span
+                  className="t3 font-normal px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200"
+                  title="Chỉ Admin sửa cấu trúc HĐ ở màn này. Số HĐDV · Ngày ký · Đơn giá · Số tháng vẫn do Office (cả staff) nhập ở màn Phí bảo trì."
+                >
+                  Chỉ Admin sửa cấu trúc
+                </span>
               )}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Kỳ hợp đồng hỗ trợ vắt ngang 2 năm (VD 01/07/2026 → 30/06/2027). Đơn giá phí bảo trì của Office vẫn được giữ nguyên khi sửa HĐ.
+              Kỳ hợp đồng hỗ trợ vắt ngang 2 năm (VD 01/07/2026 → 30/06/2027). Tại đây chỉ Admin sửa <b>cấu trúc</b> (kỳ · máy · lịch · trạng thái); còn <b>Số HĐDV · Ngày ký · Đơn giá · Số tháng</b> do Office nhập ở màn &ldquo;Phí bảo trì&rdquo; (cả staff) và được giữ nguyên khi sửa HĐ.
             </p>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700 p-1"><X className="w-5 h-5" /></button>
@@ -801,15 +847,54 @@ export function HdbtEditModal({
               <Input value={soHddv} onChange={e => setSoHddv(e.target.value)} placeholder="VD: 125/2026/HĐBT" className="h-9 bg-white font-mono text-xs" />
             </div>
             <div className="sm:col-span-2 space-y-1">
-              <label className="block font-medium text-slate-600">Ngày ký HĐ</label>
-              <DateField value={ngayKy} onChange={setNgayKy} heightClass="h-9" className="w-full" placeholder="Tùy chọn" />
+              <label className="block font-medium text-slate-600">
+                Ngày ký HĐ
+                {mode === 'renew' && kyMode === 'theo_ngay_ky' && <span className="t3 font-normal text-indigo-600 ml-1">(mốc kỳ mới)</span>}
+              </label>
+              <DateField value={ngayKy} onChange={setNgayKy} heightClass="h-9" className="w-full" placeholder={mode === 'renew' && kyMode === 'theo_ngay_ky' ? 'Chọn ngày ký' : 'Tùy chọn'} />
             </div>
           </div>
 
+          {mode === 'renew' && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-indigo-50/60 border border-indigo-200 px-3 py-2">
+              <span className="font-medium text-indigo-800">Cách tính kỳ mới:</span>
+              <div className="inline-flex rounded-md border border-indigo-300 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => applyKyMode('noi_tiep')}
+                  className={`px-3 h-8 text-xs font-medium ${kyMode === 'noi_tiep' ? 'bg-indigo-600 text-white' : 'bg-white text-indigo-700 hover:bg-indigo-50'}`}
+                >
+                  Nối tiếp kỳ cũ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyKyMode('theo_ngay_ky')}
+                  className={`px-3 h-8 text-xs font-medium border-l border-indigo-300 ${kyMode === 'theo_ngay_ky' ? 'bg-indigo-600 text-white' : 'bg-white text-indigo-700 hover:bg-indigo-50'}`}
+                >
+                  Theo ngày ký mới
+                </button>
+              </div>
+              <span className="t3 text-indigo-700/80 font-normal">
+                {kyMode === 'noi_tiep'
+                  ? 'Kỳ mới nối liền ngay sau kỳ cũ (+1 năm), không hở ngày.'
+                  : 'Kỳ mới = 1 năm kể từ Ngày ký HĐ ở trên — dùng khi ký trễ / đổi mốc.'}
+              </span>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3 items-start">
             <div className="sm:col-span-3 space-y-1">
-              <label className="flex items-center h-4 leading-4 font-medium text-slate-700">Kỳ HĐ từ ngày *</label>
-              <DateField value={ngayBatDau} onChange={setNgayBatDau} heightClass="h-9" className="w-full" />
+              <label className="flex items-center h-4 leading-4 font-medium text-slate-700">
+                Kỳ HĐ từ ngày *
+                {mode === 'renew' && kyMode === 'theo_ngay_ky' && <span className="t3 font-normal text-indigo-600 ml-1">(= Ngày ký)</span>}
+              </label>
+              <DateField
+                value={ngayBatDau}
+                onChange={setNgayBatDau}
+                heightClass="h-9"
+                className="w-full"
+                disabled={mode === 'renew' && kyMode === 'theo_ngay_ky'}
+              />
             </div>
             <div className="sm:col-span-3 space-y-1">
               <label className="flex items-center h-4 leading-4 font-medium text-slate-700">Đến hết ngày *</label>

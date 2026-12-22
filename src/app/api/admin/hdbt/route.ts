@@ -133,6 +133,43 @@ export async function POST(request: Request) {
     if (khErr) throw khErr
     const khMap = new Map((khRows || []).map(k => [String(k.id), k]))
 
+    // ① Chống "tái ký giả": tạo HĐ MỚI (không phải Tái ký) mà có máy đã nằm trong HĐ cùng loại
+    //    đang hiệu lực, kỳ CHỒNG thời gian -> 2 kỳ hiệu lực song song (lập phí/đếm tháng nhân đôi).
+    //    Admin được bỏ qua (force=true); non-admin bị chặn, phải dùng Tái ký.
+    if (!ky_truoc_id && body.force !== true && khIds.length > 0) {
+      const { data: dupRows } = await supabaseAdmin
+        .from('soct_hdbt_may')
+        .select('ma_may, soct_hdbt!inner ( so_hddv, ngay_bat_dau, ngay_ket_thuc, trang_thai, loai_hd )')
+        .in('id_khach_hang', khIds)
+      const conflicts = (dupRows || []).filter((r: Record<string, unknown>) => {
+        const hd = (Array.isArray(r.soct_hdbt) ? r.soct_hdbt[0] : r.soct_hdbt) as
+          | { so_hddv?: string | null; ngay_bat_dau?: string; ngay_ket_thuc?: string; trang_thai?: string; loai_hd?: string }
+          | null
+        if (!hd || hd.trang_thai !== 'hieu_luc' || hd.loai_hd !== loai_hd) return false
+        // Chồng thời gian: [batDau, ketThuc] giao [hd.batDau, hd.ketThuc]
+        return (hd.ngay_bat_dau || '') <= ngay_ket_thuc && ngay_bat_dau <= (hd.ngay_ket_thuc || '')
+      })
+      if (conflicts.length > 0) {
+        const canOverride = session.role === 'admin'
+        const sample = conflicts.slice(0, 5).map((r: Record<string, unknown>) => {
+          const hd = (Array.isArray(r.soct_hdbt) ? r.soct_hdbt[0] : r.soct_hdbt) as { so_hddv?: string | null } | null
+          return `${r.ma_may} (HĐ ${hd?.so_hddv || 'chờ số'})`
+        })
+        return NextResponse.json(
+          {
+            error:
+              `${conflicts.length} máy đã nằm trong HĐ ${loai_hd} đang hiệu lực, kỳ chồng thời gian: ` +
+              `${sample.join(', ')}${conflicts.length > 5 ? '…' : ''}. ` +
+              `Nếu là gia hạn hãy dùng "Tái ký" để kỳ cũ tự kết thúc. ` +
+              (canOverride ? 'Hoặc bỏ qua cảnh báo để vẫn tạo mới.' : 'Hoặc nhờ Admin.'),
+            overlap: true,
+            canOverride,
+          },
+          { status: 409 }
+        )
+      }
+    }
+
     const ma_khach_cum = String(body.ma_khach_cum || '').trim() || null
     const ten_khach_hien_thi =
       String(body.ten_khach_hien_thi || '').trim() ||
