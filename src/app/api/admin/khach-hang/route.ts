@@ -5,6 +5,7 @@ import { requireRole, requireTab } from '@/lib/session'
 import { getCauHinh } from '@/lib/config'
 import { broadcastKhachChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
+import { LOAI_HD_BAO_TRI } from '@/lib/bao-tri'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -45,6 +46,11 @@ export async function POST(request: Request) {
 
     if (!ten_khach_hang || !dia_chi) {
       return NextResponse.json({ error: 'Thiếu tên khách hàng hoặc địa chỉ' }, { status: 400 })
+    }
+
+    // HĐBT/MF bắt buộc gắn Khách cụm (chuẩn hóa hóa đơn + là điều kiện thêm máy vào HĐ ở Bảo trì).
+    if (LOAI_HD_BAO_TRI.includes(String(loai_hd || '').trim()) && !String(ma_khach_cum || '').trim()) {
+      return NextResponse.json({ error: 'Loại HĐ HĐBT/MF bắt buộc gắn Khách cụm.' }, { status: 400 })
     }
 
     // Kiểm soát trùng serial (không có ràng buộc UNIQUE ở DB nên chặn ở đây)
@@ -143,6 +149,11 @@ export async function PUT(request: Request) {
       else updates[k] = body[k] === '' ? null : body[k]
     }
     if (typeof updates.serial === 'string') updates.serial = updates.serial.trim() || null
+
+    // HĐBT/MF bắt buộc gắn Khách cụm (form luôn gửi cả loai_hd + ma_khach_cum).
+    if ('loai_hd' in updates && LOAI_HD_BAO_TRI.includes(String(updates.loai_hd || '').trim()) && 'ma_khach_cum' in updates && !String(updates.ma_khach_cum || '').trim()) {
+      return NextResponse.json({ error: 'Loại HĐ HĐBT/MF bắt buộc gắn Khách cụm.' }, { status: 400 })
+    }
 
     // Kiểm soát trùng serial với khách hàng KHÁC (serial không UNIQUE ở DB)
     if (typeof updates.serial === 'string' && updates.serial) {

@@ -229,9 +229,13 @@ export function CustomerListTool({
     if (isNew && (!(editing.ten_khach_hang || '').trim() || !(editing.dia_chi || '').trim())) {
       showNotification('error', 'Cần nhập Tên khách hàng và Địa chỉ.'); return null
     }
+    const isBaoTri = LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim())
+    // HĐBT/MF bắt buộc gắn Khách cụm (chuẩn hóa hóa đơn + là điều kiện thêm vào HĐ ở Bảo trì — guard cụm).
+    if (isBaoTri && !(editing.ma_khach_cum || '').trim()) {
+      showNotification('error', 'Loại HĐ là HĐBT/MF thì bắt buộc chọn Khách cụm (dù chỉ 1 máy/cụm).'); return null
+    }
     setSaving(true)
     try {
-      const isBaoTri = LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim())
       const payload: Record<string, unknown> = {
         ten_khach_hang: editing.ten_khach_hang,
         ma_may: editing.ma_may,
@@ -475,10 +479,14 @@ export function CustomerListTool({
                 <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide border-b border-slate-100 pb-1.5 flex items-center gap-1.5"><Users className="w-3.5 h-3.5 text-slate-400" /> Khách hàng &amp; Khách cụm</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-600">Thuộc Khách cụm</label>
+                    <label className="text-xs font-semibold text-slate-600">
+                      Thuộc Khách cụm
+                      {LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim()) && <span className="text-red-500 ml-0.5">*</span>}
+                    </label>
                     <ClusterCombobox
                       clusters={clusters}
                       value={editing.ma_khach_cum || ''}
+                      invalid={LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim()) && !(editing.ma_khach_cum || '').trim()}
                       onChange={(ma) => {
                         const found = clusters.find(c => c.ma_khach_hang === ma)
                         const diaChiTrong = !String(editing.dia_chi || '').trim()
