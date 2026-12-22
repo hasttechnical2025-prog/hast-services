@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import MonthField from '@/components/MonthField'
 import { ListFrame, SearchInput, ClearFilters } from '@/ui'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { chotSoDate, counterStatus, CounterStatus, kyTruoc, tinhDongMay } from '@/lib/thue-cpc'
@@ -38,7 +37,6 @@ const parseOptInt = (v: string | number | null | undefined): number | null => {
 export default function CounterTab({
   showNotification,
   thang,
-  setThang,
   chuyenKyNgay = 20,
   baoTruocNgay = 3,
   onDueCount,
@@ -46,7 +44,6 @@ export default function CounterTab({
 }: {
   showNotification: Notify
   thang: string
-  setThang: (v: string) => void
   chuyenKyNgay?: number
   baoTruocNgay?: number
   onDueCount?: (n: number) => void
@@ -595,10 +592,6 @@ export default function CounterTab({
         toolbar={
           <div className="flex items-center gap-2 flex-wrap">
             <SearchInput value={search} onChange={setSearch} placeholder="Tìm khách / mã máy / serial / vị trí…" className="w-56" />
-            <label className="flex items-center gap-1.5 text-xs text-slate-600">
-              Kỳ
-              <MonthField value={thang} onChange={setThang} className="h-9 w-36 text-xs" />
-            </label>
             <select
               value={modeFilter}
               onChange={e => setModeFilter(e.target.value as ModeFilter)}

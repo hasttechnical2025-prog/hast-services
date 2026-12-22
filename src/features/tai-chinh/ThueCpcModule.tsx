@@ -7,6 +7,7 @@
 // (Cảnh báo vật tư & Vật tư tiêu hao đã chuyển về Kho hàng › Kho máy thuê.)
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
+import MonthField from '@/components/MonthField'
 import { defaultBillingMonthVN } from '@/lib/thue-cpc'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
 import { THUECPC_TOPIC } from '@/lib/realtime'
@@ -92,24 +93,32 @@ export default function ThueCpcModule({
   return (
     <div className="space-y-4">
       <div className="sticky top-[calc(var(--head-h)+2.5rem)] z-10 pt-1 pb-0 bg-slate-200">
-        <div className="flex gap-1 border-b border-slate-200 w-full overflow-x-auto">
-          {tabs.map(([k, l]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => switchTab(k)}
-              className={`px-4 py-2 font-medium text-sm transition whitespace-nowrap inline-flex items-center gap-1.5 border-b-2 ${
-                active === k ? 'border-blue-600 text-blue-700 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              {l}
-              {k === 'counter' && dueCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white t3 font-bold">
-                  {dueCount}
-                </span>
-              )}
-            </button>
-          ))}
+        <div className="flex items-center gap-2 border-b border-slate-200 w-full">
+          <div className="flex gap-1 overflow-x-auto">
+            {tabs.map(([k, l]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => switchTab(k)}
+                className={`px-4 py-2 font-medium text-sm transition whitespace-nowrap inline-flex items-center gap-1.5 border-b-2 ${
+                  active === k ? 'border-blue-600 text-blue-700 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {l}
+                {k === 'counter' && dueCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white t3 font-bold">
+                    {dueCount}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          {(active === 'counter' || active === 'bang_ke') && (
+            <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-slate-600 shrink-0 pb-1.5 pr-0.5">
+              <span>Kỳ</span>
+              <MonthField value={activeThang} onChange={handleThangChange} className="h-8 w-36 text-xs" />
+            </label>
+          )}
         </div>
       </div>
 
@@ -117,7 +126,6 @@ export default function ThueCpcModule({
         <CounterTab
           showNotification={showNotification}
           thang={activeThang}
-          setThang={handleThangChange}
           chuyenKyNgay={chuyenKyNgay}
           baoTruocNgay={baoTruocNgay}
           onDueCount={setLiveDueCount}
@@ -128,7 +136,6 @@ export default function ThueCpcModule({
         <BangKeTab
           showNotification={showNotification}
           thang={activeThang}
-          setThang={handleThangChange}
           refreshVer={refreshVer}
         />
       )}

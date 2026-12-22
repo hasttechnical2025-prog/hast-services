@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import MonthField from '@/components/MonthField'
 import { usePaged, ListFrame, SearchInput, ClearFilters } from '@/ui'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { tinhBangKeGop } from '@/lib/thue-cpc'
@@ -42,12 +41,10 @@ function bkStatusInfo(b: BangKeListItem): { key: 'chua_day' | 'da_day' | 'da_hd'
 export default function BangKeTab({
   showNotification,
   thang,
-  setThang,
   refreshVer = 0,
 }: {
   showNotification: Notify
   thang: string
-  setThang: (v: string) => void
   refreshVer?: number
 }) {
   const { confirm, confirmNode } = useConfirm()
@@ -342,15 +339,7 @@ export default function BangKeTab({
 
   return (
     <div className="space-y-4">
-      {/* Kỳ áp dụng cho CẢ tab: Lập bảng kê · Danh sách · Hợp đồng khung */}
-      <div className="flex items-center justify-end">
-        <label className="flex items-center gap-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg h-10 px-3">
-          <span>Kỳ áp dụng</span>
-          <MonthField value={thang} onChange={setThang} className="h-8 w-36 text-xs" />
-        </label>
-      </div>
-
-      {/* KHỐI 1: LẬP BẢNG KÊ THỦ CÔNG */}
+      {/* KHỐI 1: LẬP BẢNG KÊ THỦ CÔNG (Kỳ áp dụng đặt chung trên thanh tab của module) */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5">
         <p className="text-xs font-semibold text-slate-500 uppercase">Lập bảng kê thủ công — kỳ {thang}</p>
         <div className="flex flex-wrap items-end gap-3">
