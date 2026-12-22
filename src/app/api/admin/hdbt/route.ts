@@ -178,6 +178,30 @@ export async function POST(request: Request) {
     const so_hddv = String(body.so_hddv || '').trim() || null
     const ngay_ky_hddv = cleanDate(body.ngay_ky_hddv)
 
+    // HĐ bắt buộc gắn cụm + mọi máy phải CÙNG cụm (chuẩn hóa thông tin hóa đơn; chặn cứng mọi role).
+    if (!ma_khach_cum) {
+      return NextResponse.json({ error: 'Hợp đồng bắt buộc phải gắn Khách cụm (để chuẩn hóa thông tin hóa đơn).' }, { status: 400 })
+    }
+    {
+      const wrongCum = (khRows || []).filter(
+        k => String((k as Record<string, unknown>).ma_khach_cum || '') !== ma_khach_cum
+      )
+      if (wrongCum.length > 0) {
+        const sample = wrongCum
+          .slice(0, 5)
+          .map(k => String((k as Record<string, unknown>).ma_may || (k as Record<string, unknown>).id))
+          .join(', ')
+        return NextResponse.json(
+          {
+            error:
+              `Máy không thuộc cụm của hợp đồng: ${sample}${wrongCum.length > 5 ? '…' : ''}. ` +
+              `Hãy gán các máy này về đúng Khách cụm (Quản lý › Khách cụm) trước khi thêm vào HĐ.`,
+          },
+          { status: 400 }
+        )
+      }
+    }
+
     const { data: created, error: cErr } = await supabaseAdmin
       .from('soct_hdbt')
       .insert({
@@ -316,12 +340,35 @@ export async function PUT(request: Request) {
     const khIds = [...new Set(rawItems.map(x => String(x.id_khach_hang || '').trim()).filter(Boolean))]
     const { data: khRows, error: khErr } = await supabaseAdmin
       .from('soct_khach_hang')
-      .select('id, ma_may, ten_khach_hang')
+      .select('id, ma_may, ten_khach_hang, ma_khach_cum')
       .in('id', khIds)
     if (khErr) throw khErr
     const khMap = new Map((khRows || []).map(k => [String(k.id), k]))
 
     const ma_khach_cum = String(body.ma_khach_cum || '').trim() || null
+    // HĐ bắt buộc gắn cụm + mọi máy phải CÙNG cụm (chuẩn hóa thông tin hóa đơn; chặn cứng mọi role).
+    if (!ma_khach_cum) {
+      return NextResponse.json({ error: 'Hợp đồng bắt buộc phải gắn Khách cụm (để chuẩn hóa thông tin hóa đơn).' }, { status: 400 })
+    }
+    {
+      const wrongCum = (khRows || []).filter(
+        k => String((k as Record<string, unknown>).ma_khach_cum || '') !== ma_khach_cum
+      )
+      if (wrongCum.length > 0) {
+        const sample = wrongCum
+          .slice(0, 5)
+          .map(k => String((k as Record<string, unknown>).ma_may || (k as Record<string, unknown>).id))
+          .join(', ')
+        return NextResponse.json(
+          {
+            error:
+              `Máy không thuộc cụm của hợp đồng: ${sample}${wrongCum.length > 5 ? '…' : ''}. ` +
+              `Hãy gán các máy này về đúng Khách cụm (Quản lý › Khách cụm) trước khi thêm vào HĐ.`,
+          },
+          { status: 400 }
+        )
+      }
+    }
     const ten_khach_hien_thi =
       String(body.ten_khach_hien_thi || '').trim() ||
       (khRows && khRows[0]?.ten_khach_hang) ||

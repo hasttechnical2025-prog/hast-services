@@ -657,6 +657,22 @@ export function HdbtEditModal({
 
   const addMay = (c: CustomerRef) => {
     if (pickedIds.has(c.id)) return
+    // Bắt buộc máy CÙNG cụm với HĐ (chuẩn hóa thông tin hóa đơn; chặn cứng). Máy chưa có cụm cũng chặn.
+    if (!maCum) {
+      showNotification('error', 'Hãy chọn Khách cụm cho hợp đồng (ở trên) trước khi thêm máy.')
+      return
+    }
+    const cumMay = String(c.ma_khach_cum || '')
+    if (cumMay !== maCum) {
+      const tenCumHd = clusters.find(x => x.ma_khach_hang === maCum)?.ten_khach_hang || `cụm ${maCum}`
+      const tenCumMay = cumMay ? (clusters.find(x => x.ma_khach_hang === cumMay)?.ten_khach_hang || `cụm ${cumMay}`) : null
+      showNotification(
+        'error',
+        `Máy ${c.ma_may} ${tenCumMay ? `thuộc cụm khác (${tenCumMay})` : 'chưa thuộc cụm nào'}. ` +
+          `Hãy gán máy vào cụm "${tenCumHd}" (Quản lý › Khách cụm) trước khi thêm vào hợp đồng.`
+      )
+      return
+    }
     setItems(prev => [
       ...prev,
       {
@@ -682,6 +698,10 @@ export function HdbtEditModal({
   }
 
   const handleSave = async () => {
+    if (!maCum) {
+      showNotification('error', 'Hợp đồng bắt buộc phải gắn Khách cụm (để chuẩn hóa thông tin hóa đơn). Hãy chọn Khách cụm ở trên.')
+      return
+    }
     if (!ngayBatDau || !ngayKetThuc) {
       showNotification('error', 'Chọn đủ Từ ngày và Đến ngày của kỳ hợp đồng')
       return
@@ -831,11 +851,11 @@ export function HdbtEditModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-5 space-y-1">
-              <label className="block font-medium text-slate-600">Khách cụm</label>
+              <label className="block font-medium text-slate-600">Khách cụm <span className="text-red-500">*</span></label>
               <select
                 value={maCum}
                 onChange={e => handleSelectCluster(e.target.value)}
-                className="w-full h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800"
+                className={`w-full h-9 rounded-md border bg-white px-2.5 text-xs text-slate-800 ${maCum ? 'border-slate-300' : 'border-red-300'}`}
               >
                 <option value="">— Chọn khách cụm —</option>
                 {clusters.map(c => (
