@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
 import MonthField from '@/components/MonthField'
+import { ClusterCombobox } from '@/components/ClusterCombobox'
 import { printSoTheoDoiBatch, type MayInfo } from '@/components/SoTheoDoiPrint'
 import { exportRowsToExcel } from '@/lib/excel'
 import {
@@ -852,18 +853,14 @@ export function HdbtEditModal({
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-5 space-y-1">
               <label className="block font-medium text-slate-600">Khách cụm <span className="text-red-500">*</span></label>
-              <select
+              <ClusterCombobox
+                clusters={clusters}
                 value={maCum}
-                onChange={e => handleSelectCluster(e.target.value)}
-                className={`w-full h-9 rounded-md border bg-white px-2.5 text-xs text-slate-800 ${maCum ? 'border-slate-300' : 'border-red-300'}`}
-              >
-                <option value="">— Chọn khách cụm —</option>
-                {clusters.map(c => (
-                  <option key={c.ma_khach_hang} value={c.ma_khach_hang}>
-                    {c.ma_khach_hang} — {c.ten_khach_hang}{c.so_may ? ` (${c.so_may} máy)` : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={ma => handleSelectCluster(ma)}
+                allowEmpty={false}
+                placeholder="Gõ mã / tên khách cụm…"
+                invalid={!maCum}
+              />
             </div>
             <div className="sm:col-span-2 space-y-1">
               <label className="block font-medium text-slate-600">Loại HĐ *</label>

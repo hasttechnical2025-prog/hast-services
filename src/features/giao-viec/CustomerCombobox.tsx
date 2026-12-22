@@ -52,7 +52,7 @@ export function CustomerCombobox({ customers, value, onPick, onCreateNew }: {
         className="w-full h-10 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"
         placeholder="Tìm: tên khách + số phòng (vd: tư pháp 305) / mã máy..."
         value={open ? query : selectedLabel}
-        onFocus={() => { setOpen(true); setQuery('') }}
+        onFocus={() => { setOpen(true); setQuery(selected ? String(selected.ma_may || selected.ten_khach_hang || '') : ''); requestAnimationFrame(() => inputRef.current?.select()) }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onChange={(e) => { setQuery(e.target.value); setOpen(true) }}
         onKeyDown={onKeyDown}

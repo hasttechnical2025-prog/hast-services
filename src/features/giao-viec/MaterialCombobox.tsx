@@ -51,7 +51,7 @@ export function MaterialCombobox({ inventory, value, onChange, committed }: {
         className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:border-blue-500 outline-none bg-white"
         placeholder="Gõ mã / tên / model để tìm vật tư..."
         value={open ? query : (selected ? `${selected.ma_hang} - ${selected.ten_hang}${selected.ngung_su_dung ? ' [Mã cũ]' : ''}` : (value || ''))}
-        onFocus={() => { setOpen(true); setQuery('') }}
+        onFocus={() => { setOpen(true); setQuery(selected ? String(selected.ma_hang) : (value || '')); requestAnimationFrame(() => inputRef.current?.select()) }}
         onBlur={() => setTimeout(() => setOpen(false), 200)}
         onChange={(e) => { setQuery(e.target.value); setOpen(true) }}
         onKeyDown={onKeyDown}

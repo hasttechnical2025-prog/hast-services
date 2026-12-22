@@ -5,6 +5,7 @@ import { Users, Plus, ChevronUp, ChevronDown, PenSquare, MapPin, Printer, FileTe
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
+import { ClusterCombobox } from '@/components/ClusterCombobox'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { hdbtStatus, hdExpiryBucket } from '@/lib/hd-status'
 import { LOAI_HD_BAO_TRI, fmtThang, moTaLichBaoTri, todayIsoVN } from '@/lib/bao-tri'
@@ -463,11 +464,10 @@ export function CustomerListTool({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Thuộc Khách cụm</label>
-                    <select
-                      className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                    <ClusterCombobox
+                      clusters={clusters}
                       value={editing.ma_khach_cum || ''}
-                      onChange={(e) => {
-                        const ma = e.target.value
+                      onChange={(ma) => {
                         const found = clusters.find(c => c.ma_khach_hang === ma)
                         setEditing({
                           ...editing,
@@ -475,12 +475,7 @@ export function CustomerListTool({
                           soct_khach_cum: found ? { ten_khach_hang: found.ten_khach_hang, ma_so_thue: found.ma_so_thue, email_ke_toan: found.email_ke_toan } : null,
                         })
                       }}
-                    >
-                      <option value="">— Chưa gán cụm (khách lẻ) —</option>
-                      {clusters.map(c => (
-                        <option key={c.ma_khach_hang} value={c.ma_khach_hang}>{c.ma_khach_hang} — {c.ten_khach_hang}</option>
-                      ))}
-                    </select>
+                    />
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Tên điểm máy</label>
