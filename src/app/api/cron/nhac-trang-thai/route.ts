@@ -24,7 +24,8 @@ export async function GET(request: Request) {
   try {
     const authHeader = request.headers.get('authorization')
     const secret = process.env.CRON_SECRET
-    if (secret && authHeader !== `Bearer ${secret}`) {
+    // Fail-closed: thiếu CRON_SECRET hoặc sai token -> từ chối (tránh endpoint public khi env rỗng).
+    if (!secret || authHeader !== `Bearer ${secret}`) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     if (await isBaoTri()) {

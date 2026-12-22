@@ -15,6 +15,10 @@
     {
       "path": "/api/cron/mo-bang-viec",
       "schedule": "45 0 * * 1-5"
+    },
+    {
+      "path": "/api/cron/nhac-bao-cao",
+      "schedule": "0 12 * * 1-5"
     }
   ]
 }

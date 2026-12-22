@@ -11,6 +11,9 @@ import { verifyTelegramLinkToken } from '@/lib/telegram-link'
 
 const ADMIN_BOT_ROLES = new Set(['admin', 'tech_admin'])
 
+// Escape HTML để tên/loại việc không phá parse_mode='HTML' của Telegram.
+const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
 export async function POST(request: Request) {
   try {
     // Chế độ bảo trì: bỏ qua mọi update từ Telegram
@@ -210,7 +213,7 @@ export async function POST(request: Request) {
       } else {
         replyText += 'Danh sách KTV chưa hoàn thành báo cáo:\n'
         missing.forEach((m, idx) => {
-          replyText += `${idx + 1}. 👤 <b>${m.ktvName}</b>: ${m.missingDays.join(', ')}\n`
+          replyText += `${idx + 1}. 👤 <b>${esc(m.ktvName)}</b>: ${esc(m.missingDays.join(', '))}\n`
         })
       }
 
@@ -340,8 +343,8 @@ export async function POST(request: Request) {
         })
 
         Object.entries(ktvSummary).forEach(([ktvName, info]) => {
-          const typeStrings = Object.entries(info.types).map(([t, c]) => `${c} ${t}`)
-          replyText += `  • 👤 <b>${ktvName}</b>: ${info.count} việc (${typeStrings.join(', ')})\n`
+          const typeStrings = Object.entries(info.types).map(([t, c]) => `${c} ${esc(t)}`)
+          replyText += `  • 👤 <b>${esc(ktvName)}</b>: ${info.count} việc (${typeStrings.join(', ')})\n`
         })
 
         if (unassignedCount > 0) {

@@ -10,10 +10,50 @@ import { useSession } from './SessionProvider'
 
 export type DanhMucItem = { id: string; nhom: string; gia_tri: string; thu_tu: number; active: boolean }
 
+// Shape "đủ dùng" cho 3 danh sách chia sẻ — khai báo các field consumer đọc (đều optional/nullable
+// vì nguồn API có thể thiếu). KHÔNG index-signature: tsc sẽ báo field thiếu để bồi vào đây.
+export type SharedCustomer = {
+  id: string
+  ten_khach_hang?: string
+  ma_may?: string
+  ma_khach_cum?: string
+  ten_cum?: string
+  model?: string
+  dia_chi?: string
+  serial?: string
+  nguoi_lien_he?: string
+  dien_thoai?: string
+  email?: string
+  ma_so_thue?: string
+  ma_qhns?: string
+  loai_hd?: string
+  ngay_het_han_hdbt?: string
+  vi_tri_dat_may?: string
+}
+export type SharedInventory = {
+  ma_hang: string
+  ten_hang: string
+  ton_kho?: number
+  nguong_dat?: number | null
+  ngung_su_dung?: boolean
+  ma_thay_the?: string
+  model?: string
+  hang?: string
+}
+export type SharedUser = {
+  id: string
+  full_name: string
+  role: string
+  is_active?: boolean | null
+  username?: string | null
+  telegram_id?: string | null
+  ma_cham_cong?: string | null
+}
+
 type Ctx = {
-  customers: any[]
-  inventory: any[]
-  users: any[]
+  customers: SharedCustomer[]
+  inventory: SharedInventory[]
+  users: SharedUser[]
   danhMuc: DanhMucItem[]
   /** "Đang giữ": SL vật tư của phiếu CHƯA hoàn thành, gom theo mã hàng (tồn khả dụng = tồn − giữ). */
   committed: Record<string, number>
@@ -37,20 +77,20 @@ export function useShared(): Ctx {
   return ctx
 }
 
-async function getJson(url: string): Promise<any[]> {
+async function getJson<T>(url: string): Promise<T[]> {
   try {
     const res = await fetch(url)
     if (!res.ok) return []
     const j = await res.json()
-    return j.data || []
+    return (j.data || []) as T[]
   } catch { return [] }
 }
 
 export function SharedDataProvider({ children }: { children: React.ReactNode }) {
   const { user } = useSession()
-  const [customers, setCustomers] = useState<any[]>([])
-  const [inventory, setInventory] = useState<any[]>([])
-  const [users, setUsers] = useState<any[]>([])
+  const [customers, setCustomers] = useState<SharedCustomer[]>([])
+  const [inventory, setInventory] = useState<SharedInventory[]>([])
+  const [users, setUsers] = useState<SharedUser[]>([])
   const [danhMuc, setDanhMuc] = useState<DanhMucItem[]>([])
   const [committed, setCommitted] = useState<Record<string, number>>({})
   const [choVe, setChoVe] = useState<Record<string, number>>({})
@@ -68,21 +108,21 @@ export function SharedDataProvider({ children }: { children: React.ReactNode }) 
   }, [isKthc])
   // Tồn kho = bảng kho (payload LỚN) — chỉ cần refetch khi KHO đổi thật (nhập/hàng về/phiếu→Hoàn thành).
   const refetchInventory = useCallback(() => {
-    getJson('/api/admin/kho-hang').then(setInventory)
+    getJson<SharedInventory>('/api/admin/kho-hang').then(setInventory)
     refetchCommitted()
   }, [refetchCommitted])
-  const refetchCustomers = useCallback(() => { getJson('/api/admin/khach-hang').then(setCustomers) }, [])
-  const refetchUsers = useCallback(() => { getJson('/api/admin/users').then(setUsers) }, [])
-  const refetchDanhMuc = useCallback(() => { getJson('/api/admin/danh-muc').then((d) => setDanhMuc(d as DanhMucItem[])) }, [])
+  const refetchCustomers = useCallback(() => { getJson<SharedCustomer>('/api/admin/khach-hang').then(setCustomers) }, [])
+  const refetchUsers = useCallback(() => { getJson<SharedUser>('/api/admin/users').then(setUsers) }, [])
+  const refetchDanhMuc = useCallback(() => { getJson<DanhMucItem>('/api/admin/danh-muc').then(setDanhMuc) }, [])
 
   const refetchAll = useCallback(() => {
     refetchInventory()
     Promise.all([
-      getJson('/api/admin/khach-hang'),
-      getJson('/api/admin/users'),
-      getJson('/api/admin/danh-muc'),
+      getJson<SharedCustomer>('/api/admin/khach-hang'),
+      getJson<SharedUser>('/api/admin/users'),
+      getJson<DanhMucItem>('/api/admin/danh-muc'),
     ]).then(([c, u, dm]) => {
-      setCustomers(c); setUsers(u); setDanhMuc(dm as DanhMucItem[])
+      setCustomers(c); setUsers(u); setDanhMuc(dm)
     }).finally(() => setLoading(false))
   }, [refetchInventory])
 

@@ -3,12 +3,15 @@ import { sendTelegramMessage } from '@/lib/telegram'
 import { isBaoTri } from '@/lib/config'
 import { getMissingReports } from '@/lib/report/bao-cao'
 
+// Escape HTML để tên KTV không phá parse_mode='HTML' của Telegram.
+const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
 export async function GET(request: Request) {
   try {
     const authHeader = request.headers.get('authorization')
     const secret = process.env.CRON_SECRET
-    // Nếu có CRON_SECRET trong env, bắt buộc Request phải truyền Authorization: Bearer <secret>
-    if (secret && authHeader !== `Bearer ${secret}`) {
+    // Fail-closed: thiếu CRON_SECRET hoặc sai token -> từ chối (tránh endpoint public khi env rỗng).
+    if (!secret || authHeader !== `Bearer ${secret}`) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
@@ -35,7 +38,7 @@ export async function GET(request: Request) {
     msg += `Các kỹ thuật viên vui lòng hoàn thành báo cáo ngày cho các ngày làm việc còn thiếu:\n\n`
 
     missingReports.forEach(m => {
-      msg += `👤 <b>${m.ktvName}:</b> thiếu ngày ${m.missingDays.join(', ')}\n`
+      msg += `👤 <b>${esc(m.ktvName)}:</b> thiếu ngày ${esc(m.missingDays.join(', '))}\n`
     })
 
     msg += `\n👉 <a href="${appUrl}/ktv">Mở App KTV để nộp báo cáo bổ sung</a>`
