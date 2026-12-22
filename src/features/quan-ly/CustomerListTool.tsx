@@ -211,7 +211,7 @@ export function CustomerListTool({
     const todayIso = todayIsoVN()
     return customers.filter(c => {
       if (tokens.length) {
-        const hay = normVi(`${c.ten_khach_hang || ''} ${c.ma_may || ''} ${c.serial || ''} ${c.dia_chi || ''} ${c.model || ''} ${c.loai_hd || ''} ${c.soct_khach_cum?.ten_khach_hang || ''}`)
+        const hay = normVi(`${c.ten_khach_hang || ''} ${c.ma_may || ''} ${c.serial || ''} ${c.dia_chi || ''} ${c.vi_tri_dat_may || ''} ${c.model || ''} ${c.loai_hd || ''} ${c.soct_khach_cum?.ten_khach_hang || ''}`)
         if (!tokens.every(tk => hay.includes(tk))) return false
       }
       if (hdFilter === 'all') return true
@@ -516,7 +516,11 @@ export function CustomerListTool({
                 <tr key={c.id} id={'kh-' + c.id} className={`transition-colors ${highlightCust === c.id ? 'bg-amber-100' : 'hover:bg-slate-50'}`}>
                   {col.show('ma_may') && <td className="px-4 py-3 font-mono font-medium text-slate-700">{c.ma_may || <span className="text-slate-400 italic">—</span>}</td>}
                   {col.show('serial') && <td className="px-4 py-3 font-mono text-slate-500">{c.serial || <span className="text-slate-400 italic">—</span>}</td>}
-                  {col.show('ten') && <td className="px-4 py-3 font-medium text-slate-800">{c.ten_khach_hang}<div className="text-xs text-slate-400 font-normal truncate max-w-xs" title={c.dia_chi || ''}>{c.dia_chi}</div></td>}
+                  {col.show('ten') && (() => {
+                    // Hiển thị NƠI ĐẶT MÁY (KTV đến); trống thì rơi về Địa chỉ (hóa đơn).
+                    const noiDat = (c.vi_tri_dat_may || '').trim() || c.dia_chi || ''
+                    return <td className="px-4 py-3 font-medium text-slate-800">{c.ten_khach_hang}<div className="text-xs text-slate-400 font-normal truncate max-w-xs" title={noiDat}>{noiDat}</div></td>
+                  })()}
                   {col.show('model') && <td className="px-4 py-3">{c.model || <span className="text-slate-400 italic">—</span>}</td>}
                   {col.show('hang') && <td className="px-4 py-3">{c.hang || <span className="text-slate-400 italic">—</span>}</td>}
                   {col.show('km') && <td className="px-4 py-3 text-center whitespace-nowrap">{c.km_mac_dinh != null ? `${Number(c.km_mac_dinh).toLocaleString('vi-VN')}` : '—'}</td>}
