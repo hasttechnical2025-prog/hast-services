@@ -342,99 +342,15 @@ export default function BangKeTab({
 
   return (
     <div className="space-y-4">
-      {/* KHỐI 1: HỢP ĐỒNG KHUNG KỲ NÀY (thao tác 1 chạm cho bảng kê gộp) */}
-      {khungCards.length > 0 && (
-        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-violet-600" />
-              <h3 className="text-sm font-bold text-slate-800">Hợp đồng khung kỳ {thang}</h3>
-              <span className="t3 text-slate-400">({khungCards.length} hợp đồng)</span>
-            </div>
-            <label className="flex items-center gap-1.5 text-xs text-slate-600">
-              Kỳ
-              <MonthField value={thang} onChange={setThang} className="h-8 w-36 text-xs" />
-            </label>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {khungCards.map(({ khung: k, totalMachines, enteredMachines, calc, bk }) => {
-              const st = bk ? bkStatusInfo(bk) : { key: 'none', label: 'Chưa lập BK', cls: 'bg-slate-50 text-slate-500 border-slate-200' }
-              const isBusy = busyKhungId === k.id
-              const daDay = !!bk?.id_cong_viec
-              const fullEntered = totalMachines > 0 && enteredMachines >= totalMachines
-              return (
-                <div key={k.id} className="border border-slate-200 rounded-lg p-3 bg-slate-50/40 flex flex-col justify-between gap-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm text-slate-800 truncate" title={k.ten_hop_dong}>
-                        {k.ten_hop_dong}
-                      </div>
-                      <div className="t3 text-slate-500 mt-0.5">
-                        Counter:{' '}
-                        <span className={fullEntered ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-                          {enteredMachines}/{totalMachines} máy
-                        </span>{' '}
-                        · VAT {k.vat_thue_cpc}%
-                      </div>
-                    </div>
-                    <span className={`t3 font-semibold px-2 py-0.5 rounded-full border shrink-0 ${st.cls}`}>{st.label}</span>
-                  </div>
-                  <div className="flex items-end justify-between gap-2 pt-1 border-t border-slate-100">
-                    <div>
-                      <div className="t3 text-slate-400">{bk ? 'Tổng bảng kê (sau VAT)' : 'Ước tính (sau VAT)'}</div>
-                      <div className="text-sm font-bold text-blue-700">{money(bk ? bk.tong_sau_vat : calc.tongSauVat)} đ</div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {!daDay && (
-                        <button
-                          type="button"
-                          onClick={() => khungQuickAction(k, bk, 'create', calc.tongSauVat)}
-                          disabled={isBusy || totalMachines === 0}
-                          title={bk ? 'Cập nhật lại bảng kê theo counter mới nhất' : 'Lập bảng kê gộp cho HĐ khung'}
-                          className="h-7 px-2.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40"
-                        >
-                          {bk ? 'Cập nhật BK' : 'Lập BK'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => khungQuickAction(k, bk, 'export', calc.tongSauVat)}
-                        disabled={isBusy || totalMachines === 0}
-                        title="Tải Word bảng kê gộp (.docx)"
-                        aria-label="Tải Word bảng kê gộp"
-                        className="w-7 h-7 rounded-md border border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 inline-flex items-center justify-center disabled:opacity-40"
-                      >
-                        {isBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                      </button>
-                      {daDay ? (
-                        <span
-                          className="w-7 h-7 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-600 inline-flex items-center justify-center"
-                          title="Đã đẩy sang Kanban"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => khungQuickAction(k, bk, 'push', calc.tongSauVat)}
-                          disabled={isBusy || totalMachines === 0}
-                          title="Đẩy sang Kanban cho kế toán lên hóa đơn"
-                          aria-label="Đẩy HĐ khung sang Kanban"
-                          className="w-7 h-7 rounded-md border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 inline-flex items-center justify-center disabled:opacity-40"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
+      {/* Kỳ áp dụng cho CẢ tab: Lập bảng kê · Danh sách · Hợp đồng khung */}
+      <div className="flex items-center justify-end">
+        <label className="flex items-center gap-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg h-10 px-3">
+          <span>Kỳ áp dụng</span>
+          <MonthField value={thang} onChange={setThang} className="h-8 w-36 text-xs" />
+        </label>
+      </div>
 
-      {/* KHỐI 2: LẬP BẢNG KÊ THỦ CÔNG */}
+      {/* KHỐI 1: LẬP BẢNG KÊ THỦ CÔNG */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5">
         <p className="text-xs font-semibold text-slate-500 uppercase">Lập bảng kê thủ công — kỳ {thang}</p>
         <div className="flex flex-wrap items-end gap-3">
@@ -481,17 +397,13 @@ export default function BangKeTab({
         </div>
       </div>
 
-      {/* KHỐI 3: DANH SÁCH BẢNG KÊ */}
+      {/* KHỐI 2: DANH SÁCH BẢNG KÊ */}
       <ListFrame
         paged={loading ? undefined : paged}
         unit="bảng kê"
         toolbar={
           <div className="flex items-center gap-2 flex-wrap">
             <SearchInput value={search} onChange={setSearch} placeholder="Tìm khách / HĐ khung / mã máy / số HĐ…" className="w-60" />
-            <label className="flex items-center gap-1.5 text-xs text-slate-600">
-              Kỳ
-              <MonthField value={thang} onChange={setThang} className="h-9 w-36 text-xs" />
-            </label>
             <select
               value={loaiFilter}
               onChange={e => setLoaiFilter(e.target.value as LoaiFilter)}
@@ -650,6 +562,92 @@ export default function BangKeTab({
           </div>
         )}
       </ListFrame>
+
+      {/* KHỐI 3: HỢP ĐỒNG KHUNG KỲ NÀY (tham chiếu/thao tác nhanh bảng kê gộp) — đặt cuối trang */}
+      {khungCards.length > 0 && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-violet-600" />
+            <h3 className="text-sm font-semibold text-slate-800">Hợp đồng khung kỳ {thang}</h3>
+            <span className="t3 text-slate-400">({khungCards.length} hợp đồng)</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {khungCards.map(({ khung: k, totalMachines, enteredMachines, calc, bk }) => {
+              const st = bk ? bkStatusInfo(bk) : { key: 'none', label: 'Chưa lập BK', cls: 'bg-slate-50 text-slate-500 border-slate-200' }
+              const isBusy = busyKhungId === k.id
+              const daDay = !!bk?.id_cong_viec
+              const fullEntered = totalMachines > 0 && enteredMachines >= totalMachines
+              return (
+                <div key={k.id} className="border border-slate-200 rounded-lg p-3 bg-slate-50/40 flex flex-col justify-between gap-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-slate-800 truncate" title={k.ten_hop_dong}>
+                        {k.ten_hop_dong}
+                      </div>
+                      <div className="t3 text-slate-500 mt-0.5">
+                        Counter:{' '}
+                        <span className={fullEntered ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                          {enteredMachines}/{totalMachines} máy
+                        </span>{' '}
+                        · VAT {k.vat_thue_cpc}%
+                      </div>
+                    </div>
+                    <span className={`t3 font-semibold px-2 py-0.5 rounded-full border shrink-0 ${st.cls}`}>{st.label}</span>
+                  </div>
+                  <div className="flex items-end justify-between gap-2 pt-1 border-t border-slate-100">
+                    <div>
+                      <div className="t3 text-slate-400">{bk ? 'Tổng bảng kê (sau VAT)' : 'Ước tính (sau VAT)'}</div>
+                      <div className="text-sm font-bold text-blue-700">{money(bk ? bk.tong_sau_vat : calc.tongSauVat)} đ</div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {!daDay && (
+                        <button
+                          type="button"
+                          onClick={() => khungQuickAction(k, bk, 'create', calc.tongSauVat)}
+                          disabled={isBusy || totalMachines === 0}
+                          title={bk ? 'Cập nhật lại bảng kê theo counter mới nhất' : 'Lập bảng kê gộp cho HĐ khung'}
+                          className="h-7 px-2.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40"
+                        >
+                          {bk ? 'Cập nhật BK' : 'Lập BK'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => khungQuickAction(k, bk, 'export', calc.tongSauVat)}
+                        disabled={isBusy || totalMachines === 0}
+                        title="Tải Word bảng kê gộp (.docx)"
+                        aria-label="Tải Word bảng kê gộp"
+                        className="w-7 h-7 rounded-md border border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 inline-flex items-center justify-center disabled:opacity-40"
+                      >
+                        {isBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      </button>
+                      {daDay ? (
+                        <span
+                          className="w-7 h-7 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-600 inline-flex items-center justify-center"
+                          title="Đã đẩy sang Kanban"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => khungQuickAction(k, bk, 'push', calc.tongSauVat)}
+                          disabled={isBusy || totalMachines === 0}
+                          title="Đẩy sang Kanban cho kế toán lên hóa đơn"
+                          aria-label="Đẩy HĐ khung sang Kanban"
+                          className="w-7 h-7 rounded-md border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 inline-flex items-center justify-center disabled:opacity-40"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {detailId && <BangKeDetailModal id={detailId} onClose={() => setDetailId(null)} showNotification={showNotification} onChanged={loadList} />}
       {confirmNode}

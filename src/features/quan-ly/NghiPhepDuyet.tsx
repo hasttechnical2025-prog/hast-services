@@ -96,10 +96,9 @@ function fmtDmy(ymd: string): string {
   return y && m && d ? `${d}/${m}/${y}` : ymd
 }
 
-function DonCard({
+// ĐƠN CHỜ DUYỆT: 1 dòng full-width — thông tin dồn trái, nút hành động dồn phải (lấp hết chiều ngang)
+function PendingRow({
   d,
-  actionable,
-  status,
   isAdmin,
   busy,
   onApprove,
@@ -107,12 +106,73 @@ function DonCard({
   onOpenDelete,
 }: {
   d: Don
-  actionable: boolean
-  status?: boolean
   isAdmin?: boolean
   busy: boolean
   onApprove: (id: string) => void
   onOpenReject: (d: Don) => void
+  onOpenDelete: (d: Don) => void
+}) {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+      <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap min-w-0 flex-1">
+        <span className="font-medium text-slate-800 text-sm whitespace-nowrap">{d.soct_users?.full_name || '—'}</span>
+        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${loaiBadge(d.loai)}`}>
+          {LOAI_LABEL[d.loai]}
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 whitespace-nowrap">
+          <CalendarClock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          {moTaKhoang(d.tu_ngay, d.den_ngay, d.buoi)}
+          <span className="text-slate-400">· {fmtDays(d.so_ngay)} ngày</span>
+        </span>
+        {d.ly_do && (
+          <span className="text-xs text-slate-400 truncate min-w-0" title={d.ly_do}>
+            Lý do: {d.ly_do}
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => onApprove(d.id)}
+          disabled={busy}
+          className="flex-1 sm:flex-none h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+        >
+          <Check className="w-4 h-4" /> Duyệt
+        </button>
+        <button
+          type="button"
+          onClick={() => onOpenReject(d)}
+          disabled={busy}
+          className="flex-1 sm:flex-none h-9 px-3.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-sm font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+        >
+          <X className="w-4 h-4" /> Từ chối
+        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => onOpenDelete(d)}
+            disabled={busy}
+            title="Xóa đơn lỗi (dọn rác). Đơn đã duyệt sẽ gỡ luôn ngày P bên Chấm công."
+            className="h-9 w-9 rounded-lg border border-rose-200 text-rose-500 hover:text-rose-700 hover:bg-rose-50 inline-flex items-center justify-center shrink-0 disabled:opacity-50"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// Thẻ gọn cho MOBILE ở bảng "Toàn bộ đơn nghỉ" (chỉ xem + admin xóa)
+function DonCard({
+  d,
+  isAdmin,
+  busy,
+  onOpenDelete,
+}: {
+  d: Don
+  isAdmin?: boolean
+  busy: boolean
   onOpenDelete: (d: Don) => void
 }) {
   const decidedText = fmtDecidedVN(d.decided_at)
@@ -121,11 +181,9 @@ function DonCard({
       <div className="flex items-start justify-between gap-2">
         <div className="font-medium text-slate-800 text-sm">{d.soct_users?.full_name || '—'}</div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {status && (
-            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${ttBadge(d.trang_thai)}`}>
-              {TT_LABEL[d.trang_thai] || d.trang_thai}
-            </span>
-          )}
+          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${ttBadge(d.trang_thai)}`}>
+            {TT_LABEL[d.trang_thai] || d.trang_thai}
+          </span>
           <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${loaiBadge(d.loai)}`}>
             {LOAI_LABEL[d.loai]}
           </span>
@@ -143,26 +201,6 @@ function DonCard({
           {d.trang_thai === 'da_duyet' ? 'Duyệt bởi' : 'Từ chối bởi'}{' '}
           <span className="font-medium text-slate-600">{d.nguoi_duyet?.full_name || '—'}</span>
           {decidedText ? ` · ${decidedText}` : ''}
-        </div>
-      )}
-      {actionable && (
-        <div className="flex gap-2 mt-2.5">
-          <button
-            type="button"
-            onClick={() => onApprove(d.id)}
-            disabled={busy}
-            className="flex-1 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium flex items-center justify-center gap-1.5 disabled:opacity-50"
-          >
-            <Check className="w-4 h-4" /> Duyệt
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenReject(d)}
-            disabled={busy}
-            className="flex-1 h-9 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-sm font-medium flex items-center justify-center gap-1.5 disabled:opacity-50"
-          >
-            <X className="w-4 h-4" /> Từ chối
-          </button>
         </div>
       )}
       {isAdmin && (
@@ -486,22 +524,20 @@ export default function NghiPhepDuyet({
           Không có đơn nào chờ duyệt.
         </div>
       ) : (
-        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5">
+        <div className="space-y-2.5">
           {pending.map(d => (
-            <div key={d.id} className="w-full sm:w-[360px]">
-              <DonCard
-                d={d}
-                actionable
-                isAdmin={isAdmin}
-                busy={busy === d.id}
-                onApprove={id => void decide(id, 'duyet')}
-                onOpenReject={item => {
-                  setReject(item)
-                  setRejectReason('')
-                }}
-                onOpenDelete={item => setDel(item)}
-              />
-            </div>
+            <PendingRow
+              key={d.id}
+              d={d}
+              isAdmin={isAdmin}
+              busy={busy === d.id}
+              onApprove={id => void decide(id, 'duyet')}
+              onOpenReject={item => {
+                setReject(item)
+                setRejectReason('')
+              }}
+              onOpenDelete={item => setDel(item)}
+            />
           ))}
         </div>
       )}
@@ -676,15 +712,8 @@ export default function NghiPhepDuyet({
                 <DonCard
                   key={d.id}
                   d={d}
-                  actionable={false}
-                  status
                   isAdmin={isAdmin}
                   busy={busy === d.id}
-                  onApprove={id => void decide(id, 'duyet')}
-                  onOpenReject={item => {
-                    setReject(item)
-                    setRejectReason('')
-                  }}
                   onOpenDelete={item => setDel(item)}
                 />
               ))}
