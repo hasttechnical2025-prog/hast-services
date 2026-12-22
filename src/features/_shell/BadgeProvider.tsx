@@ -73,14 +73,8 @@ export function BadgeProvider({ children }: { children: React.ReactNode }) {
       setKey('tai_chinh.thue_cpc', due)
     } else setKey('tai_chinh.thue_cpc', 0)
 
-    if (user && subVisible('kho_hang', 'may_thue')) {
-      let nhom = 'muc'; try { nhom = localStorage.getItem('soct_cbvt_nhom2') || 'muc' } catch {}
-      const muc = alerts.mucSapHet.filter(
-        (r: { trang_thai?: string; nhom?: string }) =>
-          (!r.trang_thai || r.trang_thai === 'canh_bao') && (nhom === 'all' || (r.nhom || 'muc') === nhom)
-      ).length
-      setKey('kho_hang.may_thue', muc)
-    } else setKey('kho_hang.may_thue', 0)
+    // Đếm CÙNG danh sách với Chuông (AlertsProvider đã lọc sẵn trạng thái cảnh báo) → 2 số luôn khớp.
+    setKey('kho_hang.may_thue', (user && subVisible('kho_hang', 'may_thue')) ? alerts.mucSapHet.length : 0)
 
     setKey('tai_chinh.kanban', (user && subVisible('tai_chinh', 'kanban')) ? (alerts.kanban.col2_chua_minv || 0) : 0)
   }, [user, subVisible, subSubVisible, alerts.counterDueList, alerts.mucSapHet, alerts.kanban]) // eslint-disable-line react-hooks/exhaustive-deps

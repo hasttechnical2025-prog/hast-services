@@ -3,9 +3,6 @@ import { useMemo, useState } from 'react'
 import QRCodeLib from 'qrcode'
 import {
   Users,
-  Wrench,
-  CheckCircle2,
-  UserX,
   QrCode,
   Power,
   PenSquare,
@@ -25,7 +22,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { useSession } from '@/features/_shell/SessionProvider'
-import { usePaged, ListFrame, useColView, ColumnMenu, StatCard, StatRow, type ColDef } from '@/ui'
+import { usePaged, ListFrame, useColView, ColumnMenu, type ColDef } from '@/ui'
 import {
   ROLE_LABELS,
   TELEGRAM_CAPABLE_ROLES,
@@ -435,44 +432,10 @@ export function UserManagementTool({
     }
   }
 
-  const userActive = users.filter((u) => u.is_active !== false).length
-  const userInactive = users.length - userActive
-  const userKtv = users.filter((u) => u.role === 'ktv').length
   const editingSelf = isEditing && formData.id === currentUser?.id
 
   return (
-    <div className="space-y-6">
-      <StatRow>
-        <StatCard
-          label="Tài khoản"
-          value={users.length.toLocaleString('vi-VN')}
-          sub="tổng người dùng"
-          icon={Users}
-          tone="blue"
-        />
-        <StatCard
-          label="KTV"
-          value={userKtv.toLocaleString('vi-VN')}
-          sub="kỹ thuật viên"
-          icon={Wrench}
-          tone="indigo"
-        />
-        <StatCard
-          label="Đang hoạt động"
-          value={userActive.toLocaleString('vi-VN')}
-          sub="có thể đăng nhập"
-          icon={CheckCircle2}
-          tone="emerald"
-        />
-        <StatCard
-          label="Ngừng hoạt động"
-          value={userInactive.toLocaleString('vi-VN')}
-          sub="đã khóa truy cập"
-          icon={UserX}
-          tone="amber"
-        />
-      </StatRow>
-
+    <div className="space-y-4">
       <ListFrame
         paged={paged}
         unit="tài khoản"

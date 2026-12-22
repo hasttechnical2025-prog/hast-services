@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import Link from 'next/link'
-import { Bell, Droplets, Package, AlertTriangle, Clock, Users, ClipboardList, ClipboardCheck, Palmtree, ChevronDown, MapPin } from 'lucide-react'
+import { Bell, Droplets, Package, AlertTriangle, Clock, Users, ClipboardList, ClipboardCheck, Palmtree, ChevronDown, MapPin, RefreshCw } from 'lucide-react'
 import { fmtDate } from '@/ui'
 import { hdbtStatus } from '@/lib/hd-status'
 import { V2_BASE } from '@/lib/v2-nav'
@@ -16,7 +16,7 @@ type Section = { key: string; icon: any; label: string; count: number; tone: Ton
 
 // Chuông cảnh báo xuyên-module — kiểu /admin: gom nhiều nhóm, mỗi nhóm bung chi tiết + link ĐÚNG vùng v2.
 export function NotificationCenter() {
-  const { subVisible, tabVisible, user } = useSession()
+  const { subVisible, subSubVisible, tabVisible, user } = useSession()
   const a = useAlerts()
   const [open, setOpen] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -30,7 +30,7 @@ export function NotificationCenter() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-red-50 text-red-800"><tr><th className="px-2.5 py-1.5 font-medium">Mã / tên mực</th><th className="px-2 py-1.5 font-medium text-center">Khả dụng</th><th className="px-2 py-1.5 font-medium text-center">Chờ về</th><th className="px-2 py-1.5 font-medium text-center">Máy thuê</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {a.mucCanhBao.map((m: any) => (
+              {a.mucCanhBao.map(m => (
                 <tr key={m.ma_hang}>
                   <td className="px-2.5 py-1.5"><span className="font-mono font-semibold text-slate-700">{m.ma_hang}</span><div className="text-slate-500" title={m.ten_hang}>{m.ten_hang}{m.hang ? ` [${m.hang}]` : ''}{m.model ? ` · ${m.model}` : ''}</div></td>
                   <td className="px-2 py-1.5 text-center font-semibold text-red-600">{m.kha_dung}{m.giu > 0 && <div className="text-[10px] text-slate-400 font-normal">tồn {m.ton} · giữ {m.giu}</div>}</td>
@@ -51,7 +51,7 @@ export function NotificationCenter() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-amber-50 text-amber-800"><tr><th className="px-2.5 py-1.5 font-medium">Khách / máy</th><th className="px-2 py-1.5 font-medium">Mực</th><th className="px-2 py-1.5 font-medium text-right">Còn (trang)</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {a.mucSapHet.map((m: any, i: number) => (
+              {a.mucSapHet.map((m, i) => (
                 <tr key={i}>
                   <td className="px-2.5 py-1.5"><div className="font-medium text-slate-800">{m.ten_khach_hang}</div><div className="text-[10px] text-slate-400 font-mono">{m.ma_may || '—'}</div></td>
                   <td className="px-2 py-1.5 text-[11px]"><span className={`text-[9px] font-semibold mr-1 ${m.nhom === 'trong' ? 'text-violet-600' : 'text-sky-600'}`}>{m.nhom === 'trong' ? 'Trống' : 'Mực'}</span><span className="font-mono">{m.is_group ? `Bộ màu (C/M/Y)` : m.ma_muc}</span></td>
@@ -84,7 +84,7 @@ export function NotificationCenter() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-amber-50 text-amber-800"><tr><th className="px-2.5 py-1.5 font-medium">Model</th><th className="px-2 py-1.5 font-medium">Mã / tên vật tư</th><th className="px-2 py-1.5 font-medium text-center">Nhóm</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {a.vatTuChuaDinhLuong.slice(0, 40).map((r: any, i: number) => (
+              {a.vatTuChuaDinhLuong.slice(0, 40).map((r, i) => (
                 <tr key={i}>
                   <td className="px-2.5 py-1.5 whitespace-nowrap">{r.model_may}</td>
                   <td className="px-2 py-1.5"><span className="font-mono font-semibold text-slate-700">{r.ma_hang}</span>{r.ten_hang ? <span className="text-slate-500"> · {r.ten_hang}</span> : ''}</td>
@@ -106,7 +106,7 @@ export function NotificationCenter() {
           <div className="border border-amber-100 rounded-lg overflow-hidden">
             <table className="w-full text-left text-xs text-slate-600">
               <tbody className="divide-y divide-slate-100">
-                {a.mayChuaViTri.slice(0, 30).map((c: any) => (
+                {a.mayChuaViTri.slice(0, 30).map(c => (
                   <tr key={c.id}><td className="px-2.5 py-1.5 font-mono">{c.ma_may || '—'}</td><td className="px-2 py-1.5"><span className="font-medium text-slate-800">{c.ten_khach_hang}</span></td></tr>
                 ))}
               </tbody>
@@ -126,7 +126,7 @@ export function NotificationCenter() {
             <table className="w-full text-left text-xs text-slate-600">
               <thead className="bg-amber-50 text-amber-800"><tr><th className="px-2.5 py-1.5 font-medium">Khách / mã máy</th><th className="px-2 py-1.5 font-medium text-center">Số phiếu</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {a.congNoChuaCum.slice(0, 40).map((c: any) => (
+                {a.congNoChuaCum.slice(0, 40).map(c => (
                   <tr key={c.id_khach_hang}>
                     <td className="px-2.5 py-1.5"><div className="font-medium text-slate-800">{c.ten_khach_hang}</div><div className="text-[10px] text-slate-400 font-mono">{c.ma_may || '—'}{c.dia_chi ? ` · ${c.dia_chi}` : ''}</div></td>
                     <td className="px-2 py-1.5 text-center font-semibold text-amber-700">{c.so_phieu}</td>
@@ -147,10 +147,10 @@ export function NotificationCenter() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-amber-50 text-amber-800"><tr><th className="px-2.5 py-1.5 font-medium">Mã / tên</th><th className="px-2 py-1.5 font-medium text-center">Tồn</th><th className="px-2 py-1.5 font-medium text-center">Ngưỡng</th><th className="px-2 py-1.5 font-medium text-center">Chờ về</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {a.canhBaoTonList.map((m: any) => {
+              {a.canhBaoTonList.map(m => {
                 const mem = Array.isArray(m.members) ? m.members : []
                 const memTip = mem.length > 0
-                  ? `Tồn gộp nhóm tương đương: ${mem.map((x: any) => `${x.ma_hang} (${x.ton_kho})`).join(', ')}`
+                  ? `Tồn gộp nhóm tương đương: ${mem.map(x => `${x.ma_hang} (${x.ton_kho})`).join(', ')}`
                   : undefined
                 return (
                   <tr key={m.ma_hang}>
@@ -167,7 +167,7 @@ export function NotificationCenter() {
                     </td>
                     <td className="px-2 py-1.5 text-center font-semibold text-amber-700" title={memTip}>{m.ton_kho}</td>
                     <td className="px-2 py-1.5 text-center">{m.nguong_dat}</td>
-                    <td className="px-2 py-1.5 text-center">{m.cho_ve > 0 ? m.cho_ve : '—'}</td>
+                    <td className="px-2 py-1.5 text-center">{(m.cho_ve ?? 0) > 0 ? m.cho_ve : '—'}</td>
                   </tr>
                 )
               })}
@@ -184,7 +184,7 @@ export function NotificationCenter() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-rose-50 text-rose-800"><tr><th className="px-2.5 py-1.5 font-medium">Ngày</th><th className="px-2 py-1.5 font-medium">Khách / mã máy</th><th className="px-2 py-1.5 font-medium text-center">TT</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {a.unfinishedPastJobs.map((j: any) => (
+              {a.unfinishedPastJobs.map(j => (
                 <tr key={j.id}>
                   <td className="px-2.5 py-1.5 whitespace-nowrap">{fmtDate(j.ngay)}</td>
                   <td className="px-2 py-1.5"><div className="font-medium text-slate-800">{j.soct_khach_hang?.ten_khach_hang || '—'}</div><div className="text-[10px] text-slate-400 font-mono">{j.ma_may || '—'} · {j.soct_users?.full_name || 'Chưa gán'}</div></td>
@@ -204,7 +204,7 @@ export function NotificationCenter() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-blue-50 text-blue-800"><tr><th className="px-2.5 py-1.5 font-medium">Ngày</th><th className="px-2 py-1.5 font-medium">Khách / mã máy</th><th className="px-2 py-1.5 font-medium">Loại · KTV</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {a.futureJobs.map((j: any) => (
+              {a.futureJobs.map(j => (
                 <tr key={j.id}>
                   <td className="px-2.5 py-1.5 whitespace-nowrap font-semibold text-blue-700">{fmtDate(j.ngay)}</td>
                   <td className="px-2 py-1.5"><div className="font-medium text-slate-800">{j.soct_khach_hang?.ten_khach_hang || '—'}</div><div className="text-[10px] text-slate-400 font-mono">{j.ma_may || '—'}</div></td>
@@ -224,7 +224,7 @@ export function NotificationCenter() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-amber-50 text-amber-800"><tr><th className="px-2.5 py-1.5 font-medium">Khách hàng</th><th className="px-2 py-1.5 font-medium text-center">Máy</th><th className="px-2 py-1.5 font-medium text-center">Hẹn</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {a.henCskh.slice(0, 40).map((h: any) => (
+              {a.henCskh.slice(0, 40).map(h => (
                 <tr key={h.ma_may}>
                   <td className="px-2.5 py-1.5"><div className="font-medium text-slate-800">{h.ten}</div></td>
                   <td className="px-2 py-1.5 text-center"><span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">{h.ma_may}</span></td>
@@ -248,7 +248,7 @@ export function NotificationCenter() {
       ),
     },
     {
-      key: 'kanban_c2', icon: ClipboardList, tone: 'amber', label: 'Thẻ chờ kế toán lên hóa đơn (Kanban Cột 2)', count: a.kanban.col2_chua_minv,
+      key: 'kanban_c2', icon: ClipboardList, tone: 'amber', label: 'Phiếu chờ kế toán lên hóa đơn (Kanban Cột 2)', count: a.kanban.col2_chua_minv,
       navHref: `${V2_BASE}/kanban`, navLabel: '→ Mở Kanban Hóa đơn', canSee: subVisible('tai_chinh', 'kanban'),
       detail: (
         <div className="text-xs text-slate-600 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 leading-relaxed">
@@ -283,13 +283,13 @@ export function NotificationCenter() {
     },
     {
       key: 'counter', icon: Clock, tone: 'amber', label: 'Máy thuê/CPC đến hạn lấy counter', count: a.counterDueList.length,
-      navHref: `${V2_BASE}/tai-chinh/thue-cpc?tab=counter`, navLabel: '→ Mở Thuê/CPC › Nhập counter', canSee: subVisible('tai_chinh', 'thue_cpc'),
+      navHref: `${V2_BASE}/tai-chinh/thue-cpc?tab=counter`, navLabel: '→ Mở Thuê/CPC › Nhập counter', canSee: subSubVisible('tai_chinh', 'thue_cpc', 'counter'),
       detail: (
         <div className="border border-amber-100 rounded-lg overflow-hidden">
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-amber-50 text-amber-800"><tr><th className="px-2.5 py-1.5 font-medium">Mã máy</th><th className="px-2 py-1.5 font-medium">Khách hàng</th><th className="px-2 py-1.5 font-medium text-center">TT</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {a.counterDueList.map((m: any) => {
+              {a.counterDueList.map(m => {
                 const overdue = m._st.status === 'overdue'
                 const label = overdue ? `Quá ${m._st.days}n` : (m._st.days === 0 ? 'Hôm nay' : `Còn ${m._st.days}n`)
                 const cls = overdue ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200'
@@ -311,7 +311,7 @@ export function NotificationCenter() {
       navHref: `${V2_BASE}/quan-ly/nghi-phep`, navLabel: '→ Mở Quản lý › Nghỉ phép', canSee: subVisible('quan_ly', 'nghi_phep'),
       detail: (
         <div className="flex flex-wrap gap-1.5 px-1 py-1">
-          {a.leaveToday.map((d: any) => {
+          {a.leaveToday.map(d => {
             const approved = d.trang_thai === 'da_duyet'
             return (
               <div key={d.id} className="flex items-center gap-1.5 bg-white border border-indigo-100 rounded-lg px-2 py-1">
@@ -321,6 +321,20 @@ export function NotificationCenter() {
               </div>
             )
           })}
+        </div>
+      ),
+    },
+    {
+      key: 'leave_pending', icon: ClipboardCheck, tone: 'amber', label: 'Đơn nghỉ chờ duyệt', count: a.leavePending.length,
+      navHref: `${V2_BASE}/quan-ly/nghi-phep`, navLabel: '→ Mở Quản lý › Nghỉ phép (duyệt)', canSee: subVisible('quan_ly', 'nghi_phep'),
+      detail: (
+        <div className="flex flex-wrap gap-1.5 px-1 py-1">
+          {a.leavePending.map(d => (
+            <div key={d.id} className="flex items-center gap-1.5 bg-white border border-amber-100 rounded-lg px-2 py-1">
+              <span className="text-xs font-medium text-slate-800">{d.soct_users?.full_name || '—'}</span>
+              <span className="t3 text-slate-500">{LOAI_LABEL[d.loai as keyof typeof LOAI_LABEL] || d.loai} · {moTaKhoang(d.tu_ngay, d.den_ngay, d.buoi)}</span>
+            </div>
+          ))}
         </div>
       ),
     },
@@ -349,7 +363,13 @@ export function NotificationCenter() {
           <div className="absolute left-0 mt-2 w-[520px] max-w-[94vw] max-h-[75vh] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl z-[56]">
             <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white">
               <span className="text-sm font-semibold text-slate-700">Cảnh báo &amp; nhắc việc</span>
-              <span className="text-xs text-slate-400">{total > 0 ? `${total} mục` : 'Không có'}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400">{total > 0 ? `${total} mục` : 'Không có'}</span>
+                <button type="button" onClick={() => a.refetch()} title="Làm mới"
+                  className="text-slate-400 hover:text-blue-600 inline-flex items-center justify-center w-6 h-6 rounded-md hover:bg-slate-100">
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
             {active.length === 0 ? (
               <div className="px-4 py-8 text-center text-sm text-slate-400">Không có cảnh báo nào.</div>

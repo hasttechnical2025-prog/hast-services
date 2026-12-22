@@ -1,5 +1,6 @@
 'use client'
 import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react'
+import type { Buoi } from '@/lib/nghi-phep'
 import { useSession } from './SessionProvider'
 import { useShared } from './SharedDataProvider'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
@@ -7,20 +8,32 @@ import { JOBS_TOPIC, KHO_TOPIC, CSKH_TOPIC, THUECPC_TOPIC, DATHANG_TOPIC, CONGNO
 import { chotSoDate, counterStatus, defaultBillingMonthVN } from '@/lib/thue-cpc'
 
 // Gom DỮ LIỆU cho chuông cảnh báo xuyên-module (như /admin). Chỉ fetch + tính; render ở NotificationCenter.
+// Kiểu dòng cho từng loại cảnh báo — khai báo đủ field mà NotificationCenter đọc để render.
+export type MucRow = { ma_hang: string; ten_hang: string; model: string; hang: string; ton: number; giu: number; kha_dung: number; cho_ve: number; models: string[]; so_may: number }
+export type MucSapHetRow = { ten_khach_hang?: string; ma_may?: string; nhom?: string; is_group?: boolean; ma_muc?: string; con_lai?: number; trang_thai?: string }
+export type TonRow = { ma_hang: string; ten_hang?: string; hang?: string; model?: string; ton_kho: number | string; nguong_dat: number | string; cho_ve?: number; members?: { ma_hang: string; ton_kho: number }[] }
+export type JobRow = { id: string; ngay: string; ma_may?: string; ket_qua?: string; loai_cong_viec?: string; soct_khach_hang?: { ten_khach_hang?: string } | null; soct_users?: { full_name?: string } | null }
+export type HenRow = { ma_may: string; ten?: string; ngay_hen?: string; qua_han?: boolean }
+export type CounterRow = { id: string; ma_may?: string; ten_khach_hang?: string; loai_hd?: string; _st: { status: string; days: number } }
+export type MayRow = { id: string; ma_may?: string; ten_khach_hang?: string }
+export type VatTuRow = { model_may: string; ma_hang: string; ten_hang?: string; nhom?: string }
+export type CongNoCumRow = { id_khach_hang: string; ten_khach_hang?: string; ma_may?: string; dia_chi?: string; so_phieu?: number }
+export type LeaveRow = { id: string; trang_thai: string; loai: string; tu_ngay: string; den_ngay: string; buoi: Buoi; soct_users?: { full_name?: string } | null }
+
 export type AlertsData = {
-  mucCanhBao: any[]; mucSapHet: any[]; canhBaoTonList: any[]; unfinishedPastJobs: any[]; futureJobs: any[]
-  henCskh: any[]; kanban: { col1: number; col2: number; col1_phieu: number; col2_phieu: number; col2_chua_minv: number }
-  hdbtExpiring: any[]; counterDueList: any[]; leaveToday: any[]; hdbtCanhBaoThang: number
-  modelsChuaMapMuc: string[]; vatTuChuaDinhLuong: any[]; mayChuaViTri: any[]; congNoChuaCum: any[]
+  mucCanhBao: MucRow[]; mucSapHet: MucSapHetRow[]; canhBaoTonList: TonRow[]; unfinishedPastJobs: JobRow[]; futureJobs: JobRow[]
+  henCskh: HenRow[]; kanban: { col1: number; col2: number; col1_phieu: number; col2_phieu: number; col2_chua_minv: number }
+  hdbtExpiring: any[]; counterDueList: CounterRow[]; leaveToday: LeaveRow[]; leavePending: LeaveRow[]; hdbtCanhBaoThang: number
+  modelsChuaMapMuc: string[]; vatTuChuaDinhLuong: VatTuRow[]; mayChuaViTri: MayRow[]; congNoChuaCum: CongNoCumRow[]
   refetch: () => void
 }
 const Ctx = createContext<AlertsData | null>(null)
 export function useAlerts(): AlertsData {
-  return useContext(Ctx) || { mucCanhBao: [], mucSapHet: [], canhBaoTonList: [], unfinishedPastJobs: [], futureJobs: [], henCskh: [], kanban: { col1: 0, col2: 0, col1_phieu: 0, col2_phieu: 0, col2_chua_minv: 0 }, hdbtExpiring: [], counterDueList: [], leaveToday: [], hdbtCanhBaoThang: 2, modelsChuaMapMuc: [], vatTuChuaDinhLuong: [], mayChuaViTri: [], congNoChuaCum: [], refetch: () => {} }
+  return useContext(Ctx) || { mucCanhBao: [], mucSapHet: [], canhBaoTonList: [], unfinishedPastJobs: [], futureJobs: [], henCskh: [], kanban: { col1: 0, col2: 0, col1_phieu: 0, col2_phieu: 0, col2_chua_minv: 0 }, hdbtExpiring: [], counterDueList: [], leaveToday: [], leavePending: [], hdbtCanhBaoThang: 2, modelsChuaMapMuc: [], vatTuChuaDinhLuong: [], mayChuaViTri: [], congNoChuaCum: [], refetch: () => {} }
 }
 
 const getJson = (u: string, fb: any) => fetch(u).then(r => r.ok ? r.json() : fb).catch(() => fb)
-const normModel = (s: any) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+const normModel = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
 
 export function BellAlertsProvider({ children }: { children: React.ReactNode }) {
   const { user, config, subVisible, tabVisible } = useSession()
@@ -30,15 +43,16 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
   const counterChuyenKyNgay = parseInt(config?.counter_chuyen_ky_ngay || '20') || 20
 
   const [mucMap, setMucMap] = useState<any[]>([])
-  const [mucSapHet, setMucSapHet] = useState<any[]>([])
+  const [mucSapHet, setMucSapHet] = useState<MucSapHetRow[]>([])
   const [canhBaoTon, setCanhBaoTon] = useState<any[]>([])
-  const [henCskh, setHenCskh] = useState<any[]>([])
+  const [henCskh, setHenCskh] = useState<HenRow[]>([])
   const [kanban, setKanban] = useState({ col1: 0, col2: 0, col1_phieu: 0, col2_phieu: 0, col2_chua_minv: 0 })
-  const [counterDueList, setCounterDueList] = useState<any[]>([])
-  const [leaveToday, setLeaveToday] = useState<any[]>([])
+  const [counterDueList, setCounterDueList] = useState<CounterRow[]>([])
+  const [leaveToday, setLeaveToday] = useState<LeaveRow[]>([])
+  const [leavePending, setLeavePending] = useState<LeaveRow[]>([])
   const [rawUnfinished, setUnfinished] = useState<any[]>([])
   const [rawFuture, setFuture] = useState<any[]>([])
-  const [congNoChuaCum, setCongNoChuaCum] = useState<any[]>([])
+  const [congNoChuaCum, setCongNoChuaCum] = useState<CongNoCumRow[]>([])
 
   // Tách refetch theo ĐÚNG topic để 1 thay đổi nhỏ ở phiếu (JOBS) KHÔNG kéo lại danh sách nặng
   // không liên quan (thue-cpc/counter, canh-bao-ton, cskh/hen, cong-no/chua-cum...).
@@ -79,7 +93,8 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
     if (!user) return
     const seeMayThue = subVisible('kho_hang', 'may_thue')
     const seeThue = subVisible('tai_chinh', 'thue_cpc')
-    if (seeMayThue) getJson('/api/admin/muc-sap-het', { data: [] }).then(j => setMucSapHet(j.data || []))
+    // Chỉ giữ các dòng đang ở trạng thái cảnh báo → Chuông và Badge sidebar đếm CÙNG 1 danh sách.
+    if (seeMayThue) getJson('/api/admin/muc-sap-het', { data: [] }).then(j => setMucSapHet(((j.data || []) as MucSapHetRow[]).filter(r => !r.trang_thai || r.trang_thai === 'canh_bao')))
     else setMucSapHet([])
     if (!seeThue) { setCounterDueList([]); return }
     const vnNow = new Date(Date.now() + 7 * 3600 * 1000)
@@ -112,8 +127,13 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
 
   const fetchLeaveAlerts = useCallback(() => {
     if (!user) return
-    if (subVisible('quan_ly', 'nghi_phep')) getJson('/api/admin/nghi-phep?today=1', { data: [] }).then(j => setLeaveToday(j.data || []))
-    else setLeaveToday([])
+    // 1 request gộp: người nghỉ HÔM NAY + toàn bộ đơn CHỜ DUYỆT (kể cả ngày tới).
+    if (subVisible('quan_ly', 'nghi_phep')) {
+      getJson('/api/admin/nghi-phep?bell', { today: [], pending: [] }).then(j => {
+        setLeaveToday((j.today || []) as LeaveRow[])
+        setLeavePending((j.pending || []) as LeaveRow[])
+      })
+    } else { setLeaveToday([]); setLeavePending([]) }
   }, [user, subVisible])
 
   const refetch = useCallback(() => {
@@ -213,7 +233,7 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
 
   const value: AlertsData = {
     mucCanhBao, mucSapHet, canhBaoTonList, unfinishedPastJobs, futureJobs, henCskh, kanban,
-    hdbtExpiring, counterDueList, leaveToday, hdbtCanhBaoThang, modelsChuaMapMuc, vatTuChuaDinhLuong, mayChuaViTri, congNoChuaCum, refetch,
+    hdbtExpiring, counterDueList, leaveToday, leavePending, hdbtCanhBaoThang, modelsChuaMapMuc, vatTuChuaDinhLuong, mayChuaViTri, congNoChuaCum, refetch,
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

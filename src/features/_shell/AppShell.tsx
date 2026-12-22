@@ -2,11 +2,28 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useMemo, useState, useEffect, useRef } from 'react'
-import * as Icons from 'lucide-react'
-import { LogOut, ChevronRight, type LucideIcon } from 'lucide-react'
+import {
+  Boxes,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  GripVertical,
+  KanbanSquare,
+  LogOut,
+  PackageSearch,
+  Printer,
+  RotateCcw,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Square,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { ShieldAlert } from 'lucide-react'
 import { V2_NAV, findParent, V2_BASE, defaultModuleFor, type V2Child, type V2Parent } from '@/lib/v2-nav'
+import { roleLabel } from '@/lib/users-validate'
 import { useSession } from './SessionProvider'
 import { useBadges } from './BadgeProvider'
 import { NotificationCenter } from './NotificationCenter'
@@ -58,9 +75,20 @@ function canAccessRoute(parentSlug: string | undefined, childSlug: string | unde
 // Vỏ ứng dụng /v2: sidebar trái (cây route) + top bar (breadcrumb + chuông) + nội dung.
 // Điều hướng client-side (<Link>) nên provider/realtime giữ mount khi đổi module.
 
+const NAV_ICONS: Record<string, LucideIcon> = {
+  'clipboard-list': ClipboardList,
+  printer: Printer,
+  boxes: Boxes,
+  wallet: Wallet,
+  'kanban-square': KanbanSquare,
+  'package-search': PackageSearch,
+  users: Users,
+  'shield-check': ShieldCheck,
+  settings: Settings,
+}
+
 function iconOf(name: string): LucideIcon {
-  const pascal = name.split('-').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join('')
-  return ((Icons as any)[pascal] as LucideIcon) || Icons.Square
+  return NAV_ICONS[name] || Square
 }
 
 // Tách /<base>/<parent>/<child>/<...> từ pathname (base = V2_BASE, vd 'qlkt').
@@ -77,16 +105,19 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
   const appName = config?.app_ten?.trim() || 'Sổ công tác'
   // Tính con hiển thị + ẩn cha không còn con nào. Cha "lá" (leaf) gate theo permSub.
   // Con adminOnly (vd tab quản trị Hệ thống) chỉ hiện với admin.
-  const gate: Gate = { isAdmin, role: user?.role || '', tabVisible, subVisible }
-  const parents = useMemo(() => V2_NAV
-    .map(p => ({
-      p,
-      kids: p.children.filter(c => childAllowed(c, gate)),
-    }))
-    .filter(({ p, kids }) => {
-      if (p.onlyRoles || p.leaf) return parentVisible(p, gate)
-      return tabVisible(p.permKey) && kids.length > 0
-    }), [tabVisible, subVisible, isAdmin, user?.role]) // eslint-disable-line react-hooks/exhaustive-deps
+  const role = user?.role || ''
+  const parents = useMemo(() => {
+    const gate: Gate = { isAdmin, role, tabVisible, subVisible }
+    return V2_NAV
+      .map(p => ({
+        p,
+        kids: p.children.filter(c => childAllowed(c, gate)),
+      }))
+      .filter(({ p, kids }) => {
+        if (p.onlyRoles || p.leaf) return parentVisible(p, gate)
+        return tabVisible(p.permKey) && kids.length > 0
+      })
+  }, [tabVisible, subVisible, isAdmin, role])
 
   // Trạng thái gập/mở ĐỘC LẬP từng nhóm (đa-mở). MẶC ĐỊNH (đăng nhập / refresh / Thu gọn):
   // chỉ mở nhóm chứa trang hiện tại, các nhóm khác thu gọn. Trong phiên tự mở thêm được; refresh về mặc định.
@@ -108,15 +139,21 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
   // Bề rộng sidebar CO DÃN: kéo cạnh phải, kẹp [200, 360], mặc định 256, nhớ localStorage.
   const SIDEBAR_KEY = 'v2:sidebar-w'
   const [sideW, setSideW] = useState(256)
-  const sideWRef = useRef(256); sideWRef.current = sideW
+  const sideWRef = useRef(256)
+  useEffect(() => { sideWRef.current = sideW }, [sideW])
   const dragW = useRef<{ sx: number; sw: number } | null>(null)
-  useEffect(() => { try { const v = parseInt(localStorage.getItem(SIDEBAR_KEY) || ''); if (v >= 200 && v <= 360) setSideW(v) } catch {} }, [])
+  useEffect(() => {
+    try {
+      const v = parseInt(localStorage.getItem(SIDEBAR_KEY) || '', 10)
+      if (v >= 200 && v <= 360) setSideW(v)
+    } catch { /* ignore */ }
+  }, [])
   const clampW = (x: number) => Math.min(360, Math.max(200, x))
   const onWMove = (e: PointerEvent) => { const d = dragW.current; if (!d) return; setSideW(clampW(d.sw + (e.clientX - d.sx))) }
   const onWUp = () => {
     window.removeEventListener('pointermove', onWMove); window.removeEventListener('pointerup', onWUp)
     document.body.style.userSelect = ''
-    try { localStorage.setItem(SIDEBAR_KEY, String(sideWRef.current)) } catch {}
+    try { localStorage.setItem(SIDEBAR_KEY, String(sideWRef.current)) } catch { /* ignore */ }
   }
   const onWDown = (e: React.PointerEvent) => {
     e.preventDefault()
@@ -129,7 +166,7 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
     <aside style={{ width: sideW }} className="relative shrink-0 border-r border-slate-200 bg-slate-50/60 flex flex-col">
       {/* Tay kéo co dãn bề rộng (kẹp 200–360px, nhớ localStorage). Núm giữa biên luôn hiện để báo "kéo được". */}
       <div onPointerDown={onWDown} title="Kéo để đổi rộng sidebar" className="group absolute top-0 right-0 h-full w-3 cursor-col-resize z-40 select-none flex items-center justify-center hover:bg-blue-50">
-        <Icons.GripVertical className="w-4 h-4 text-slate-400 group-hover:text-blue-600 group-active:text-blue-700 transition-colors" />
+        <GripVertical className="w-4 h-4 text-slate-400 group-hover:text-blue-600 group-active:text-blue-700 transition-colors" />
       </div>
       <div className="h-12 px-3 border-b border-slate-200 flex items-center gap-2 shrink-0">
         {/* Logo + tên app lấy từ hệ thống (public/logo.png + Cài đặt › app_ten). */}
@@ -141,9 +178,9 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
         </div>
       </div>
       <div className="px-2 pt-2 flex justify-end">
-        <button onClick={goDefault} title="Về trạng thái mặc định (thu gọn + mở trang mặc định)"
+        <button type="button" onClick={goDefault} title="Về trạng thái mặc định (thu gọn + mở trang mặc định)"
           className="t3 text-slate-400 hover:text-blue-600 inline-flex items-center gap-1 px-1.5 py-0.5 rounded">
-          <Icons.RotateCcw className="w-3 h-3" />
+          <RotateCcw className="w-3 h-3" />
           Mặc định
         </button>
       </div>
@@ -174,9 +211,9 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
                   {(!isExpanded || p.leaf) && <CountPill n={parentSum} />}
                 </Link>
                 {!p.leaf && (
-                  <button onClick={() => toggle(p.slug)} title={isExpanded ? 'Thu gọn' : 'Mở'}
+                  <button type="button" onClick={() => toggle(p.slug)} title={isExpanded ? 'Thu gọn' : 'Mở'}
                     className="shrink-0 w-6 h-7 flex items-center justify-center rounded-md text-slate-400 hover:text-blue-600 hover:bg-slate-100">
-                    <Icons.ChevronDown className={cn('w-3.5 h-3.5 transition-transform', isExpanded ? '' : '-rotate-90')} />
+                    <ChevronDown className={cn('w-3.5 h-3.5 transition-transform', isExpanded ? '' : '-rotate-90')} />
                   </button>
                 )}
               </div>
@@ -222,9 +259,9 @@ function UserFooter() {
       <div className="w-7 h-7 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-semibold">{initials}</div>
       <div className="leading-tight flex-1 min-w-0">
         <div className="text-xs font-semibold text-slate-700 truncate">{user?.full_name || '…'}</div>
-        <div className="t3 text-slate-400">{user?.role}</div>
+        <div className="t3 text-slate-400">{user?.role ? roleLabel(user.role) : ''}</div>
       </div>
-      <button onClick={logout} title="Đăng xuất" className="text-slate-400 hover:text-rose-600"><LogOut className="w-4 h-4" /></button>
+      <button type="button" onClick={logout} title="Đăng xuất" className="text-slate-400 hover:text-rose-600"><LogOut className="w-4 h-4" /></button>
     </div>
   )
 }

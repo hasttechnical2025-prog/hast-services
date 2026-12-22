@@ -1,10 +1,11 @@
 'use client'
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Download, PenSquare, Trash2 } from 'lucide-react'
+import { Download, PenSquare, Trash2, FileText, Wallet, Receipt, Banknote } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import MonthField from '@/components/MonthField'
 import { useConfirm } from '@/components/ConfirmDialog'
+import { StatRow, StatCard } from '@/ui'
 import { currentYmVN } from '@/lib/bao-tri'
 
 const BC_CAT_LABELS: [string, string][] = [
@@ -244,24 +245,36 @@ export function BaoCaoThangTool({
 
       {preview && (
         <div className="space-y-1.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex flex-col justify-center shadow-sm">
-              <div className="t3 font-bold text-blue-600 uppercase mb-1 tracking-wider">Hóa đơn đã xuất</div>
-              <div className="text-2xl font-black text-blue-900">{preview.ketoan_so_luong_hd} <span className="text-sm font-medium text-blue-700">tờ</span></div>
-            </div>
-            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-col justify-center shadow-sm">
-              <div className="t3 font-bold text-emerald-600 uppercase mb-1 tracking-wider">Doanh số trước thuế</div>
-              <div className="text-xl font-black text-emerald-900">{preview.ketoan_truoc_vat} <span className="text-sm font-medium text-emerald-700">đ</span></div>
-            </div>
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col justify-center shadow-sm">
-              <div className="t3 font-bold text-amber-600 uppercase mb-1 tracking-wider">Tiền thuế VAT</div>
-              <div className="text-xl font-black text-amber-900">{preview.ketoan_vat} <span className="text-sm font-medium text-amber-700">đ</span></div>
-            </div>
-            <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex flex-col justify-center shadow-sm">
-              <div className="t3 font-bold text-indigo-600 uppercase mb-1 tracking-wider">Tổng cộng (sau thuế)</div>
-              <div className="text-xl font-black text-indigo-900">{preview.ketoan_sau_vat} <span className="text-sm font-medium text-indigo-700">đ</span></div>
-            </div>
-          </div>
+          <StatRow>
+            <StatCard
+              label="Hóa đơn đã xuất"
+              value={`${preview.ketoan_so_luong_hd.toLocaleString('vi-VN')} tờ`}
+              sub="trong tháng"
+              tone="blue"
+              icon={FileText}
+            />
+            <StatCard
+              label="Doanh số trước thuế"
+              value={`${preview.ketoan_truoc_vat} đ`}
+              sub="chưa VAT"
+              tone="emerald"
+              icon={Wallet}
+            />
+            <StatCard
+              label="Tiền thuế VAT"
+              value={`${preview.ketoan_vat} đ`}
+              sub="thuế GTGT"
+              tone="amber"
+              icon={Receipt}
+            />
+            <StatCard
+              label="Tổng cộng (sau thuế)"
+              value={`${preview.ketoan_sau_vat} đ`}
+              sub="đã gồm VAT"
+              tone="indigo"
+              icon={Banknote}
+            />
+          </StatRow>
           <p className="text-xs text-slate-400">
             Tính theo ngày xuất hóa đơn trong tháng (gồm cả hóa đơn đã thanh toán, vật tư/sửa chữa, Thuê/CPC &amp; Phí bảo trì).
           </p>

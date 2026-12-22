@@ -5,14 +5,11 @@ import {
   Search,
   X,
   Info,
-  MessageSquare,
-  CheckCircle2,
-  AlertTriangle,
   Plus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { TableLoading, usePaged, ListFrame, StatCard, StatRow } from '@/ui'
+import { TableLoading, usePaged, ListFrame } from '@/ui'
 import { formatVnTimestamp, todayVnIso } from '@/lib/audit-utils'
 import { roleLabel } from '@/lib/users-validate'
 import { TROLY_TOOL_LABELS, extractAliasHint } from '@/lib/tro-ly-validate'
@@ -142,31 +139,6 @@ export function TroLyLogTool({
 
   return (
     <div className="space-y-4">
-      {/* Thẻ KPI hiển thị thuần (không biến thành nút) */}
-      <StatRow>
-        <StatCard
-          label="Tổng câu hỏi"
-          value={stats.total.toLocaleString('vi-VN')}
-          sub={result.hasMore ? 'giới hạn hiện tại' : 'trong khoảng lọc'}
-          icon={MessageSquare}
-          tone="blue"
-        />
-        <StatCard
-          label="Trả lời khớp"
-          value={stats.ok.toLocaleString('vi-VN')}
-          sub={stats.total > 0 ? `${stats.rate}% thành công` : '—'}
-          icon={CheckCircle2}
-          tone="emerald"
-        />
-        <StatCard
-          label="Câu trượt"
-          value={stats.missed.toLocaleString('vi-VN')}
-          sub="cần xem / thêm biệt danh"
-          icon={AlertTriangle}
-          tone="amber"
-        />
-      </StatRow>
-
       <ListFrame
         paged={paged}
         unit="câu hỏi"

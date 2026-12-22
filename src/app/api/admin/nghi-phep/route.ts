@@ -80,6 +80,39 @@ export async function GET(request: Request) {
       return NextResponse.json({ count: count || 0 })
     }
 
+    // Gom dữ liệu chuông trong 1 request: người nghỉ HÔM NAY + toàn bộ đơn CHỜ DUYỆT (kể cả ngày tới).
+    if (sp.get('bell')) {
+      const today = todayIsoVN()
+      const [todayRes, pendingRes] = await Promise.all([
+        supabaseAdmin
+          .from('soct_nghi_phep')
+          .select(SEL)
+          .lte('tu_ngay', today)
+          .gte('den_ngay', today)
+          .in('trang_thai', ['cho_duyet', 'da_duyet'])
+          .order('trang_thai', { ascending: true }),
+        supabaseAdmin
+          .from('soct_nghi_phep')
+          .select(SEL)
+          .eq('trang_thai', 'cho_duyet')
+          .order('tu_ngay', { ascending: true })
+          .order('created_at', { ascending: true }),
+      ])
+      if (todayRes.error) throw todayRes.error
+      if (pendingRes.error) throw pendingRes.error
+      const vnHour = new Date(Date.now() + 7 * 3600 * 1000).getUTCHours()
+      const isAfternoon = vnHour >= 12
+      const todayRows = ((todayRes.data || []) as unknown as NghiPhepSelectRow[])
+        .filter(d => {
+          if (d.buoi === 'sang') return !isAfternoon
+          if (d.buoi === 'chieu') return isAfternoon
+          return true
+        })
+        .map(normalizeRow)
+      const pendingRows = ((pendingRes.data || []) as unknown as NghiPhepSelectRow[]).map(normalizeRow)
+      return NextResponse.json({ today: todayRows, pending: pendingRows })
+    }
+
     // Người nghỉ HÔM NAY (đã duyệt + chờ duyệt) — theo giờ VN (UTC+7), tránh lệch ngày 00h-07h trên Vercel UTC.
     if (sp.get('today')) {
       const today = todayIsoVN()

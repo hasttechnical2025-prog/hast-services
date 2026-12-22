@@ -57,12 +57,15 @@ export function SharedDataProvider({ children }: { children: React.ReactNode }) 
   const [loading, setLoading] = useState(true)
 
   // "Đang giữ" + "Chờ về" lấy chung trong 1 request /dang-giu (tránh AlertsProvider gọi trùng).
+  // Kế toán (kthc) không dùng tồn khả dụng / chuông kho → bỏ qua để tiết kiệm egress.
+  const isKthc = user?.role === 'kthc'
   const refetchCommitted = useCallback(() => {
+    if (isKthc) { setCommitted({}); setChoVe({}); return }
     fetch('/api/admin/kho-hang/dang-giu')
       .then(r => r.ok ? r.json() : { data: {}, choVe: {} })
       .then(j => { setCommitted(j.data || {}); setChoVe(j.choVe || {}) })
       .catch(() => {})
-  }, [])
+  }, [isKthc])
   // Tồn kho = bảng kho (payload LỚN) — chỉ cần refetch khi KHO đổi thật (nhập/hàng về/phiếu→Hoàn thành).
   const refetchInventory = useCallback(() => {
     getJson('/api/admin/kho-hang').then(setInventory)
@@ -91,7 +94,7 @@ export function SharedDataProvider({ children }: { children: React.ReactNode }) 
   // chỉ refetch "đang giữ + chờ về" (nhẹ), KHÔNG kéo cả bảng kho. Poll dự phòng 5 phút (300s) +
   // cooldown Alt+Tab 60s để tránh tải thừa toàn bảng khi không có thay đổi.
   useRealtimeRefetch(KHO_TOPIC, DATA_EVENT, refetchInventory, !!user, 300000, undefined, 60000)
-  useRealtimeRefetch([JOBS_TOPIC, DATHANG_TOPIC], DATA_EVENT, refetchCommitted, !!user, 0, undefined, 45000)
+  useRealtimeRefetch([JOBS_TOPIC, DATHANG_TOPIC], DATA_EVENT, refetchCommitted, !!user && !isKthc, 0, undefined, 45000)
   useRealtimeRefetch(KHACH_TOPIC, DATA_EVENT, refetchCustomers, !!user, 0, undefined, 60000)
 
   const dmOptions = useCallback((nhom: string, fallback: string[] = []) => {

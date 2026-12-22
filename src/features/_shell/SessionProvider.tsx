@@ -103,16 +103,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const subVisible = useCallback((parent: string, sub: string) => {
     if (!user) return false
     if (user.role === 'admin') return true
+    // Kanban Hóa đơn là menu cấp 1 độc lập ở v2 (không phụ thuộc tab cha tai_chinh).
+    // Mọi tab con khác bắt buộc tab cha phải đang BẬT — khớp 100% với requireTab phía server.
+    if (!(parent === 'tai_chinh' && sub === 'kanban') && !tabVisible(parent)) return false
     const v = roleVis(user.role)[`${parent}.${sub}`]
     return v === undefined ? true : !!v
-  }, [user, roleVis])
+  }, [user, roleVis, tabVisible])
 
   const subSubVisible = useCallback((parent: string, sub: string, subsub: string) => {
     if (!user) return false
     if (user.role === 'admin') return true
+    if (!subVisible(parent, sub)) return false
     const v = roleVis(user.role)[`${parent}.${sub}.${subsub}`]
     return v === undefined ? true : !!v
-  }, [user, roleVis])
+  }, [user, roleVis, subVisible])
 
   return (
     <SessionCtx.Provider value={{ user, loading, config, refetchConfig, tabVisible, subVisible, subSubVisible }}>

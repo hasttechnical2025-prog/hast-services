@@ -9,7 +9,7 @@ import { Sparkles, Send, X, LoaderCircle } from "lucide-react"
 type Msg = {
   role: 'user' | 'ai'
   text: string
-  rows?: any[]
+  rows?: Record<string, unknown>[]
   columns?: { key: string; label: string }[]
   error?: boolean
 }
@@ -26,7 +26,7 @@ const PAD = 8    // lề tối thiểu với mép màn hình
 const POS_KEY = 'v2:troly-fab-pos'
 
 // Định dạng giá trị ô: số -> phân tách nghìn; ngày YYYY-MM-DD -> DD/MM/YYYY.
-const fmtCell = (key: string, v: any) => {
+const fmtCell = (v: unknown) => {
   if (v === null || v === undefined || v === '') return '—'
   if (typeof v === 'number') return v.toLocaleString('vi-VN')
   const s = String(v)
@@ -46,7 +46,7 @@ export default function TroLyAI() {
   // Vị trí FAB: null = góc dưới-phải mặc định; {x,y} = toạ độ top-left tuyệt đối.
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const posRef = useRef<{ x: number; y: number } | null>(null)
-  posRef.current = pos
+  useEffect(() => { posRef.current = pos }, [pos])
   const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null)
   const suppressClick = useRef(false)
 
@@ -59,12 +59,15 @@ export default function TroLyAI() {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(POS_KEY)
-      if (raw) { const p = JSON.parse(raw); if (typeof p?.x === 'number' && typeof p?.y === 'number') setPos(clamp(p.x, p.y)) }
-    } catch {}
+      if (raw) { const p = JSON.parse(raw) as { x?: unknown; y?: unknown }; if (typeof p?.x === 'number' && typeof p?.y === 'number') setPos(clamp(p.x, p.y)) }
+    } catch { /* ignore */ }
     const onResize = () => { if (posRef.current) setPos(clamp(posRef.current.x, posRef.current.y)) }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+
+  const moveHandlerRef = useRef<((e: PointerEvent) => void) | null>(null)
+  const upHandlerRef = useRef<(() => void) | null>(null)
 
   const onMove = (e: PointerEvent) => {
     const d = dragRef.current; if (!d) return
@@ -75,25 +78,36 @@ export default function TroLyAI() {
   }
   const onUp = () => {
     const d = dragRef.current
-    window.removeEventListener('pointermove', onMove)
-    window.removeEventListener('pointerup', onUp)
+    if (moveHandlerRef.current) window.removeEventListener('pointermove', moveHandlerRef.current)
+    if (upHandlerRef.current) window.removeEventListener('pointerup', upHandlerRef.current)
+    moveHandlerRef.current = null
+    upHandlerRef.current = null
     if (d?.moved) {
       suppressClick.current = true
       setTimeout(() => { suppressClick.current = false }, 0)
-      try { if (posRef.current) localStorage.setItem(POS_KEY, JSON.stringify(posRef.current)) } catch {}
+      try { if (posRef.current) localStorage.setItem(POS_KEY, JSON.stringify(posRef.current)) } catch { /* ignore */ }
     }
     dragRef.current = null
   }
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
     dragRef.current = { sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false }
+    moveHandlerRef.current = onMove
+    upHandlerRef.current = onUp
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
   }
 
+  useEffect(() => {
+    return () => {
+      if (moveHandlerRef.current) window.removeEventListener('pointermove', moveHandlerRef.current)
+      if (upHandlerRef.current) window.removeEventListener('pointerup', upHandlerRef.current)
+    }
+  }, [])
+
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }) }, [msgs, loading])
 
-  // Bấm ra ngoài cửa sổ chat -> thu nhỏ về icon
+  // Bấm ra ngoài cửa sổ chat -> thu nhỏ về icon. (KHÔNG bắt Esc — NoKeyShortcuts chặn Esc toàn cục.)
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => { if (panelRef.current && !panelRef.current.contains(e.target as Node)) setOpen(false) }
@@ -138,6 +152,7 @@ export default function TroLyAI() {
       {/* Nút nổi — kéo-thả để di chuyển, bấm để mở */}
       {!open && (
         <button
+          type="button"
           onPointerDown={onPointerDown}
           onClick={() => { if (suppressClick.current) return; setOpen(true) }}
           title="Trợ lý AI — kéo để di chuyển"
@@ -160,7 +175,7 @@ export default function TroLyAI() {
               <div className="font-semibold text-sm leading-tight">Trợ lý AI</div>
               <div className="text-[11px] text-blue-100 leading-tight">Kho · Đặt hàng · Công nợ · Giám định · Bảo trì · Thuê/CPC</div>
             </div>
-            <button onClick={() => setOpen(false)} className="text-blue-100 hover:text-white p-1"><X className="w-5 h-5" /></button>
+            <button type="button" onClick={() => setOpen(false)} aria-label="Đóng Trợ lý AI" className="text-blue-100 hover:text-white p-1"><X className="w-5 h-5" /></button>
           </div>
 
           {/* Khung hội thoại */}
@@ -170,7 +185,7 @@ export default function TroLyAI() {
                 <p>Hỏi nhanh về kho, đặt hàng, công nợ, giám định, bảo trì, máy thuê/CPC.</p>
                 <div className="space-y-1.5">
                   {GOI_Y.map(g => (
-                    <button key={g} onClick={() => send(g)} className="block w-full text-left text-xs px-3 py-2 bg-white border border-slate-200 rounded-lg hover:border-blue-300 hover:text-blue-700 text-slate-600">
+                    <button type="button" key={g} onClick={() => send(g)} className="block w-full text-left text-xs px-3 py-2 bg-white border border-slate-200 rounded-lg hover:border-blue-300 hover:text-blue-700 text-slate-600">
                       {g}
                     </button>
                   ))}
@@ -196,7 +211,7 @@ export default function TroLyAI() {
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {m.rows.map((r, ri) => (
-                            <tr key={ri}>{m.columns!.map(c => <td key={c.key} className="px-2 py-1.5 whitespace-nowrap text-slate-700">{fmtCell(c.key, r[c.key])}</td>)}</tr>
+                            <tr key={ri}>{m.columns!.map(c => <td key={c.key} className="px-2 py-1.5 whitespace-nowrap text-slate-700">{fmtCell(r[c.key])}</td>)}</tr>
                           ))}
                         </tbody>
                       </table>
@@ -215,7 +230,7 @@ export default function TroLyAI() {
             )}
           </div>
 
-          {/* Ô nhập — chỉ bấm nút Gửi mới gửi (theo quy tắc app, Enter không submit) */}
+          {/* Ô nhập — Enter để gửi (data-allow-enter) */}
           <div className="px-3 pt-2 pb-3 border-t border-slate-200 bg-white shrink-0">
             <p className="text-[11px] text-slate-400 text-center mb-2">Trợ lý có thể sai — hãy kiểm tra lại số liệu trước khi dùng chính thức.</p>
             <div className="flex gap-2">
@@ -227,7 +242,7 @@ export default function TroLyAI() {
               placeholder="Nhập câu hỏi... (Enter để gửi)"
               className="flex-1 h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200"
             />
-            <button onClick={() => send()} disabled={loading || !input.trim()}
+            <button type="button" onClick={() => send()} disabled={loading || !input.trim()} aria-label="Gửi câu hỏi"
               className="w-10 h-10 shrink-0 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white flex items-center justify-center">
               <Send className="w-4 h-4" />
             </button>

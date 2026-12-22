@@ -150,9 +150,7 @@ export default function CskhTool({ role = '', showNotification }: { role?: strin
   const [q, setQ] = useState('')
   const [fPhan, setFPhan] = useState<'all' | 'dang_dung' | 'nguy_co' | 'da_mat'>('all')
   const [fGiai, setFGiai] = useState<string>('all')
-  const [onlyCanCham, setOnlyCanCham] = useState(false)
-  const [onlyHenDenHan, setOnlyHenDenHan] = useState(false)
-  const [onlyChuaKhop, setOnlyChuaKhop] = useState(false)
+  const [fQuick, setFQuick] = useState<'all' | 'can_cham' | 'hen_den_han' | 'chua_khop'>('all')
   const [sortField, setSortField] = useState<SortField>('lan_cuoi')
   const [sortAsc, setSortAsc] = useState(true)
   // Lưu selId thay vì snapshot object -> ProfileModal luôn đồng bộ dữ liệu mới nhất ngay sau PUT!
@@ -228,12 +226,12 @@ export default function CskhTool({ role = '', showNotification }: { role?: strin
     const list = rows.filter(r => {
       if (fPhan !== 'all' && r.phan_loai !== fPhan) return false
       if (fGiai !== 'all' && r.giai_doan !== fGiai) return false
-      if (onlyChuaKhop && r.khop_diem_may) return false
-      if (onlyCanCham) {
+      if (fQuick === 'chua_khop' && r.khop_diem_may) return false
+      if (fQuick === 'can_cham') {
         const closed = r.giai_doan === 'da_quay_lai' || r.giai_doan === 'tu_choi'
         if (closed || (r.phan_loai !== 'nguy_co' && r.phan_loai !== 'da_mat')) return false
       }
-      if (onlyHenDenHan && (!r.hen || r.hen > today)) return false
+      if (fQuick === 'hen_den_han' && (!r.hen || r.hen > today)) return false
       if (tokens.length) {
         const hay = normVi(
           `${r.ma_may} ${r.ten_khach_hang} ${r.ten_cum} ${r.dia_chi} ${r.model} ${r.nguoi_lien_he} ${r.dien_thoai} ${r.vat_tu_gan_nhat} ${r.ghi_chu}`
@@ -255,7 +253,7 @@ export default function CskhTool({ role = '', showNotification }: { role?: strin
       }
       return va.localeCompare(vb, 'vi', { numeric: true }) * dir
     })
-  }, [rows, q, fPhan, fGiai, onlyChuaKhop, onlyCanCham, onlyHenDenHan, sortField, sortAsc, today])
+  }, [rows, q, fPhan, fGiai, fQuick, sortField, sortAsc, today])
 
   const paged = usePaged(filtered, 'cskh')
   const sortBy = (f: SortField) => {
@@ -263,14 +261,12 @@ export default function CskhTool({ role = '', showNotification }: { role?: strin
     else { setSortField(f); setSortAsc(true) }
   }
 
-  const filterActive = !!(q.trim() || fPhan !== 'all' || fGiai !== 'all' || onlyCanCham || onlyHenDenHan || onlyChuaKhop)
+  const filterActive = !!(q.trim() || fPhan !== 'all' || fGiai !== 'all' || fQuick !== 'all')
   const clearAllFilters = () => {
     setQ('')
     setFPhan('all')
     setFGiai('all')
-    setOnlyCanCham(false)
-    setOnlyHenDenHan(false)
-    setOnlyChuaKhop(false)
+    setFQuick('all')
   }
 
   const delMay = async (r: CskhRow, e?: React.MouseEvent) => {
@@ -293,37 +289,29 @@ export default function CskhTool({ role = '', showNotification }: { role?: strin
       <StatRow>
         <StatCard
           label="Tổng máy"
-          value={rows.length}
+          value={rows.length.toLocaleString('vi-VN')}
           sub={`ngưỡng ${nguong.nguyco}/${nguong.mat} tháng`}
           icon={Users}
-          active={!onlyCanCham && !onlyHenDenHan && !onlyChuaKhop && fPhan === 'all' && fGiai === 'all'}
-          onClick={clearAllFilters}
         />
         <StatCard
           label="Cần chăm sóc"
-          value={counts.can_cham}
+          value={counts.can_cham.toLocaleString('vi-VN')}
           sub="nguy cơ + đã mất"
           tone={counts.can_cham > 0 ? 'amber' : 'emerald'}
           icon={Headset}
-          active={onlyCanCham}
-          onClick={() => { setOnlyCanCham(v => !v); setOnlyHenDenHan(false); setOnlyChuaKhop(false) }}
         />
         <StatCard
           label="Hẹn đến / quá hạn"
-          value={counts.hen_den_han}
+          value={counts.hen_den_han.toLocaleString('vi-VN')}
           sub="khớp chuông báo"
           tone={counts.hen_den_han > 0 ? 'rose' : 'slate'}
           icon={CalendarClock}
-          active={onlyHenDenHan}
-          onClick={() => { setOnlyHenDenHan(v => !v); setOnlyCanCham(false); setOnlyChuaKhop(false) }}
         />
         <StatCard
           label="Chưa khớp điểm máy"
-          value={counts.chua_khop}
+          value={counts.chua_khop.toLocaleString('vi-VN')}
           tone={counts.chua_khop > 0 ? 'amber' : 'slate'}
           icon={AlertTriangle}
-          active={onlyChuaKhop}
-          onClick={() => { setOnlyChuaKhop(v => !v); setOnlyCanCham(false); setOnlyHenDenHan(false) }}
         />
       </StatRow>
 
@@ -333,6 +321,17 @@ export default function CskhTool({ role = '', showNotification }: { role?: strin
         toolbar={
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput value={q} onChange={setQ} placeholder="Tìm mã máy / khách / SĐT / vật tư…" className="flex-1 min-w-[180px] max-w-xs" />
+            <select
+              value={fQuick}
+              onChange={e => setFQuick(e.target.value as 'all' | 'can_cham' | 'hen_den_han' | 'chua_khop')}
+              aria-label="Lọc nhanh trạng thái chăm sóc"
+              className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700"
+            >
+              <option value="all">Ưu tiên: Tất cả</option>
+              <option value="can_cham">Cần chăm sóc ({counts.can_cham})</option>
+              <option value="hen_den_han">Hẹn đến / quá hạn ({counts.hen_den_han})</option>
+              <option value="chua_khop">Chưa khớp điểm máy ({counts.chua_khop})</option>
+            </select>
             <select value={fPhan} onChange={e => setFPhan(e.target.value as 'all' | 'dang_dung' | 'nguy_co' | 'da_mat')} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700">
               <option value="all">Phân loại: Tất cả ({rows.length})</option>
               <option value="dang_dung">Đang dùng ({counts.dang_dung})</option>

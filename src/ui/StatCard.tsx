@@ -14,23 +14,16 @@ const TINT: Record<StatTone, { num: string; ic: string }> = {
   slate: { num: 'text-slate-700', ic: 'text-slate-500 bg-slate-100' },
 }
 
-export function StatCard({ label, value, sub, tone = 'blue', icon: Icon, onClick, active }: {
+export function StatCard({ label, value, sub, tone = 'blue', icon: Icon }: {
   label: string
   value: React.ReactNode
   sub?: string
   tone?: StatTone
   icon?: LucideIcon
-  onClick?: () => void
-  active?: boolean
 }) {
   const t = TINT[tone]
-  const cls = cn(
-    'flex-1 min-w-[165px] px-3 py-2 flex items-center gap-2.5 text-left transition-colors',
-    onClick && 'cursor-pointer hover:bg-slate-50',
-    active && 'bg-blue-50/70 ring-1 ring-inset ring-blue-300'
-  )
-  const content = (
-    <>
+  return (
+    <div className="flex-1 min-w-[165px] px-3 py-2 flex items-center gap-2.5 text-left">
       {Icon && (
         <div className={cn('w-7 h-7 rounded-md flex items-center justify-center shrink-0', t.ic)}>
           <Icon className="w-3.5 h-3.5" />
@@ -51,16 +44,8 @@ export function StatCard({ label, value, sub, tone = 'blue', icon: Icon, onClick
           )}
         </div>
       </div>
-    </>
+    </div>
   )
-  if (onClick) {
-    return (
-      <button type="button" onClick={onClick} className={cls}>
-        {content}
-      </button>
-    )
-  }
-  return <div className={cls}>{content}</div>
 }
 
 export function StatRow({ children }: { children: React.ReactNode }) {
