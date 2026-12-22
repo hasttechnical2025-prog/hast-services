@@ -68,7 +68,7 @@ export function ClusterCombobox({
     <>
       <input
         ref={inputRef}
-        className={`w-full ${heightClass} px-3 rounded-md border text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white ${invalid ? 'border-red-300' : 'border-slate-300'} ${!selected && value === '' && allowEmpty && !open ? 'text-slate-500' : 'text-slate-800'}`}
+        className={`flex ${heightClass} w-full px-2.5 py-1 rounded-md border text-xs focus:ring-2 focus:ring-blue-500 outline-none bg-white ${invalid ? 'border-red-300' : 'border-slate-300'} ${!selected && value === '' && allowEmpty && !open ? 'text-slate-500' : 'text-slate-800'}`}
         placeholder={placeholder}
         value={open ? query : selectedLabel}
         onFocus={() => { setOpen(true); setQuery(selected ? String(selected.ma_khach_hang) : ''); requestAnimationFrame(() => inputRef.current?.select()) }}

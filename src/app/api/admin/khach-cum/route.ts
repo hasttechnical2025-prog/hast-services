@@ -41,7 +41,7 @@ export async function GET(request: Request) {
 
     const clusters = (await selectAll<unknown>((from, to) => supabaseAdmin
       .from('soct_khach_cum')
-      .select(lite ? 'ma_khach_hang, ten_khach_hang, ma_so_thue, email_ke_toan' : 'ma_khach_hang, ten_khach_hang, dia_chi, ma_so_thue, ma_qhns, email_ke_toan')
+      .select(lite ? 'ma_khach_hang, ten_khach_hang, dia_chi, ma_so_thue, email_ke_toan' : 'ma_khach_hang, ten_khach_hang, dia_chi, ma_so_thue, ma_qhns, email_ke_toan')
       .order('ten_khach_hang')
       .range(from, to))) as unknown as KhachCumRow[]
 

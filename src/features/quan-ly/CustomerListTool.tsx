@@ -47,6 +47,7 @@ interface EditingCustomer extends Omit<CustomerItem, 'id'> {
 interface ClusterLite {
   ma_khach_hang: string
   ten_khach_hang: string
+  dia_chi?: string | null
   ma_so_thue?: string | null
   email_ke_toan?: string | null
 }
@@ -220,11 +221,13 @@ export function CustomerListTool({
     })
   }, [customers, deferredSearch, hdFilter, hdbtCanhBaoThang])
 
-  const handleSave = async () => {
-    if (!editing) return
+  // Lưu điểm máy (tạo/sửa), TRẢ VỀ id khi thành công (null nếu lỗi/thiếu dữ liệu).
+  // Không tự đóng form / không toast success -> để nơi gọi quyết (Lưu thường, hay Lưu-rồi-nhảy sang Bảo trì).
+  const persistCustomer = async (): Promise<string | null> => {
+    if (!editing) return null
     const isNew = !editing.id
     if (isNew && (!(editing.ten_khach_hang || '').trim() || !(editing.dia_chi || '').trim())) {
-      showNotification('error', 'Cần nhập Tên khách hàng và Địa chỉ.'); return
+      showNotification('error', 'Cần nhập Tên khách hàng và Địa chỉ.'); return null
     }
     setSaving(true)
     try {
@@ -252,15 +255,24 @@ export function CustomerListTool({
         body: JSON.stringify(isNew ? payload : { id: editing.id, ...payload, km_mac_dinh: editing.km_mac_dinh }),
       })
       if (res.ok) {
-        showNotification('success', isNew ? 'Đã tạo khách hàng mới.' : 'Đã cập nhật khách hàng.')
-        setEditing(null)
-        onUpdateSuccess()
-      } else {
-        const err = await res.json().catch(() => ({ error: 'Lỗi lưu dữ liệu' })) as { error?: string }
-        showNotification('error', err.error || 'Lỗi lưu dữ liệu')
+        const j = await res.json().catch(() => null) as { data?: { id?: string } } | null
+        return j?.data?.id || editing.id || null
       }
-    } catch { showNotification('error', 'Lỗi kết nối!') }
+      const err = await res.json().catch(() => ({ error: 'Lỗi lưu dữ liệu' })) as { error?: string }
+      showNotification('error', err.error || 'Lỗi lưu dữ liệu')
+      return null
+    } catch { showNotification('error', 'Lỗi kết nối!'); return null }
     finally { setSaving(false) }
+  }
+
+  const handleSave = async () => {
+    if (!editing) return
+    const isNew = !editing.id
+    const id = await persistCustomer()
+    if (!id) return
+    showNotification('success', isNew ? 'Đã tạo khách hàng mới.' : 'Đã cập nhật khách hàng.')
+    setEditing(null)
+    onUpdateSuccess()
   }
 
   const handleDelete = async () => {
@@ -469,10 +481,13 @@ export function CustomerListTool({
                       value={editing.ma_khach_cum || ''}
                       onChange={(ma) => {
                         const found = clusters.find(c => c.ma_khach_hang === ma)
+                        const diaChiTrong = !String(editing.dia_chi || '').trim()
                         setEditing({
                           ...editing,
                           ma_khach_cum: ma || null,
                           soct_khach_cum: found ? { ten_khach_hang: found.ten_khach_hang, ma_so_thue: found.ma_so_thue, email_ke_toan: found.email_ke_toan } : null,
+                          // Địa chỉ (hóa đơn) theo cụm: chỉ tự điền khi đang TRỐNG (không đè cái đã gõ)
+                          ...(found && diaChiTrong && found.dia_chi ? { dia_chi: found.dia_chi } : {}),
                         })
                       }}
                     />
@@ -603,19 +618,24 @@ export function CustomerListTool({
                               <span>Chưa nằm trong Hợp đồng bảo trì nào</span>
                               <button
                                 type="button"
-                                onClick={() => {
+                                disabled={saving}
+                                onClick={async () => {
                                   const loai = LOAI_HD_BAO_TRI.includes(String(editing.loai_hd || '').trim())
                                     ? String(editing.loai_hd).trim()
                                     : 'HĐBT'
-                                  const params = new URLSearchParams({ create: '1', loai })
-                                  if (editing.id) params.set('kh', editing.id)
-                                  if (editing.ma_khach_cum) params.set('cum', editing.ma_khach_cum)
+                                  const maCum = editing.ma_khach_cum || ''
+                                  // Lưu-rồi-nhảy: lưu điểm máy trước (có id) để không mất form & deep-link có máy.
+                                  const id = await persistCustomer()
+                                  if (!id) return // lưu lỗi/thiếu dữ liệu -> ở lại form
+                                  onUpdateSuccess()
+                                  const params = new URLSearchParams({ create: '1', loai, kh: id })
+                                  if (maCum) params.set('cum', maCum)
                                   setEditing(null)
                                   router.push(`/qlkt/theo-doi-may/bao-tri?${params.toString()}`)
                                 }}
-                                className="shrink-0 text-blue-600 hover:underline font-semibold"
+                                className="shrink-0 text-blue-600 hover:underline font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                               >
-                                Tạo ở Bảo trì →
+                                {saving ? 'Đang lưu…' : 'Lưu & Tạo ở Bảo trì →'}
                               </button>
                             </div>
                           )}
