@@ -997,9 +997,22 @@ export function HdbtEditModal({
                   {items.length === 0 ? (
                     <tr><td colSpan={7} className="py-6 text-center text-slate-400 italic">Chưa có máy nào. Chọn Khách cụm ở trên hoặc bấm &quot;Thêm máy vào HĐ&quot;.</td></tr>
                   ) : items.map((it, idx) => (
-                    <tr key={it.id_khach_hang} className={it.tam_dung_tu_thang ? 'bg-slate-50/80' : ''}>
+                    <tr
+                      key={it.id_khach_hang}
+                      className={it.tam_dung_tu_thang ? 'bg-amber-50 border-l-2 border-amber-400' : 'hover:bg-slate-50'}
+                    >
                       <td className="px-2.5 py-2 whitespace-nowrap">
-                        <div className="font-mono font-normal text-slate-800">{it.ma_may}</div>
+                        <div className={`font-mono flex items-center gap-1.5 ${it.tam_dung_tu_thang ? 'text-amber-800 font-semibold' : 'font-normal text-slate-800'}`}>
+                          {it.ma_may}
+                          {it.tam_dung_tu_thang && (
+                            <span
+                              className="t3 font-sans font-normal px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-300 whitespace-nowrap"
+                              title={`Tạm dừng theo dõi từ ${fmtThang(it.tam_dung_tu_thang)}${it.tam_dung_den_thang ? ` đến ${fmtThang(it.tam_dung_den_thang)}` : ''}`}
+                            >
+                              ⏸ Tạm dừng
+                            </span>
+                          )}
+                        </div>
                         <div className="t2 text-slate-400 truncate max-w-[140px]" title={`${it.model} · ${it.ten_khach_hang}`}>
                           {it.model || it.ten_khach_hang || '—'}
                         </div>
