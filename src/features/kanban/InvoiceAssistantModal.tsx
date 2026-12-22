@@ -756,9 +756,9 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                           <th className="px-2.5 py-2.5">Tên hàng trên hóa đơn</th>
                           <th className="px-2 py-2.5 text-center w-14">SL</th>
                           <th className="px-2 py-2.5 text-center w-20">ĐVT</th>
-                          <th className="px-2.5 py-2.5 text-right w-40">Đơn giá trước VAT</th>
+                          <th className="px-2.5 py-2.5 text-right w-28">Đơn giá trước VAT</th>
                           <th className="px-2 py-2.5 text-center w-14">VAT</th>
-                          <th className="px-2.5 py-2.5 text-right w-40 bg-blue-50/80 text-blue-700 leading-tight">
+                          <th className="px-2.5 py-2.5 text-right w-28 bg-blue-50/80 text-blue-700 leading-tight">
                             {afterVatMode === 'unit' ? (
                               <>★ Đơn giá<br /><span className="normal-case font-semibold">(sau VAT)</span></>
                             ) : (
@@ -805,11 +805,12 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                                 </div>
                               </td>
                               <td className="px-2 py-2">
-                                <Input
+                                <textarea
                                   value={r.ten_hang}
-                                  onChange={e => updateTen(i, e.target.value)}
+                                  onChange={e => updateTen(i, e.target.value.replace(/\n/g, ' '))}
                                   placeholder="Tên hàng trên hóa đơn"
-                                  className={`h-8 bg-white text-xs ${!r.ten_hang.trim() ? 'border-rose-400' : ''}`}
+                                  rows={1}
+                                  className={`w-full min-h-8 rounded-md border bg-white px-2.5 py-1.5 text-xs leading-snug resize-none [field-sizing:content] break-words focus:outline-none focus:ring-2 focus:ring-blue-500 ${!r.ten_hang.trim() ? 'border-rose-400' : 'border-slate-200'}`}
                                 />
                                 <div className="flex items-center gap-2 mt-1 t3 text-slate-400 flex-wrap">
                                   <span className="font-mono">Mã: {r.ma_hang}</span>
