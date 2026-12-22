@@ -119,14 +119,14 @@ function DonCard({
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-3">
       <div className="flex items-start justify-between gap-2">
-        <div className="font-semibold text-slate-800 text-sm">{d.soct_users?.full_name || '—'}</div>
+        <div className="font-medium text-slate-800 text-sm">{d.soct_users?.full_name || '—'}</div>
         <div className="flex items-center gap-1.5 shrink-0">
           {status && (
-            <span className={`px-2 py-0.5 rounded t2 font-semibold border ${ttBadge(d.trang_thai)}`}>
+            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${ttBadge(d.trang_thai)}`}>
               {TT_LABEL[d.trang_thai] || d.trang_thai}
             </span>
           )}
-          <span className={`px-2 py-0.5 rounded t2 font-semibold border ${loaiBadge(d.loai)}`}>
+          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${loaiBadge(d.loai)}`}>
             {LOAI_LABEL[d.loai]}
           </span>
         </div>
@@ -395,7 +395,7 @@ export default function NghiPhepDuyet({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h3 className="text-sm font-bold text-slate-700">
+        <h3 className="text-sm font-semibold text-slate-700">
           Đơn chờ duyệt {pending.length > 0 && <span className="ml-1 text-rose-600">({pending.length})</span>}
         </h3>
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -486,21 +486,22 @@ export default function NghiPhepDuyet({
           Không có đơn nào chờ duyệt.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5">
           {pending.map(d => (
-            <DonCard
-              key={d.id}
-              d={d}
-              actionable
-              isAdmin={isAdmin}
-              busy={busy === d.id}
-              onApprove={id => void decide(id, 'duyet')}
-              onOpenReject={item => {
-                setReject(item)
-                setRejectReason('')
-              }}
-              onOpenDelete={item => setDel(item)}
-            />
+            <div key={d.id} className="w-full sm:w-[360px]">
+              <DonCard
+                d={d}
+                actionable
+                isAdmin={isAdmin}
+                busy={busy === d.id}
+                onApprove={id => void decide(id, 'duyet')}
+                onOpenReject={item => {
+                  setReject(item)
+                  setRejectReason('')
+                }}
+                onOpenDelete={item => setDel(item)}
+              />
+            </div>
           ))}
         </div>
       )}
@@ -509,13 +510,13 @@ export default function NghiPhepDuyet({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-baseline gap-2 flex-wrap">
-            <h3 className="text-sm font-bold text-slate-700">
+            <h3 className="text-sm font-semibold text-slate-700">
               Toàn bộ đơn nghỉ ({filteredAll.length}
               {filteredAll.length !== all.length ? `/${all.length}` : ''})
             </h3>
             {totalApprovedDays > 0 && (
               <span className="text-xs text-slate-500">
-                · Đã duyệt: <b className="text-emerald-700">{fmtDays(totalApprovedDays)} ngày</b>
+                · Đã duyệt: <span className="font-medium text-emerald-700">{fmtDays(totalApprovedDays)} ngày</span>
               </span>
             )}
           </div>
@@ -527,7 +528,7 @@ export default function NghiPhepDuyet({
                 onClick={() => setFilter(k)}
                 className={`px-2.5 py-1 rounded-md text-xs transition ${
                   filter === k
-                    ? 'bg-white text-emerald-700 font-bold shadow-sm ring-1 ring-emerald-300'
+                    ? 'bg-white text-emerald-700 font-semibold shadow-sm ring-1 ring-emerald-300'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 font-medium'
                 }`}
               >
@@ -598,18 +599,18 @@ export default function NghiPhepDuyet({
                       const decidedText = fmtDecidedVN(d.decided_at)
                       return (
                         <tr key={d.id} className="hover:bg-slate-50/70 align-top">
-                          <td className="px-3 py-2.5 font-semibold text-slate-800 whitespace-nowrap">
+                          <td className="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">
                             {d.soct_users?.full_name || '—'}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
-                            <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold border ${loaiBadge(d.loai)}`}>
+                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${loaiBadge(d.loai)}`}>
                               {LOAI_LABEL[d.loai]}
                             </span>
                           </td>
                           <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">
                             {moTaKhoang(d.tu_ngay, d.den_ngay, d.buoi)}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                          <td className="px-3 py-2.5 text-right font-medium text-slate-700 tabular-nums whitespace-nowrap">
                             {fmtDays(d.so_ngay)}
                           </td>
                           <td className="px-3 py-2.5 text-slate-600 max-w-xs">
@@ -621,7 +622,7 @@ export default function NghiPhepDuyet({
                             )}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
-                            <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold border ${ttBadge(d.trang_thai)}`}>
+                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${ttBadge(d.trang_thai)}`}>
                               {TT_LABEL[d.trang_thai] || d.trang_thai}
                             </span>
                           </td>
@@ -710,7 +711,7 @@ export default function NghiPhepDuyet({
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[80]">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden">
             <div className="p-5 space-y-3">
-              <h3 className="text-base font-bold text-rose-600 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-rose-600 flex items-center gap-2">
                 <X className="w-5 h-5" /> Từ chối đơn nghỉ
               </h3>
               <p className="text-sm text-slate-600">
@@ -754,7 +755,7 @@ export default function NghiPhepDuyet({
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[80]">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden">
             <div className="p-5 space-y-3">
-              <h3 className="text-base font-bold text-rose-600 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-rose-600 flex items-center gap-2">
                 <Trash2 className="w-5 h-5" /> Xóa đơn nghỉ
               </h3>
               <p className="text-sm text-slate-600">
