@@ -279,68 +279,76 @@ export function ExcelTool({
         </div>
       )}
 
-      {/* Chế độ DIFF (xem trước trước khi ghi) */}
+      {/* Chế độ DIFF: MODAL nổi giữa màn hình (bất kể cuộn ở đâu) */}
       {canImport && parsed && richMode && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 flex-wrap text-xs">
-            <span className="px-2 py-1 rounded bg-emerald-100 text-emerald-700 font-semibold">Tạo mới {summary.new}</span>
-            <span className="px-2 py-1 rounded bg-amber-100 text-amber-700 font-semibold">Cập nhật {summary.update}</span>
-            <span className="px-2 py-1 rounded bg-slate-100 text-slate-500 font-semibold">Không đổi {summary.unchanged}</span>
-            <span className={`px-2 py-1 rounded font-semibold ${hasError ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-400'}`}>Lỗi {summary.error}</span>
-          </div>
-          {hasError && (
-            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-              Có <b>{summary.error}</b> dòng lỗi — <b>không nhập được</b> cho tới khi sửa hết. Mỗi dòng lỗi ghi rõ lý do bên dưới (kèm số hàng Excel).
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center shrink-0">
+              <h3 className="text-base font-bold text-slate-800">Xem trước nhập Excel</h3>
+              <button onClick={() => setParsed(null)} className="text-slate-400 hover:text-slate-600 text-xl leading-none">✕</button>
             </div>
-          )}
-          <div className="flex items-center gap-3 flex-wrap">
-            <Button onClick={doImport} disabled={importing || hasError || (summary.new + summary.update === 0)} className="bg-emerald-600 hover:bg-emerald-700 h-9">
-              {importing ? 'Đang nhập...' : `Xác nhận nhập (${summary.new + summary.update} dòng ghi)`}
-            </Button>
-            <button onClick={() => setParsed(null)} className="text-xs text-slate-500 hover:underline">Hủy</button>
-            {summary.new + summary.update === 0 && !hasError && <span className="text-xs text-slate-400">Không có gì để ghi (mọi dòng không đổi).</span>}
-          </div>
-          <div className="border border-slate-200 rounded-lg overflow-hidden max-h-[28rem] overflow-y-auto">
-            <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-100 text-slate-600 font-medium sticky top-0 border-b border-slate-200">
-                <tr>
-                  <th className="px-2 py-2 whitespace-nowrap">Hàng</th>
-                  <th className="px-2 py-2 whitespace-nowrap">Trạng thái</th>
-                  {columns.map(c => <th key={c.key} className="px-3 py-2 whitespace-nowrap">{c.header}</th>)}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {diags.slice(0, 200).map((d, i) => {
-                  const key = String(d.row[matchKey!] ?? '').trim().toLowerCase()
-                  const existing = key ? existingByKey.get(key) : undefined
-                  return (
-                    <tr key={i} className={ROW_BG[d.status]}>
-                      <td className="px-2 py-2 text-slate-400 font-mono align-top">{d.excelRow}</td>
-                      <td className="px-2 py-2 align-top">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${STATUS_BADGE[d.status].cls}`}>{STATUS_BADGE[d.status].label}</span>
-                        {d.status === 'error' && <div className="mt-1 text-[11px] text-red-600 leading-tight max-w-[180px]">{d.errors.join('; ')}</div>}
-                      </td>
-                      {columns.map(c => {
-                        const isChanged = d.changed.has(c.key)
-                        const newText = cellText(d.row, c)
-                        if (d.status === 'update' && isChanged) {
-                          const oldText = existing ? dispVal(existing[c.key], c) : ''
-                          return (
-                            <td key={c.key} className="px-3 py-2 align-top whitespace-nowrap">
-                              {oldText && <span className="text-slate-400 line-through mr-1">{oldText}</span>}
-                              <span className="text-amber-700 font-semibold">{newText || '∅'}</span>
-                            </td>
-                          )
-                        }
-                        return <td key={c.key} className={`px-3 py-2 align-top ${d.status === 'unchanged' ? 'text-slate-400' : ''}`}>{newText}</td>
-                      })}
+            <div className="p-4 overflow-y-auto space-y-3">
+              <div className="flex items-center gap-2 flex-wrap text-xs">
+                <span className="px-2 py-1 rounded bg-emerald-100 text-emerald-700 font-semibold">Tạo mới {summary.new}</span>
+                <span className="px-2 py-1 rounded bg-amber-100 text-amber-700 font-semibold">Cập nhật {summary.update}</span>
+                <span className="px-2 py-1 rounded bg-slate-100 text-slate-500 font-semibold">Không đổi {summary.unchanged}</span>
+                <span className={`px-2 py-1 rounded font-semibold ${hasError ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-400'}`}>Lỗi {summary.error}</span>
+              </div>
+              {hasError && (
+                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                  Có <b>{summary.error}</b> dòng lỗi — <b>không nhập được</b> cho tới khi sửa hết. Mỗi dòng lỗi ghi rõ lý do (kèm số hàng Excel).
+                </div>
+              )}
+              <div className="border border-slate-200 rounded-lg overflow-auto">
+                <table className="w-full text-left text-xs text-slate-600">
+                  <thead className="bg-slate-100 text-slate-600 font-medium sticky top-0 border-b border-slate-200">
+                    <tr>
+                      <th className="px-2 py-2 whitespace-nowrap">Hàng</th>
+                      <th className="px-2 py-2 whitespace-nowrap">Trạng thái</th>
+                      {columns.map(c => <th key={c.key} className="px-3 py-2 whitespace-nowrap">{c.header}</th>)}
                     </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {diags.slice(0, 200).map((d, i) => {
+                      const key = String(d.row[matchKey!] ?? '').trim().toLowerCase()
+                      const existing = key ? existingByKey.get(key) : undefined
+                      return (
+                        <tr key={i} className={ROW_BG[d.status]}>
+                          <td className="px-2 py-2 text-slate-400 font-mono align-top">{d.excelRow}</td>
+                          <td className="px-2 py-2 align-top">
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${STATUS_BADGE[d.status].cls}`}>{STATUS_BADGE[d.status].label}</span>
+                            {d.status === 'error' && <div className="mt-1 text-[11px] text-red-600 leading-tight max-w-[180px]">{d.errors.join('; ')}</div>}
+                          </td>
+                          {columns.map(c => {
+                            const isChanged = d.changed.has(c.key)
+                            const newText = cellText(d.row, c)
+                            if (d.status === 'update' && isChanged) {
+                              const oldText = existing ? dispVal(existing[c.key], c) : ''
+                              return (
+                                <td key={c.key} className="px-3 py-2 align-top whitespace-nowrap">
+                                  {oldText && <span className="text-slate-400 line-through mr-1">{oldText}</span>}
+                                  <span className="text-amber-700 font-semibold">{newText || '∅'}</span>
+                                </td>
+                              )
+                            }
+                            return <td key={c.key} className={`px-3 py-2 align-top ${d.status === 'unchanged' ? 'text-slate-400' : ''}`}>{newText}</td>
+                          })}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {diags.length > 200 && <p className="text-xs text-slate-400">Xem trước 200/{diags.length} dòng đầu.</p>}
+            </div>
+            <div className="p-3 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
+              {summary.new + summary.update === 0 && !hasError && <span className="text-xs text-slate-400 mr-auto">Không có gì để ghi (mọi dòng không đổi).</span>}
+              <button onClick={() => setParsed(null)} className="h-9 px-4 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">Hủy</button>
+              <Button onClick={doImport} disabled={importing || hasError || (summary.new + summary.update === 0)} className="bg-emerald-600 hover:bg-emerald-700 h-9">
+                {importing ? 'Đang nhập...' : `Xác nhận nhập (${summary.new + summary.update} dòng ghi)`}
+              </Button>
+            </div>
           </div>
-          {diags.length > 200 && <p className="text-xs text-slate-400">Xem trước 200/{diags.length} dòng đầu.</p>}
         </div>
       )}
     </div>

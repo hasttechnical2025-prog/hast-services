@@ -119,7 +119,7 @@ function KhachHangContent() {
       {active === 'diem-may' && canDiemMay && (loading && customers.length === 0 ? (
         <BoxLoading label="Đang tải khách hàng..." />
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-3">
           <CustomerListTool
             customers={customers}
             loaiHdOptions={loaiHdOptions}
@@ -128,39 +128,37 @@ function KhachHangContent() {
             onUpdateSuccess={refetchCustomers}
             showNotification={notify}
             isAdmin={isAdmin}
+            toolbarExtra={
+              <ExcelTool
+                rows={customers}
+                filename="khach-hang"
+                endpoint="/api/admin/khach-hang/bulk"
+                payloadKey="customers"
+                unit="khách hàng"
+                requiredKeys={['ma_may', 'ten_khach_hang', 'dia_chi']}
+                columns={EXCEL_COLS}
+                onSuccess={refetchCustomers}
+                showNotification={notify}
+                exportLabel="Xuất DS khách hàng"
+                canImport={isAdmin}
+                matchKey="ma_may"
+                validateRow={validateCustomerRow}
+                ignoreDiffKeys={ignoreDiffCustomer}
+              />
+            }
           />
-          <div className="border border-slate-200 rounded-lg p-6 bg-white">
-            <h3 className="text-lg font-semibold text-slate-700 mb-2">
-              {isAdmin ? 'Nhập / Xuất khách hàng (Excel)' : 'Xuất danh sách khách hàng (Excel)'}
-            </h3>
-            {isAdmin ? (
-              <p className="text-sm text-slate-500 mb-4">
-                Import <b>cập nhật theo Mã máy</b> — không xóa khách cũ, giữ nguyên lịch sử. Với máy <b>HĐBT / MF</b>, import tự động <b>giữ nguyên</b> ngày hết hạn &amp; lịch bảo trì đang quản lý tại <b>Theo dõi máy › Bảo trì</b>.<br />
-                <b>Cột:</b> Mã máy | Serial | Tên khách hàng | Địa chỉ | Nơi đặt máy | Mã số thuế | Email nhận HĐ | Mã khách cụm | Model | Hãng | Km | Loại HĐ | Ngày hết hạn HĐBT (DD/MM/YYYY) | Tháng bảo trì | Bắt đầu từ tháng (MM/YYYY) | Tạm dừng từ tháng (MM/YYYY) | Ghi chú bảo trì.<br />
-                <span className="text-xs text-slate-400"><b>Km</b> trống = tự tính từ địa chỉ. File mẫu cũ thiếu cột tùy chọn vẫn nhập an toàn, không ghi đè dữ liệu hiện có.</span>
-              </p>
-            ) : (
-              <p className="text-sm text-slate-500 mb-4">
-                Xuất toàn bộ danh sách điểm máy (gồm Mã máy, Serial, Tên, Địa chỉ, Nơi đặt máy, MST, Email nhận HĐ, Mã khách cụm, Model, Hãng, Km, Loại HĐ &amp; lịch bảo trì) ra file Excel.
-              </p>
-            )}
-            <ExcelTool
-              rows={customers}
-              filename="khach-hang"
-              endpoint="/api/admin/khach-hang/bulk"
-              payloadKey="customers"
-              unit="khách hàng"
-              requiredKeys={['ma_may', 'ten_khach_hang', 'dia_chi']}
-              columns={EXCEL_COLS}
-              onSuccess={refetchCustomers}
-              showNotification={notify}
-              exportLabel="Xuất DS khách hàng"
-              canImport={isAdmin}
-              matchKey="ma_may"
-              validateRow={validateCustomerRow}
-              ignoreDiffKeys={ignoreDiffCustomer}
-            />
-          </div>
+          {isAdmin && (
+            <div className="text-sm text-slate-500">
+              <b>Import cập nhật theo Mã máy</b> — không xóa khách cũ, giữ nguyên lịch sử; máy <b>HĐBT / MF</b> giữ nguyên ngày hết hạn &amp; lịch bảo trì.
+              <details className="mt-1">
+                <summary className="cursor-pointer text-xs text-blue-600 hover:underline inline-flex items-center gap-1 select-none">Định dạng cột</summary>
+                <div className="mt-1 text-xs text-slate-400 leading-relaxed">
+                  Mã máy · Serial · Tên khách hàng · Địa chỉ · Nơi đặt máy · Mã số thuế · Email nhận HĐ · Mã khách cụm · Model · Hãng · Km · Loại HĐ · Ngày hết hạn HĐBT (DD/MM/YYYY) · Tháng bảo trì · Bắt đầu từ tháng (MM/YYYY) · Tạm dừng từ tháng (MM/YYYY) · Ghi chú bảo trì.<br />
+                  <b>Km</b> trống = tự tính từ địa chỉ. File mẫu cũ thiếu cột tùy chọn vẫn nhập an toàn, không ghi đè dữ liệu hiện có.
+                </div>
+              </details>
+            </div>
+          )}
         </div>
       ))}
 

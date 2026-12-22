@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, useDeferredValue } from 'react'
+import { useState, useEffect, useMemo, useDeferredValue, type ReactNode } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Users, Plus, ChevronUp, ChevronDown, PenSquare, MapPin, Printer, FileText, ExternalLink, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -9,7 +9,7 @@ import { ClusterCombobox } from '@/components/ClusterCombobox'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { hdbtStatus, hdExpiryBucket } from '@/lib/hd-status'
 import { LOAI_HD_BAO_TRI, fmtThang, moTaLichBaoTri, todayIsoVN } from '@/lib/bao-tri'
-import { usePaged, ListFrame, useColView, ColumnMenu, SearchInput, fmtDate, normVi, type ColDef } from '@/ui'
+import { usePaged, ListFrame, SearchInput, fmtDate, normVi } from '@/ui'
 
 export interface CustomerClusterRef {
   ten_khach_hang?: string | null
@@ -71,19 +71,6 @@ interface HdbtApiRow {
   soct_hdbt_may?: Array<{ id_khach_hang: string; thang_bao_tri?: string | null }> | null
 }
 
-const CUSTOMER_COLS: ColDef[] = [
-  { key: 'ma_may', label: 'Mã máy', locked: true },
-  { key: 'serial', label: 'Serial' },
-  { key: 'ten', label: 'Tên khách hàng', locked: true },
-  { key: 'model', label: 'Model' },
-  { key: 'hang', label: 'Hãng' },
-  { key: 'km', label: 'KM' },
-  { key: 'loai_hd', label: 'Loại HĐ' },
-  { key: 'het_han', label: 'Hết hạn hợp đồng' },
-  { key: 'lich_bt', label: 'Lịch bảo trì' },
-  { key: 'sua', label: 'Sửa', locked: true },
-]
-
 const HD_FILTERS = ['all', 'has', 'expiring', 'expired']
 
 const EMPTY_CUSTOMER: EditingCustomer = {
@@ -115,6 +102,7 @@ export function CustomerListTool({
   onUpdateSuccess,
   showNotification,
   isAdmin = false,
+  toolbarExtra,
 }: {
   customers: CustomerItem[]
   loaiHdOptions: string[]
@@ -123,9 +111,9 @@ export function CustomerListTool({
   onUpdateSuccess: () => void
   showNotification: (type: 'success' | 'error', msg: string) => void
   isAdmin?: boolean
+  toolbarExtra?: ReactNode
 }) {
   const router = useRouter()
-  const col = useColView('customers', CUSTOMER_COLS)
   const { confirm, confirmNode } = useConfirm()
 
   // Chuông "HĐBT/thuê sắp hết hạn" điều hướng tới đây kèm ?hd=expiring -> mở sẵn bộ lọc; đổi ?hd= khi đang ở trang tự đồng bộ.
@@ -482,27 +470,28 @@ export function CustomerListTool({
               )}
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <Button onClick={() => setEditing({ ...EMPTY_CUSTOMER })} className="gap-1 bg-blue-600 hover:bg-blue-700 h-9 px-3 text-xs font-semibold whitespace-nowrap">
               <Plus className="w-4 h-4" /> Thêm mới
             </Button>
-            <ColumnMenu view={col} />
+            {toolbarExtra && <div className="h-6 w-px bg-slate-200" />}
+            {toolbarExtra}
           </div>
         </div>
       }>
         <table className="w-full text-left text-sm text-slate-600">
           <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide border-b border-slate-200 shadow-sm">
             <tr>
-              {col.show('ma_may') && <th onClick={() => handleSort('ma_may')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'ma_may' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Mã máy{sortField === 'ma_may' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
-              {col.show('serial') && <th onClick={() => handleSort('serial')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'serial' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Serial{sortField === 'serial' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
-              {col.show('ten') && <th onClick={() => handleSort('ten')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'ten' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Khách hàng{sortField === 'ten' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
-              {col.show('model') && <th onClick={() => handleSort('model')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'model' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Model{sortField === 'model' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
-              {col.show('hang') && <th onClick={() => handleSort('hang')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'hang' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Hãng{sortField === 'hang' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
-              {col.show('km') && <th onClick={() => handleSort('km')} className={`px-4 py-3 font-semibold text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'km' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center justify-center gap-1">KM{sortField === 'km' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
-              {col.show('loai_hd') && <th onClick={() => handleSort('loai_hd')} className={`px-4 py-3 font-semibold text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'loai_hd' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center justify-center gap-1">Loại HĐ{sortField === 'loai_hd' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
-              {col.show('het_han') && <th onClick={() => handleSort('het_han')} className={`px-4 py-3 font-semibold text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'het_han' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center justify-center gap-1">Hết hạn hợp đồng{sortField === 'het_han' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
-              {col.show('lich_bt') && <th onClick={() => handleSort('lich_bt')} className={`px-4 py-3 font-semibold text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'lich_bt' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center justify-center gap-1">Lịch bảo trì{sortField === 'lich_bt' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
-              {col.show('sua') && <th className="px-4 py-3 font-semibold text-center w-20">Thao tác</th>}
+              {<th onClick={() => handleSort('ma_may')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'ma_may' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Mã máy{sortField === 'ma_may' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
+              {<th onClick={() => handleSort('serial')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'serial' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Serial{sortField === 'serial' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
+              {<th onClick={() => handleSort('ten')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'ten' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Khách hàng{sortField === 'ten' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
+              {<th onClick={() => handleSort('model')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'model' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Model{sortField === 'model' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
+              {<th onClick={() => handleSort('hang')} className={`px-4 py-3 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'hang' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center gap-1">Hãng{sortField === 'hang' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
+              {<th onClick={() => handleSort('km')} className={`px-4 py-3 font-semibold text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'km' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center justify-center gap-1">KM{sortField === 'km' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
+              {<th onClick={() => handleSort('loai_hd')} className={`px-4 py-3 font-semibold text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'loai_hd' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center justify-center gap-1">Loại HĐ{sortField === 'loai_hd' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
+              {<th onClick={() => handleSort('het_han')} className={`px-4 py-3 font-semibold text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'het_han' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center justify-center gap-1">Hết hạn hợp đồng{sortField === 'het_han' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
+              {<th onClick={() => handleSort('lich_bt')} className={`px-4 py-3 font-semibold text-center cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'lich_bt' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}><div className="flex items-center justify-center gap-1">Lịch bảo trì{sortField === 'lich_bt' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}</div></th>}
+              {<th className="px-4 py-3 font-semibold text-center w-20">Thao tác</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -514,21 +503,21 @@ export function CustomerListTool({
               const hd = hdbtStatus(c.ngay_het_han_hdbt, todayIso)
               return (
                 <tr key={c.id} id={'kh-' + c.id} className={`transition-colors ${highlightCust === c.id ? 'bg-amber-100' : 'hover:bg-slate-50'}`}>
-                  {col.show('ma_may') && <td className="px-4 py-3 font-mono font-medium text-slate-700">{c.ma_may || <span className="text-slate-400 italic">—</span>}</td>}
-                  {col.show('serial') && <td className="px-4 py-3 font-mono text-slate-500">{c.serial || <span className="text-slate-400 italic">—</span>}</td>}
-                  {col.show('ten') && (() => {
+                  {<td className="px-4 py-3 font-mono font-medium text-slate-700">{c.ma_may || <span className="text-slate-400 italic">—</span>}</td>}
+                  {<td className="px-4 py-3 font-mono text-slate-500">{c.serial || <span className="text-slate-400 italic">—</span>}</td>}
+                  {(() => {
                     // Hiển thị NƠI ĐẶT MÁY (KTV đến); trống thì rơi về Địa chỉ (hóa đơn).
                     const noiDat = (c.vi_tri_dat_may || '').trim() || c.dia_chi || ''
                     return <td className="px-4 py-3 font-medium text-slate-800">{c.ten_khach_hang}<div className="text-xs text-slate-400 font-normal truncate max-w-xs" title={noiDat}>{noiDat}</div></td>
                   })()}
-                  {col.show('model') && <td className="px-4 py-3">{c.model || <span className="text-slate-400 italic">—</span>}</td>}
-                  {col.show('hang') && <td className="px-4 py-3">{c.hang || <span className="text-slate-400 italic">—</span>}</td>}
-                  {col.show('km') && <td className="px-4 py-3 text-center whitespace-nowrap">{c.km_mac_dinh != null ? `${Number(c.km_mac_dinh).toLocaleString('vi-VN')}` : '—'}</td>}
-                  {col.show('loai_hd') && <td className="px-4 py-3 text-center">{c.loai_hd || <span className="text-slate-300">—</span>}</td>}
-                  {col.show('het_han') && <td className="px-4 py-3 text-center whitespace-nowrap">
+                  {<td className="px-4 py-3">{c.model || <span className="text-slate-400 italic">—</span>}</td>}
+                  {<td className="px-4 py-3">{c.hang || <span className="text-slate-400 italic">—</span>}</td>}
+                  {<td className="px-4 py-3 text-center whitespace-nowrap">{c.km_mac_dinh != null ? `${Number(c.km_mac_dinh).toLocaleString('vi-VN')}` : '—'}</td>}
+                  {<td className="px-4 py-3 text-center">{c.loai_hd || <span className="text-slate-300">—</span>}</td>}
+                  {<td className="px-4 py-3 text-center whitespace-nowrap">
                     {hd ? <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${hd.cls}`} title={hd.note}>{hd.label}</span> : <span className="text-slate-300">—</span>}
                   </td>}
-                  {col.show('lich_bt') && <td className="px-4 py-3 text-center whitespace-nowrap">
+                  {<td className="px-4 py-3 text-center whitespace-nowrap">
                     {!LOAI_HD_BAO_TRI.includes(String(c.loai_hd || '').trim())
                       ? <span className="text-slate-300">—</span>
                       : c.tam_hoan_cum_tu_thang
@@ -540,7 +529,7 @@ export function CustomerListTool({
                               {c.bat_dau_tu_thang && <span className="text-slate-400"> · từ {fmtThang(c.bat_dau_tu_thang)}</span>}
                             </span>}
                   </td>}
-                  {col.show('sua') && <td className="px-4 py-3 text-center">
+                  {<td className="px-4 py-3 text-center">
                     <button onClick={() => setEditing({ ...c, ngay_het_han_hdbt: c.ngay_het_han_hdbt || '' })} className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition"><PenSquare className="w-4 h-4" /></button>
                   </td>}
                 </tr>
