@@ -1,5 +1,5 @@
 'use client'
-import { useState, Suspense } from 'react'
+import { useState, useEffect, useCallback, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useToast, fmtDate, BoxLoading } from '@/ui'
 import { useShared } from '@/features/_shell/SharedDataProvider'
@@ -7,7 +7,10 @@ import { useSession } from '@/features/_shell/SessionProvider'
 import { CustomerListTool } from '@/features/quan-ly/CustomerListTool'
 import { KhachCumTool } from '@/features/quan-ly/KhachCumTool'
 import { ExcelTool, type ExcelCol } from '@/features/kho-hang/ExcelTool'
-import { fmtThang, parseThangBaoTri, formatThangBaoTri } from '@/lib/bao-tri'
+import { fmtThang, parseThangBaoTri, formatThangBaoTri, LOAI_HD_BAO_TRI } from '@/lib/bao-tri'
+
+// Cột bảo trì mà bulk import KHÔNG ghi đè cho máy HĐBT/MF (giữ mirror từ Hợp đồng) -> bỏ khỏi diff để không báo đổi ảo.
+const BAO_TRI_KEYS = ['ngay_het_han_hdbt', 'thang_bao_tri', 'bat_dau_tu_thang', 'tam_dung_tu_thang', 'tam_dung_den_thang', 'ghi_chu_bao_tri']
 
 // Quản lý › Khách hàng — gộp "Điểm máy" (CustomerListTool + Excel) và "Khách cụm" (KhachCumTool)
 // vào 1 mục, 2 tab con sticky. Gating từng tab theo quyền khach_hang / khach_cum.
@@ -66,6 +69,32 @@ function KhachHangContent() {
   const hdbtCanhBaoThang = parseInt(config?.hdbt_canh_bao_thang || '2', 10) || 2
   const loaiHdOptions = dmOptions('loai_hd', ['HĐBT', 'MF'])
   const hangOptions = dmOptions('hang', ['Konica', 'Fuji', 'Khác'])
+
+  // Nạp mã cụm hợp lệ để validate import phía client (server vẫn validate lại).
+  const [validCum, setValidCum] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    let ok = true
+    fetch('/api/admin/khach-cum?lite=1').then(r => r.ok ? r.json() : null)
+      .then((j: { data?: { ma_khach_hang: string }[] } | null) => { if (ok && j?.data) setValidCum(new Set(j.data.map(c => c.ma_khach_hang))) })
+      .catch(() => {})
+    return () => { ok = false }
+  }, [])
+
+  // Validate từng dòng import: HĐBT/MF bắt buộc cụm + cụm phải tồn tại (required ma_may/tên/địa chỉ do ExcelTool lo).
+  const validateCustomerRow = useCallback((r: Record<string, unknown>): string[] => {
+    const errs: string[] = []
+    const loai = String(r.loai_hd ?? '').trim()
+    const cum = String(r.ma_khach_cum ?? '').trim()
+    if (LOAI_HD_BAO_TRI.includes(loai) && !cum) errs.push('HĐBT/MF cần Mã khách cụm')
+    if (cum && validCum.size > 0 && !validCum.has(cum)) errs.push(`Cụm "${cum}" chưa tồn tại`)
+    return errs
+  }, [validCum])
+
+  const ignoreDiffCustomer = useCallback((row: Record<string, unknown>, existing: Record<string, unknown> | undefined): string[] => {
+    const nextLoai = String(row.loai_hd ?? existing?.loai_hd ?? '').trim()
+    const curLoai = String(existing?.loai_hd ?? '').trim()
+    return (LOAI_HD_BAO_TRI.includes(nextLoai) || LOAI_HD_BAO_TRI.includes(curLoai)) ? BAO_TRI_KEYS : []
+  }, [])
 
   return (
     <div className="space-y-4">
@@ -127,6 +156,9 @@ function KhachHangContent() {
               showNotification={notify}
               exportLabel="Xuất DS khách hàng"
               canImport={isAdmin}
+              matchKey="ma_may"
+              validateRow={validateCustomerRow}
+              ignoreDiffKeys={ignoreDiffCustomer}
             />
           </div>
         </div>

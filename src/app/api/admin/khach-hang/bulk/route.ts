@@ -119,6 +119,24 @@ export async function POST(request: Request) {
       if (r.ma_may) existingByMa.set(r.ma_may.toLowerCase(), r)
     }
 
+    // HĐBT/MF bắt buộc gắn Khách cụm: chặn máy bảo trì MỚI không có cụm, hoặc file XÓA cụm máy bảo trì.
+    const thieuCum: string[] = []
+    for (const c of uniqueInputs) {
+      const existing = existingByMa.get(String(c.ma_may).toLowerCase())
+      const effLoai = String(c.loai_hd ?? existing?.loai_hd ?? '').trim()
+      if (!LOAI_HD_BAO_TRI.includes(effLoai)) continue
+      const cumProvided = c.ma_khach_cum !== undefined
+      const cumVal = String(c.ma_khach_cum ?? '').trim()
+      if (!existing) { if (!cumVal) thieuCum.push(String(c.ma_may)) }   // máy mới bảo trì phải có cụm
+      else if (cumProvided && !cumVal) thieuCum.push(String(c.ma_may)) // file để trống cụm -> sẽ xóa cụm máy bảo trì
+    }
+    if (thieuCum.length > 0) {
+      return NextResponse.json(
+        { error: `Máy HĐBT/MF bắt buộc gắn Khách cụm — thiếu cụm ở: ${thieuCum.slice(0, 8).join(', ')}${thieuCum.length > 8 ? '…' : ''}` },
+        { status: 400 }
+      )
+    }
+
     // Kiểm tra trùng serial với điểm máy KHÁC trong DB
     if (incomingSerials.length > 0) {
       const allSerialRows = await selectAll<{ id: string; ma_may: string | null; serial: string | null; ten_khach_hang: string | null }>((from, to) =>
