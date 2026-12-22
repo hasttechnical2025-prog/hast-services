@@ -65,9 +65,15 @@ export default function ThueCpcModule({
     setCounterThang(v)
   }, [])
 
-  // Đồng bộ URL khi bấm chuông lúc đang đứng trên trang
-  const resolvedParam = resolveTabParam(rawParam)
-  const effectiveSub = resolvedParam && resolvedParam !== sub ? resolvedParam : sub
+  // Tab đang mở lấy `sub` làm nguồn chân lý (click đổi ngay, không phụ thuộc router.replace).
+  // Đồng bộ NGƯỢC từ URL khi URL đổi từ bên ngoài (bấm chuông) — mẫu "điều chỉnh state khi prop
+  // đổi" ngay trong render của React (react.dev/learn/you-might-not-need-an-effect).
+  const [prevRaw, setPrevRaw] = useState(rawParam)
+  if (rawParam !== prevRaw) {
+    setPrevRaw(rawParam)
+    const p = resolveTabParam(rawParam)
+    if (p && p !== sub) setSub(p)
+  }
 
   const switchTab = (next: SubKey) => {
     setSub(next)
@@ -83,7 +89,7 @@ export default function ThueCpcModule({
     ['don_gia', 'Danh sách máy & HĐ khung', canS('don_gia')],
   ]
   const tabs = allTabs.filter(([, , ok]) => ok)
-  const active: SubKey = tabs.some(([k]) => k === effectiveSub) ? effectiveSub : tabs[0]?.[0] ?? 'counter'
+  const active: SubKey = tabs.some(([k]) => k === sub) ? sub : tabs[0]?.[0] ?? 'counter'
 
   // Khi chưa tự đổi kỳ, lấy mặc định theo counter_chuyen_ky_ngay; khi đã tự chọn giữ nguyên
   const activeThang = thangTouched ? counterThang : defaultBillingMonthVN(chuyenKyNgay)
