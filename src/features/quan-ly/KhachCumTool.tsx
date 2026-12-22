@@ -583,9 +583,9 @@ export function KhachCumTool({
         <table className="w-full table-fixed text-sm text-slate-600">
           <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide border-b border-slate-200">
             <tr>
-              {thCum('ma', 'Mã khách', 'w-[13%]')}
-              {thCum('ten', 'Tên khách', 'w-[22%]')}
-              {thCum('dia_chi', 'Địa chỉ hóa đơn', 'w-[27%]')}
+              {thCum('ma', 'Mã khách', 'w-[7%]')}
+              {thCum('ten', 'Tên khách', 'w-[24%]')}
+              {thCum('dia_chi', 'Địa chỉ hóa đơn', 'w-[31%]')}
               {thCum('email', 'Email hóa đơn', 'w-[20%]')}
               {thCum('so_may', 'Số máy', 'w-[9%]')}
               <th className="px-3 py-2.5 text-center w-[9%]">Thao tác</th>
