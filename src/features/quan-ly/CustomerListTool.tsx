@@ -141,6 +141,8 @@ export function CustomerListTool({
   const [editing, setEditing] = useState<EditingCustomer | null>(null)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  // Đổi mã điểm máy có cascade (chuẩn hóa mã tạm -> mã chuẩn), admin-only
+  const [renameModal, setRenameModal] = useState<{ old: string; val: string; busy: boolean; result: { tong_dong: number; chi_tiet: { bang: string; so_dong: number }[] } | null } | null>(null)
   const [highlightCust, setHighlightCust] = useState('')
   const [clusters, setClusters] = useState<ClusterLite[]>([])
   const [hdbtCache, setHdbtCache] = useState<{ custId: string; info: ActiveHdbtInfo | null } | null>(null)
@@ -279,6 +281,29 @@ export function CustomerListTool({
     onUpdateSuccess()
   }
 
+  // Đổi mã điểm máy có CASCADE qua RPC doi_ma_may (đồng bộ ma_may trên mọi bảng soct_*). Admin-only.
+  const handleRename = async () => {
+    if (!renameModal) return
+    const maMoi = renameModal.val.trim()
+    if (!maMoi || maMoi === renameModal.old) { showNotification('error', 'Nhập mã mới khác mã cũ.'); return }
+    setRenameModal({ ...renameModal, busy: true })
+    try {
+      const res = await fetch('/api/admin/khach-hang/doi-ma', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ old: renameModal.old, new: maMoi }),
+      })
+      const j = await res.json().catch(() => ({})) as { data?: { tong_dong?: number; chi_tiet?: { bang: string; so_dong: number }[] }; error?: string }
+      if (res.ok) {
+        setRenameModal({ old: renameModal.old, val: maMoi, busy: false, result: { tong_dong: j.data?.tong_dong ?? 0, chi_tiet: j.data?.chi_tiet ?? [] } })
+        setEditing(prev => prev ? { ...prev, ma_may: maMoi } : prev)
+        onUpdateSuccess()
+      } else {
+        showNotification('error', j.error || 'Không đổi được mã điểm máy')
+        setRenameModal({ ...renameModal, busy: false })
+      }
+    } catch { showNotification('error', 'Lỗi kết nối!'); setRenameModal(r => r ? { ...r, busy: false } : null) }
+  }
+
   const handleDelete = async () => {
     if (!isAdmin || !editing?.id) return
     const label = [editing.ma_may, editing.ten_khach_hang].filter(Boolean).join(' — ') || 'điểm máy này'
@@ -366,6 +391,62 @@ export function CustomerListTool({
   return (
     <div className="space-y-3">
       {confirmNode}
+
+      {/* Modal Đổi mã điểm máy (cascade) — admin-only */}
+      {renameModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[80]">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center">
+              <h3 className="text-base font-bold text-slate-800">Đổi mã điểm máy (chuẩn hóa)</h3>
+              <button onClick={() => setRenameModal(null)} className="text-slate-400 hover:text-slate-600 text-xl leading-none">✕</button>
+            </div>
+            {!renameModal.result ? (
+              <div className="p-4 space-y-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-600">Mã hiện tại</label>
+                  <Input value={renameModal.old} readOnly className="bg-slate-50 font-mono text-slate-600 h-9" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-600">Mã mới (chuẩn) <span className="text-red-500">*</span></label>
+                  <Input value={renameModal.val} onChange={e => setRenameModal(r => r ? { ...r, val: e.target.value } : r)} placeholder="VD: mã máy chuẩn hóa" className="bg-white font-mono h-9" />
+                </div>
+                <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2 leading-relaxed">
+                  Giữ nguyên điểm máy, chỉ đổi mã và <b>đồng bộ toàn bộ</b> (phiếu công tác, sổ bảo trì, CSKH, giám định, HĐBT…). Mã mới phải <b>chưa dùng</b> ở điểm máy khác. Nhớ <b>in lại QR / sổ theo dõi</b> vì QR mã hóa theo mã máy.
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button type="button" onClick={() => setRenameModal(null)} className="h-9 px-3 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">Hủy</button>
+                  <button type="button" disabled={renameModal.busy || !renameModal.val.trim() || renameModal.val.trim() === renameModal.old} onClick={handleRename}
+                    className="h-9 px-4 rounded-md bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                    {renameModal.busy ? 'Đang đổi…' : 'Đổi mã (cascade)'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="p-4 space-y-3">
+                <div className="text-sm text-slate-700">
+                  Đã đổi <span className="font-mono font-semibold">{renameModal.old}</span> → <span className="font-mono font-semibold text-blue-700">{renameModal.val}</span>,
+                  đồng bộ <b>{renameModal.result.tong_dong}</b> dòng.
+                </div>
+                {renameModal.result.chi_tiet.length > 0 && (
+                  <div className="max-h-48 overflow-y-auto rounded-md border border-slate-200 divide-y divide-slate-100 text-xs">
+                    {renameModal.result.chi_tiet.map(ct => (
+                      <div key={ct.bang} className="flex justify-between px-3 py-1.5">
+                        <span className="font-mono text-slate-500">{ct.bang}</span>
+                        <span className="font-semibold text-slate-700">{ct.so_dong}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="text-[11px] text-slate-400">Nhớ in lại QR / sổ theo dõi máy nếu máy có sổ in giấy.</div>
+                <div className="flex justify-end pt-1">
+                  <button type="button" onClick={() => setRenameModal(null)} className="h-9 px-4 rounded-md bg-slate-800 text-white text-xs font-semibold hover:bg-slate-900">Đóng</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <ListFrame paged={paged} unit="khách hàng" toolbar={
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex gap-2 w-full sm:w-auto">
@@ -554,12 +635,29 @@ export function CustomerListTool({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Mã máy</label>
-                    <Input value={editing.ma_may || ''} onChange={(e) => setEditing({ ...editing, ma_may: e.target.value })} className={`bg-white h-9 ${dupCust ? 'border-amber-400 focus:ring-amber-400' : ''}`} />
-                    {dupCust && (
-                      <div className="text-xs text-amber-600 flex items-center gap-1 flex-wrap">
-                        ⚠ Trùng mã của: {dupCust.ten_khach_hang}.
-                        <button type="button" onClick={() => viewRow(dupCust.id)} className="underline font-medium">Xem dòng</button>
-                      </div>
+                    {editing.id ? (
+                      // Máy ĐÃ có lịch sử: khóa sửa trực tiếp (chỉ đổi ma_may ở 1 bảng sẽ làm mồ côi lịch sử).
+                      // Đổi mã phải qua nút "Đổi mã…" -> cascade đồng bộ toàn bộ bảng.
+                      <>
+                        <div className="flex items-center gap-2">
+                          <Input value={editing.ma_may || ''} readOnly className="bg-slate-50 font-mono text-slate-600 h-9 flex-1" />
+                          {isAdmin && (
+                            <button type="button" onClick={() => setRenameModal({ old: editing.ma_may || '', val: editing.ma_may || '', busy: false, result: null })}
+                              className="shrink-0 h-9 px-3 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">Đổi mã…</button>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-400">{isAdmin ? 'Mã đã có lịch sử — dùng “Đổi mã…” để chuẩn hóa (đồng bộ phiếu, bảo trì, CSKH, HĐBT…).' : 'Mã đã có lịch sử — chỉ admin đổi được (để đồng bộ toàn bộ).'}</p>
+                      </>
+                    ) : (
+                      <>
+                        <Input value={editing.ma_may || ''} onChange={(e) => setEditing({ ...editing, ma_may: e.target.value })} className={`bg-white h-9 ${dupCust ? 'border-amber-400 focus:ring-amber-400' : ''}`} />
+                        {dupCust && (
+                          <div className="text-xs text-amber-600 flex items-center gap-1 flex-wrap">
+                            ⚠ Trùng mã của: {dupCust.ten_khach_hang}.
+                            <button type="button" onClick={() => viewRow(dupCust.id)} className="underline font-medium">Xem dòng</button>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                   <div className="space-y-1">
