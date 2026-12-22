@@ -699,6 +699,20 @@ export function HdbtEditModal({
       return
     }
 
+    // Xác nhận trước khi TÁI KÝ (tạo kỳ mới + đóng kỳ cũ) — chống lỡ tay ở bước cuối.
+    if (mode === 'renew') {
+      const kyMoi = `${fmtDate(ngayBatDau)} → ${fmtDate(ngayKetThuc)}`
+      const kyCu = initial ? `${fmtDate(initial.ngay_bat_dau)} → ${fmtDate(initial.ngay_ket_thuc)}` : ''
+      const soCu = initial?.so_hddv || '(chưa có số)'
+      const msg =
+        `• Tạo kỳ HĐ MỚI: ${kyMoi} (${items.length} máy).\n` +
+        (dongKyTruoc
+          ? `• Đóng kỳ cũ ${soCu} (${kyCu}) → "Đã kết thúc".`
+          : `• GIỮ kỳ cũ ${soCu} (${kyCu}) vẫn "Còn hạn".`) +
+        `\n\nKỳ cũ KHÔNG bị xóa (giữ nguyên số HĐ, máy & lịch sử bảo trì). Tiếp tục tái ký?`
+      if (!(await confirm(msg, { confirmLabel: 'Tái ký' }))) return
+    }
+
     setSaving(true)
     try {
       const selCum = clusters.find(c => c.ma_khach_hang === maCum)
