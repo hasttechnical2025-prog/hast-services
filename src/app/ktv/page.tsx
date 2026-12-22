@@ -66,6 +66,23 @@ type User = {
   telegram_link_token?: string | null
 }
 
+// Ca máy trong báo cáo ngày (từ /api/ktv/bao-cao) — KTV khai counter / tình trạng / thời gian.
+type ReportJob = {
+  id: string
+  loai_cong_viec?: string | null
+  report?: string | null
+  ma_may?: string | null
+  ket_qua?: string | null
+  counter?: number | string | null
+  ghi_chu_ktv?: string | null
+  so_phut_xu_ly?: number | null
+  bat_dau_luc?: string | null
+  hoan_thanh_luc?: string | null
+  soct_khach_hang?: { ten_khach_hang?: string; model?: string } | null
+}
+// Việc ngoài sổ (khai tay trong báo cáo ngày)
+type ReportExtraJob = { id: string; noi_dung: string }
+
 // Lần gần nhất của mã máy: lần trước làm gì / thay vật tư gì / ghi chú - tình trạng
 type LastCall = {
   ngay: string
@@ -113,7 +130,7 @@ export default function KtvMobileWeb() {
     const d = new Date()
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   })
-  const [reportData, setReportData] = useState<{ da_nop: boolean, thoi_gian_nop: string | null, jobs: any[], extraJobs: any[], ngayNghi: string[], tinhTrangOptions?: string[], choPhepNgay?: number } | null>(null)
+  const [reportData, setReportData] = useState<{ da_nop: boolean, thoi_gian_nop: string | null, jobs: ReportJob[], extraJobs: ReportExtraJob[], ngayNghi: string[], tinhTrangOptions?: string[], choPhepNgay?: number } | null>(null)
   const [extraInput, setExtraInput] = useState("")
   const [submittingReport, setSubmittingReport] = useState(false)
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false)
@@ -150,7 +167,7 @@ export default function KtvMobileWeb() {
         // Nạp dữ liệu các ca máy hiện có vào draftReports để sửa
         const initialDrafts: Record<string, { counter: string, ghi_chu_ktv: string, so_phut: string }> = {}
         if (json.data.jobs) {
-          json.data.jobs.forEach((j: any) => {
+          json.data.jobs.forEach((j: ReportJob) => {
             initialDrafts[j.id] = {
               counter: j.counter != null ? String(j.counter) : "1", // mặc định Số vụ việc = 1
               ghi_chu_ktv: j.ghi_chu_ktv || "",
@@ -463,7 +480,7 @@ export default function KtvMobileWeb() {
     }
   }
 
-  const putInvite = async (jobId: string, payload: any) => {
+  const putInvite = async (jobId: string, payload: Record<string, unknown>) => {
     const res = await fetch('/api/admin/cong-viec', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: jobId, ...payload })
@@ -1709,7 +1726,7 @@ export default function KtvMobileWeb() {
   )
 }
 
-function JobReportCard({ job, readOnly, draftVal, onValueChange, options }: { job: any, readOnly: boolean, draftVal: { counter: string, ghi_chu_ktv: string }, onValueChange: (field: 'counter' | 'ghi_chu_ktv', value: string) => void, options: string[] }) {
+function JobReportCard({ job, readOnly, draftVal, onValueChange, options }: { job: ReportJob, readOnly: boolean, draftVal: { counter: string, ghi_chu_ktv: string }, onValueChange: (field: 'counter' | 'ghi_chu_ktv', value: string) => void, options: string[] }) {
   const tinhTrangOpts = options.length ? options : ['HĐBT', 'Làm giám định', 'Theo dõi thêm', 'Khác'] // fallback nếu admin chưa cấu hình
   return (
     <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">

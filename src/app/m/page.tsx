@@ -17,6 +17,8 @@ import { fmtThoiLuong } from "@/lib/thoi-gian"
 import { thuVN, fmtNgayVN, khoangGio, type OtRow } from "@/lib/ot"
 import { phieuTaoChip, PHIEU_TAO_TONE } from "@/lib/phieu-tao"
 import { haptic } from "@/lib/haptic"
+import type { Job } from "@/features/giao-viec/types"
+import type { SharedCustomer, SharedUser, DanhMucItem } from "@/features/_shell/SharedDataProvider"
 
 const JOBS_TOPIC = "soct_jobs"
 const JOBS_EVENT = "changed"
@@ -45,8 +47,8 @@ export default function OfficeMobile() {
   const [loginForm, setLoginForm] = useState({ username: "", password: "" })
   const [loginLoading, setLoginLoading] = useState(false)
 
-  const [customers, setCustomers] = useState<any[]>([])
-  const [technicians, setTechnicians] = useState<any[]>([])
+  const [customers, setCustomers] = useState<SharedCustomer[]>([])
+  const [technicians, setTechnicians] = useState<SharedUser[]>([])
   const [loaiOptions, setLoaiOptions] = useState<string[]>(DEFAULT_LOAI.filter(l => !EXCLUDE_LOAI.includes(l)))
 
   const fetchData = async () => {
@@ -57,8 +59,8 @@ export default function OfficeMobile() {
       const cj = await c.json(); if (cj.data) setCustomers(cj.data)
       const uj = await u.json(); if (uj.data) setTechnicians(uj.data)
       const dj = await d.json()
-      const dm = Array.isArray(dj.data) ? dj.data : []
-      const list = dm.filter((x: any) => x.nhom === 'loai_cong_viec' && x.active !== false).sort((a: any, b: any) => a.thu_tu - b.thu_tu).map((x: any) => x.gia_tri)
+      const dm: DanhMucItem[] = Array.isArray(dj.data) ? dj.data : []
+      const list = dm.filter(x => x.nhom === 'loai_cong_viec' && x.active !== false).sort((a, b) => a.thu_tu - b.thu_tu).map(x => x.gia_tri)
       setLoaiOptions((list.length ? list : DEFAULT_LOAI).filter((l: string) => !EXCLUDE_LOAI.includes(l)))
     } catch { notify('error', 'Không tải được dữ liệu') }
   }
@@ -228,33 +230,33 @@ export default function OfficeMobile() {
 
 // ── Tab Việc hôm nay (chỉ xem — nắm việc khi đi hiện trường) ────────────
 const STATUS_ORDER = ['Chờ nhận', 'Đã nhận', 'Đang làm', 'Chưa hoàn thành', 'Hoàn thành']
-const statusOf = (j: any) => (j.ktv_id ? (j.ket_qua || 'Đã nhận') : 'Chờ nhận')
+const statusOf = (j: Job) => (j.ktv_id ? (j.ket_qua || 'Đã nhận') : 'Chờ nhận')
 const statusBadge = (s: string) =>
   s === 'Hoàn thành' ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
     : s === 'Đang làm' ? 'bg-blue-50 text-blue-700 border-blue-100'
       : s === 'Chưa hoàn thành' ? 'bg-amber-50 text-amber-700 border-amber-100'
         : s === 'Đã nhận' ? 'bg-violet-50 text-violet-700 border-violet-100'
           : 'bg-slate-100 text-slate-600 border-slate-200'
-const norm = (s: any) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
+const norm = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
 
 function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
   isAdmin: boolean,
   notify: (t: 'success' | 'error', m: string) => void,
-  customers: any[], technicians: any[], loaiOptions: string[],
+  customers: SharedCustomer[], technicians: SharedUser[], loaiOptions: string[],
 }) {
   const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
-  const [jobs, setJobs] = useState<any[]>([])
+  const [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState("")
   const [groupBy, setGroupBy] = useState<'status' | 'ktv'>('status')
-  const [detail, setDetail] = useState<any | null>(null)
-  const [editing, setEditing] = useState<any | null>(null)
+  const [detail, setDetail] = useState<Job | null>(null)
+  const [editing, setEditing] = useState<Job | null>(null)
   const [busyDel, setBusyDel] = useState(false)
   const [nhacLuc, setNhacLuc] = useState<Record<string, number>>({})
   const { confirm, confirmNode } = useConfirm()
 
   // Xóa phiếu (chỉ admin trên mobile). Server tự chặn tech_admin xóa phiếu đã vào việc.
-  const handleDelete = async (job: any) => {
+  const handleDelete = async (job: Job) => {
     const ten = job.soct_khach_hang?.ten_khach_hang || '(không rõ khách)'
     if (!(await confirm(`Xóa phiếu "${ten}" · ${job.loai_cong_viec}${job.report ? ` · phiếu ${job.report}` : ''}? Không thể hoàn tác.`, { confirmLabel: 'Xóa', danger: true }))) return
     setBusyDel(true)
@@ -268,7 +270,7 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
 
   // ── Thao tác khẩn (admin) — dùng chung API với PC ──
   // Đưa "Đang làm" → "Đã nhận" (KTV lỡ bấm Đang làm). Xóa mốc bắt đầu.
-  const handleRevert = async (job: any) => {
+  const handleRevert = async (job: Job) => {
     if (!(await confirm(`Đưa phiếu${job.ma_may ? ` (máy ${job.ma_may})` : ''} về "Đã nhận"?\nMốc bắt đầu bị xóa, thời gian xử lý tính lại từ đầu.`, { confirmLabel: 'Về Đã nhận' }))) return
     try {
       const res = await fetch('/api/admin/cong-viec', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: job.id, revertDangLam: true }) })
@@ -279,7 +281,7 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
   }
 
   // Chuyển "Chưa hoàn thành" → "Hoàn thành" (VD khách từ chối nhận hàng). Kho sẽ trừ vật tư.
-  const handleComplete = async (job: any) => {
+  const handleComplete = async (job: Job) => {
     const coVatTu = Array.isArray(job.soct_chi_tiet_vat_tu) && job.soct_chi_tiet_vat_tu.length > 0
     const warn = coVatTu ? '\n\n⚠️ Kho sẽ TRỪ vật tư trên phiếu. Khách trả hàng thì xử lý "Trả về kho" trên PC.' : ''
     if (!(await confirm(`Chuyển phiếu${job.ma_may ? ` (máy ${job.ma_may})` : ''} sang "Hoàn thành"?${warn}`, { confirmLabel: 'Chuyển Hoàn thành' }))) return
@@ -292,9 +294,9 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
   }
 
   // Nhắc KTV cập nhật trạng thái qua Telegram. Server khóa 30' (429); client làm mờ nút lạc quan.
-  const ktvCoTele = (ktvId?: string | null) => !!ktvId && !!technicians.find((u: any) => u.id === ktvId)?.telegram_id
+  const ktvCoTele = (ktvId?: string | null) => !!ktvId && !!technicians.find(u => u.id === ktvId)?.telegram_id
   const vuaNhac = (id: string) => (nhacLuc[id] || 0) > Date.now() - 30 * 60000
-  const handleRemind = async (job: any) => {
+  const handleRemind = async (job: Job) => {
     const ten = job.soct_users?.full_name || 'KTV'
     const khach = job.soct_khach_hang?.ten_khach_hang || 'khách hàng'
     if (!(await confirm(`Nhắc ${ten} cập nhật trạng thái phiếu ở "${khach}" qua Telegram?`, { confirmLabel: 'Gửi nhắc' }))) return
@@ -341,7 +343,7 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
         .map(s => ({ key: s, items: filtered.filter(j => statusOf(j) === s) }))
         .filter(g => g.items.length > 0)
     }
-    const byKtv = new Map<string, { key: string, items: any[] }>()
+    const byKtv = new Map<string, { key: string, items: Job[] }>()
     for (const j of filtered) {
       const name = j.ktv_id ? (j.soct_users?.full_name || 'KTV') : '⏳ Chưa ai nhận'
       if (!byKtv.has(name)) byKtv.set(name, { key: name, items: [] })
@@ -458,7 +460,7 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
 
 // Chi tiết 1 việc — trượt lên từ đáy. Admin có thêm thao tác khẩn + Sửa / Xóa ở chân tấm.
 function JobDetailSheet({ job, isAdmin, busyDel, remindDisabled, remindHint, onEdit, onDelete, onRevert, onComplete, onRemind, onClose }: {
-  job: any, isAdmin: boolean, busyDel: boolean, remindDisabled: boolean, remindHint: string,
+  job: Job, isAdmin: boolean, busyDel: boolean, remindDisabled: boolean, remindHint: string,
   onEdit: () => void, onDelete: () => void, onRevert: () => void, onComplete: () => void, onRemind: () => void, onClose: () => void,
 }) {
   const s = statusOf(job)
@@ -481,14 +483,14 @@ function JobDetailSheet({ job, isAdmin, busyDel, remindDisabled, remindHint, onE
         <span className={`inline-block px-2 py-0.5 rounded text-xs font-semibold border ${statusBadge(s)}`}>{s}</span>
 
         <dl className="text-sm space-y-2 pt-1">
-          {(job.soct_khach_hang?.vi_tri_dat_may || job.soct_khach_hang?.dia_chi) && <Row label="Địa chỉ" value={job.soct_khach_hang.vi_tri_dat_may || job.soct_khach_hang.dia_chi} />}
+          {(job.soct_khach_hang?.vi_tri_dat_may || job.soct_khach_hang?.dia_chi) && <Row label="Địa chỉ" value={job.soct_khach_hang?.vi_tri_dat_may || job.soct_khach_hang?.dia_chi || ''} />}
           <Row label="Mã máy" value={job.ma_may || '—'} />
           {job.soct_khach_hang?.model && <Row label="Model" value={job.soct_khach_hang.model} />}
           <Row label="Loại việc" value={job.loai_cong_viec || '—'} />
           <Row label="KTV phụ trách" value={job.ktv_id ? `${job.soct_users?.full_name || '—'}${job.ktv2?.full_name ? ' + ' + job.ktv2.full_name : ''}` : 'Chưa ai nhận'} />
           {job.report && <Row label="Số phiếu" value={job.report} />}
           {job.so_phut_xu_ly ? <Row label="TG xử lý" value={fmtThoiLuong(job.so_phut_xu_ly)} /> : null}
-          {(job.km !== null && job.km !== undefined && job.km !== '') && <Row label="Số km" value={String(job.km)} />}
+          {(job.km !== null && job.km !== undefined) && <Row label="Số km" value={String(job.km)} />}
           {job.ghi_chu && <Row label="Ghi chú VP" value={job.ghi_chu} />}
         </dl>
 
@@ -496,7 +498,7 @@ function JobDetailSheet({ job, isAdmin, busyDel, remindDisabled, remindHint, onE
           <div className="pt-1">
             <div className="text-xs font-semibold text-slate-500 mb-1">Vật tư mang đi</div>
             <ul className="space-y-1">
-              {job.soct_chi_tiet_vat_tu.map((v: any) => (
+              {job.soct_chi_tiet_vat_tu.map(v => (
                 <li key={v.id} className="text-sm text-slate-700 flex justify-between gap-2">
                   <span>{v.soct_kho_hang?.ten_hang || v.ma_hang}</span>
                   <span className="text-slate-400 shrink-0">SL {v.so_luong}</span>
@@ -555,7 +557,7 @@ function Row({ label, value }: { label: string, value: string }) {
 // GIỮ NGUYÊN (round-trip) vì nhánh edit ở server xóa-ghi-lại toàn bộ vật tư theo payload —
 // nếu không gửi lại sẽ MẤT vật tư và reset luồng hóa đơn. Mobile không nhập vật tư.
 function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClose, onSaved }: {
-  job: any, customers: any[], technicians: any[], loaiOptions: string[],
+  job: Job, customers: SharedCustomer[], technicians: SharedUser[], loaiOptions: string[],
   notify: (t: 'success' | 'error', m: string) => void,
   onClose: () => void, onSaved: () => void,
 }) {
@@ -579,7 +581,7 @@ function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClos
   const results = (qq
     ? customers.filter(c => `${c.ten_khach_hang || ''} ${c.ma_may || ''} ${c.dia_chi || ''} ${c.model || ''}`.toLowerCase().includes(qq))
     : customers).slice(0, 25)
-  const pick = (c: any) => { setForm(f => ({ ...f, id_khach_hang: c.id, ma_may: c.ma_may || f.ma_may })); setOpen(false); setQ("") }
+  const pick = (c: SharedCustomer) => { setForm(f => ({ ...f, id_khach_hang: c.id, ma_may: c.ma_may || f.ma_may })); setOpen(false); setQ("") }
 
   // Tên khách hiện tại (phiếu có thể trỏ khách không còn trong danh sách nạp) — ưu tiên embed.
   const curName = selected
@@ -594,7 +596,7 @@ function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClos
     try {
       // Round-trip vật tư NGUYÊN TRẠNG để không mất dòng và không chạm luồng hóa đơn.
       const vat_tu = (Array.isArray(job.soct_chi_tiet_vat_tu) ? job.soct_chi_tiet_vat_tu : [])
-        .map((v: any) => ({ ma_hang: v.ma_hang, so_luong: v.so_luong, don_gia: v.don_gia, vat: v.vat, hoa_don: v.hoa_don }))
+        .map(v => ({ ma_hang: v.ma_hang, so_luong: v.so_luong, don_gia: v.don_gia, vat: v.vat, hoa_don: v.hoa_don }))
       const res = await fetch('/api/admin/cong-viec', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -634,7 +636,7 @@ function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClos
 
         {hasVatTu && (
           <p className="text-[11px] text-amber-600 bg-amber-50 border border-amber-100 rounded px-2 py-1">
-            Phiếu có <b>{job.soct_chi_tiet_vat_tu.length} dòng vật tư</b> — bản mobile giữ nguyên, không sửa vật tư. Cần đổi vật tư → lập/sửa trên máy tính.
+            Phiếu có <b>{job.soct_chi_tiet_vat_tu?.length} dòng vật tư</b> — bản mobile giữ nguyên, không sửa vật tư. Cần đổi vật tư → lập/sửa trên máy tính.
           </p>
         )}
 
@@ -719,7 +721,7 @@ function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClos
 
 // ── Tab Giao việc mới (không phát sinh vật tư) ──────────────────────────
 function GiaoViecMobile({ customers, technicians, loaiOptions, notify }: {
-  customers: any[], technicians: any[], loaiOptions: string[], notify: (t: 'success' | 'error', m: string) => void
+  customers: SharedCustomer[], technicians: SharedUser[], loaiOptions: string[], notify: (t: 'success' | 'error', m: string) => void
 }) {
   const today = new Date().toISOString().split('T')[0]
   const emptyForm = () => ({ ma_may: "", id_khach_hang: "", loai_cong_viec: loaiOptions[0] || '', ktv_id: "", ktv2_id: "", ghi_chu: "" })
@@ -742,7 +744,7 @@ function GiaoViecMobile({ customers, technicians, loaiOptions, notify }: {
     ? customers.filter(c => `${c.ten_khach_hang || ''} ${c.ma_may || ''} ${c.dia_chi || ''} ${c.model || ''}`.toLowerCase().includes(qq))
     : customers).slice(0, 25)
 
-  const pick = (c: any) => { setForm(f => ({ ...f, id_khach_hang: c.id, ma_may: c.ma_may || f.ma_may })); setOpen(false); setQ("") }
+  const pick = (c: SharedCustomer) => { setForm(f => ({ ...f, id_khach_hang: c.id, ma_may: c.ma_may || f.ma_may })); setOpen(false); setQ("") }
 
   const submit = async () => {
     if (!form.id_khach_hang) return notify('error', 'Chọn khách hàng / mã máy')
@@ -870,7 +872,7 @@ function OtMobile({ notify }: { notify: (t: 'success' | 'error', m: string) => v
 
   useEffect(() => {
     fetch('/api/admin/users?ktv=true').then(r => r.ok ? r.json() : null)
-      .then(j => { if (j?.data) setUsers((j.data as any[]).filter(u => u.full_name)) }).catch(() => { /* bỏ qua */ })
+      .then(j => { if (j?.data) setUsers((j.data as { id: string; full_name: string }[]).filter(u => u.full_name)) }).catch(() => { /* bỏ qua */ })
   }, [])
 
   const load = async () => {
@@ -1031,7 +1033,7 @@ type MInsp = {
   id: string; serial: string; model: string; khach_hang: string; dia_chi: string
   tinh_trang: string; counter: string; ktv: string; ngay: string
   khach_hien_tai: string; loai_hd_hien_tai: string; da_thue_lai: boolean
-  chi_tiet: Record<string, any>
+  chi_tiet: Record<string, unknown>
 }
 const VT_FIELDS: [string, string][] = [
   ['toner_k', 'Mực đen (K)'], ['toner_c', 'Mực xanh (C)'], ['toner_m', 'Mực hồng (M)'], ['toner_y', 'Mực vàng (Y)'],
@@ -1116,7 +1118,7 @@ function KhoThueMobile({ notify }: { notify: (t: 'success' | 'error', m: string)
                 {String(d.machine_condition ?? '').trim() && (
                   <div className="space-y-1">
                     <div className="text-[11px] font-bold text-slate-400 uppercase">Tình trạng chung</div>
-                    <div className="text-sm text-slate-700 bg-slate-50 rounded-md px-3 py-2 whitespace-pre-wrap">{d.machine_condition}</div>
+                    <div className="text-sm text-slate-700 bg-slate-50 rounded-md px-3 py-2 whitespace-pre-wrap">{String(d.machine_condition ?? '')}</div>
                   </div>
                 )}
                 <div className="space-y-2">
@@ -1146,7 +1148,7 @@ function KhoThueMobile({ notify }: { notify: (t: 'success' | 'error', m: string)
   )
 }
 
-function MRow({ label, value, mono }: { label: string; value: any; mono?: boolean }) {
+function MRow({ label, value, mono }: { label: string; value: unknown; mono?: boolean }) {
   return (
     <div className="space-y-0.5">
       <div className="text-[10px] font-bold text-slate-400 uppercase">{label}</div>
