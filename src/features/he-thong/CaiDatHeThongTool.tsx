@@ -497,7 +497,7 @@ function CaiDatHeThongInner({
 
       {/* ===== CHUNG ===== */}
       {tab === 'chung' && (
-        <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
+        <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4 max-w-4xl">
           <h3 className="text-lg font-semibold text-slate-700">Chung</h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1 md:col-span-1">

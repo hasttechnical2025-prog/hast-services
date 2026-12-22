@@ -1113,7 +1113,7 @@ export function BaoTriTool({
       {/* ==================== TAB 1: TRA CỨU & NHẬP LIỆU ==================== */}
       {mainTab === 'tra_cuu' && (
         <>
-          <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-4 shadow-xs">
+          <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-4 shadow-xs max-w-5xl">
             <h3 className="text-sm font-semibold text-slate-800">Tra cứu lịch sử bảo trì theo mã máy</h3>
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2">
@@ -1265,7 +1265,7 @@ export function BaoTriTool({
             })()}
           </div>
 
-          <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-3 shadow-xs">
+          <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-3 shadow-xs max-w-5xl">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3 className="text-sm font-semibold text-slate-800">Nhập liệu sổ bảo trì — Tháng {fmtThang(thangNam)}</h3>
               <span className="text-xs text-slate-400">

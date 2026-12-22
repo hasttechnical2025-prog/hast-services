@@ -13,6 +13,7 @@ import {
   Download,
   History,
   Save,
+  Check,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -604,10 +605,16 @@ export function NhapHangThangTool({
               <SlidersHorizontal className="w-3.5 h-3.5" />
               {showAll ? 'Chỉ hiện cảnh báo' : 'Thiết lập ngưỡng (tất cả)'}
             </button>
-            <Button onClick={saveNg} disabled={savingNg || dirtyNg.size === 0} className="h-9 gap-1.5 text-xs">
-              <Save className="w-3.5 h-3.5" />
-              {savingNg ? 'Đang lưu…' : dirtyNg.size > 0 ? `Lưu (${dirtyNg.size})` : 'Đã lưu'}
-            </Button>
+            {dirtyNg.size === 0 && !savingNg ? (
+              <span className="h-9 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium text-emerald-600">
+                <Check className="w-3.5 h-3.5" /> Đã lưu
+              </span>
+            ) : (
+              <Button onClick={saveNg} disabled={savingNg} className="h-9 gap-1.5 text-xs">
+                <Save className="w-3.5 h-3.5" />
+                {savingNg ? 'Đang lưu…' : `Lưu (${dirtyNg.size})`}
+              </Button>
+            )}
           </div>
         </div>
 

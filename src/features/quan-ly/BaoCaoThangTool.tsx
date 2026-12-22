@@ -241,6 +241,16 @@ export function BaoCaoThangTool({
     <div className="space-y-6">
       {confirmNode}
 
+      <div className="border border-slate-200 rounded-lg p-4 bg-white flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-600">Tháng báo cáo</label>
+          <MonthField value={thang} onChange={handleChangeThang} className="h-9 px-3 text-xs w-44" />
+        </div>
+        <Button onClick={exportDocx} disabled={exporting || loading || !preview} className="gap-2 h-9 text-sm font-semibold shrink-0">
+          <Download className="w-4 h-4" /> {exporting ? 'Đang xuất...' : 'Xuất báo cáo tháng (.docx)'}
+        </Button>
+      </div>
+
       {loading && <p className="text-sm text-slate-400 text-center py-6">Đang tính số liệu tháng...</p>}
 
       {preview && (
@@ -280,16 +290,6 @@ export function BaoCaoThangTool({
           </p>
         </div>
       )}
-
-      <div className="border border-slate-200 rounded-lg p-4 bg-white flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-slate-600">Tháng báo cáo</label>
-          <MonthField value={thang} onChange={handleChangeThang} className="h-9 px-3 text-xs w-44" />
-        </div>
-        <Button onClick={exportDocx} disabled={exporting || loading || !preview} className="gap-2 h-9 text-sm font-semibold shrink-0">
-          <Download className="w-4 h-4" /> {exporting ? 'Đang xuất...' : 'Xuất báo cáo tháng (.docx)'}
-        </Button>
-      </div>
 
       {preview && (
         <>

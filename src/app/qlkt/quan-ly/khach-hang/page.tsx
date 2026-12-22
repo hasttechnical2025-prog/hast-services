@@ -144,6 +144,7 @@ function KhachHangContent() {
                 matchKey="ma_may"
                 validateRow={validateCustomerRow}
                 ignoreDiffKeys={ignoreDiffCustomer}
+                buttonClassName="h-9"
               />
             }
           />

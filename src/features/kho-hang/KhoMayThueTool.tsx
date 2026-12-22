@@ -52,6 +52,18 @@ function parsePrimaryCounter(raw: string): number {
   return digits ? Number(digits) : 0
 }
 
+// Hiển thị counter: nếu là 1 số nguyên thuần (vd "1259525") thì chấm nghìn cho dễ đọc;
+// dạng ghép (đen/màu, có "/") hoặc có chữ thì giữ nguyên.
+function fmtCounterDisplay(raw: string): string {
+  const s = String(raw || '').trim()
+  if (!s) return '—'
+  const digits = s.replace(/[.,\s]/g, '')
+  if (/^\d+$/.test(digits) && !/[/|;\-–a-zA-Z]/.test(s)) {
+    return Number(digits).toLocaleString('vi-VN')
+  }
+  return s
+}
+
 export default function KhoMayThueTool({
   showNotification,
 }: {
@@ -334,7 +346,7 @@ export default function KhoMayThueTool({
                   )}
                 </td>
                 <td className="px-3 py-2 min-w-[14rem] text-slate-600">{r.tinh_trang || '—'}</td>
-                <td className="px-3 py-2 font-mono t2 text-slate-700 whitespace-nowrap">{r.counter || '—'}</td>
+                <td className="px-3 py-2 font-mono t2 text-slate-700 whitespace-nowrap">{fmtCounterDisplay(r.counter)}</td>
                 <td className="px-3 py-2 font-mono t2 text-slate-600 whitespace-nowrap">{fmtDate(r.ngay) || '—'}</td>
                 <td className="px-3 py-2 whitespace-nowrap">
                   <div className="flex items-center justify-center gap-1.5">
@@ -408,7 +420,7 @@ export default function KhoMayThueTool({
                   <Info label="Mã máy" value={d.code} mono />
                   <Info label="Khách lúc giám định" value={detail.khach_hang} />
                   <Info label="Khách đang thuê (HAST)" value={detail.khach_hien_tai} />
-                  <Info label="Counter" value={detail.counter} mono />
+                  <Info label="Counter" value={fmtCounterDisplay(detail.counter)} mono />
                   <Info label="KTV giám định" value={detail.ktv} />
                   <Info label="Ngày lập" value={fmtDate(detail.ngay)} />
                   <Info label="Ngày kiểm tra" value={d.ins_date} />

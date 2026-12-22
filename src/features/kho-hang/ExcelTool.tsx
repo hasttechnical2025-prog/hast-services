@@ -27,6 +27,7 @@ export function ExcelTool({
   matchKey,
   validateRow,
   ignoreDiffKeys,
+  buttonClassName = '',
 }: {
   columns: ExcelCol[]
   rows: ExcelRow[]
@@ -44,6 +45,7 @@ export function ExcelTool({
   matchKey?: string
   validateRow?: (row: ExcelRow) => string[]
   ignoreDiffKeys?: (row: ExcelRow, existing: ExcelRow | undefined) => string[]
+  buttonClassName?: string
 }) {
   const [parsed, setParsed] = useState<ParsedRow[] | null>(null)
   const [importing, setImporting] = useState(false)
@@ -246,11 +248,11 @@ export function ExcelTool({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={exportExcel} disabled={busy} className="gap-2">{busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} {busy ? 'Đang xử lý…' : `${exportLabel} (${rows.length})`}</Button>
+        <Button variant="outline" onClick={exportExcel} disabled={busy} className={`gap-2 ${buttonClassName}`}>{busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} {busy ? 'Đang xử lý…' : `${exportLabel} (${rows.length})`}</Button>
         {canImport && (
           <>
             <input ref={fileRef} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} className="hidden" />
-            <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={busy} className="gap-2">{busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} {busy ? 'Đang đọc file…' : 'Nhập từ Excel'}</Button>
+            <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={busy} className={`gap-2 ${buttonClassName}`}>{busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} {busy ? 'Đang đọc file…' : 'Nhập từ Excel'}</Button>
           </>
         )}
       </div>
