@@ -591,7 +591,7 @@ function DonGiaModal({
       })
       const j = await res.json()
       if (!res.ok) throw new Error(j.error || 'Lỗi lưu')
-      showNotification('success', 'Đã lưu đơn giá hợp đồng.')
+      showNotification('success', 'Đã lưu dữ liệu.')
       onSaved()
     } catch (e) {
       showNotification('error', e instanceof Error ? e.message : 'Lỗi lưu')
