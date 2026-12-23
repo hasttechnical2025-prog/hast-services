@@ -83,7 +83,7 @@ export function MaterialCombobox({ inventory, value, onChange, committed }: {
                 <div className="truncate flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-mono font-medium text-slate-700">{item.ma_hang}</span>
-                    {isDiscontinued && <span className="t3 font-bold px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded border border-amber-200">Mã cũ — còn tồn</span>}
+                    {isDiscontinued && <span className="text-[11px] font-medium px-2 py-0.5 bg-amber-50 text-amber-800 rounded-full border border-amber-200">Mã cũ — còn tồn</span>}
                     {item.ma_thay_the && <span className="t3 text-slate-500">(≡ <span className="font-mono text-blue-600 font-semibold">{item.ma_thay_the}</span>)</span>}
                   </div>
                   <div className="text-slate-500 text-xs truncate">{item.ten_hang}</div>

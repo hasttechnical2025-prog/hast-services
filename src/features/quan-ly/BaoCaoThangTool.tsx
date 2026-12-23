@@ -295,7 +295,7 @@ export function BaoCaoThangTool({
         <>
           {/* MỤC 1 */}
           <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
-            <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200"><h4 className="text-sm font-bold text-slate-700">1. Dịch vụ kỹ thuật</h4></div>
+            <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200"><h4 className="text-sm font-semibold text-slate-700">1. Dịch vụ kỹ thuật</h4></div>
             <table className="w-full text-sm text-slate-600">
               <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide border-b border-slate-200">
                 <tr><th className="px-4 py-2 text-left">Công việc</th><th className="px-4 py-2 text-center">Số vụ việc</th><th className="px-4 py-2 text-center">Số lượng</th></tr>
@@ -319,7 +319,7 @@ export function BaoCaoThangTool({
 
           {/* MỤC 2 */}
           <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
-            <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200"><h4 className="text-sm font-bold text-slate-700">2. Dịch vụ (theo hãng)</h4></div>
+            <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200"><h4 className="text-sm font-semibold text-slate-700">2. Dịch vụ (theo hãng)</h4></div>
             <table className="w-full text-sm text-slate-600">
               <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide border-b border-slate-200">
                 <tr><th className="px-4 py-2 text-left">Danh mục</th><th className="px-4 py-2 text-center">Konica</th><th className="px-4 py-2 text-center">Fuji</th><th className="px-4 py-2 text-center">Khác</th></tr>
@@ -339,7 +339,7 @@ export function BaoCaoThangTool({
 
           {/* MỤC 3 */}
           <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
-            <h4 className="text-sm font-bold text-slate-700">3. Doanh số</h4>
+            <h4 className="text-sm font-semibold text-slate-700">3. Doanh số</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-600">Doanh số Mực, Vật tư (số thực)</label>
@@ -373,7 +373,7 @@ export function BaoCaoThangTool({
 
           {/* BẢNG DOANH SỐ THEO THÁNG */}
           <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
-            <h4 className="text-sm font-bold text-slate-700">Doanh số theo tháng (nhập từ kế toán) — năm {nam}</h4>
+            <h4 className="text-sm font-semibold text-slate-700">Doanh số theo tháng (nhập từ kế toán) — năm {nam}</h4>
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-600">Tháng</label>
@@ -426,7 +426,7 @@ export function BaoCaoThangTool({
               const rows = preview[key] || []
               return (
                 <div key={key} className="border border-slate-200 rounded-lg overflow-hidden bg-white">
-                  <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200"><h4 className="text-sm font-bold text-slate-700">{title}</h4></div>
+                  <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200"><h4 className="text-sm font-semibold text-slate-700">{title}</h4></div>
                   {rows.length === 0 ? (
                     <p className="text-xs text-slate-400 px-4 py-3">Không phát sinh trong tháng.</p>
                   ) : (
@@ -452,20 +452,20 @@ export function BaoCaoThangTool({
 
           {/* MỤC 6 & 7 & 8 */}
           <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
-            <h4 className="text-sm font-bold text-slate-700">6. Tòa nhà 5 Nguyễn Ngọc Vũ <span className="font-normal text-slate-400">(để trống = &quot;Hoạt động ổn định&quot;)</span></h4>
+            <h4 className="text-sm font-semibold text-slate-700">6. Tòa nhà 5 Nguyễn Ngọc Vũ <span className="font-normal text-slate-400">(để trống = &quot;Hoạt động ổn định&quot;)</span></h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {manualInput('TN6_1', 'Thang máy', 'Hoạt động ổn định')}
               {manualInput('TN6_2', 'Điều hòa', 'Hoạt động ổn định')}
               {manualInput('TN6_3', 'Hạng mục khác', 'Hoạt động ổn định')}
             </div>
-            <h4 className="text-sm font-bold text-slate-700 pt-2">7. Công việc khác</h4>
+            <h4 className="text-sm font-semibold text-slate-700 pt-2">7. Công việc khác</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {manualInput('TN7_1', 'Hệ thống mạng nội bộ, internet', 'Hoạt động ổn định')}
               {manualInput('TN7_2', 'Email Server và Web Server', 'Hoạt động ổn định')}
               {manualInput('TN7_3', 'Tổng đài nội bộ', 'Hoạt động ổn định')}
               {manualInput('TN7_4', 'PM Kế toán FAST và DVKT', 'Hoạt động ổn định')}
             </div>
-            <h4 className="text-sm font-bold text-slate-700 pt-2">8. Kiến nghị / Đóng góp</h4>
+            <h4 className="text-sm font-semibold text-slate-700 pt-2">8. Kiến nghị / Đóng góp</h4>
             <textarea value={manual.KIEN_NGHI} onChange={(e) => setM('KIEN_NGHI', e.target.value)} rows={3} className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500" placeholder="Nhập kiến nghị (để trống nếu không có)..." />
           </div>
         </>

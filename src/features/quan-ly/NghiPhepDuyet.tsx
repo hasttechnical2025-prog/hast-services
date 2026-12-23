@@ -1,12 +1,12 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
-import { Check, X, CalendarClock, RefreshCw, UploadCloud, Trash2, PlugZap } from "lucide-react"
+import { Check, X, CalendarClock, RefreshCw, UploadCloud, Trash2, PlugZap, ChevronUp, ChevronDown } from "lucide-react"
 import { useRealtimeRefetch } from "@/lib/useRealtime"
 import { LEAVE_TOPIC, LEAVE_EVENT } from "@/lib/realtime"
 import { LOAI_LABEL, moTaKhoang, type LoaiNghi, type Buoi } from "@/lib/nghi-phep"
 import { useConfirm } from "@/components/ConfirmDialog"
-import { SearchInput, ClearFilters, usePaged, Pagination } from "@/ui"
+import { SearchInput, ClearFilters, usePaged, Pagination, compareVi } from "@/ui"
 
 type Don = {
   id: string
@@ -235,6 +235,8 @@ export default function NghiPhepDuyet({
   const [filter, setFilter] = useState<string>('all')
   const [monthFilter, setMonthFilter] = useState<string>('')
   const [search, setSearch] = useState<string>('')
+  const [sortCol, setSortCol] = useState<'nhan_su' | 'loai' | 'tu_ngay' | 'so_ngay' | 'trang_thai' | 'nguoi_duyet'>('tu_ngay')
+  const [sortAsc, setSortAsc] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [reject, setReject] = useState<Don | null>(null)
@@ -427,7 +429,27 @@ export default function NghiPhepDuyet({
     [filteredAll]
   )
 
-  const paged = usePaged(filteredAll, 'nghi-phep-all')
+  const toggleSort = (c: typeof sortCol) => {
+    if (sortCol === c) setSortAsc(a => !a)
+    else { setSortCol(c); setSortAsc(c !== 'tu_ngay') }
+  }
+
+  const sortedAll = useMemo(() => {
+    const list = [...filteredAll]
+    list.sort((a, b) => {
+      let cmp = 0
+      if (sortCol === 'nhan_su') cmp = compareVi(a.soct_users?.full_name || '', b.soct_users?.full_name || '')
+      else if (sortCol === 'loai') cmp = compareVi(LOAI_LABEL[a.loai] || a.loai, LOAI_LABEL[b.loai] || b.loai)
+      else if (sortCol === 'tu_ngay') cmp = (a.tu_ngay || '').localeCompare(b.tu_ngay || '')
+      else if (sortCol === 'so_ngay') cmp = (Number(a.so_ngay) || 0) - (Number(b.so_ngay) || 0)
+      else if (sortCol === 'trang_thai') cmp = compareVi(TT_LABEL[a.trang_thai] || a.trang_thai, TT_LABEL[b.trang_thai] || b.trang_thai)
+      else cmp = compareVi(a.nguoi_duyet?.full_name || '', b.nguoi_duyet?.full_name || '')
+      return sortAsc ? cmp : -cmp
+    })
+    return list
+  }, [filteredAll, sortCol, sortAsc])
+
+  const paged = usePaged(sortedAll, 'nghi-phep-all')
   const hasFilters = filter !== 'all' || monthFilter !== '' || search.trim() !== ''
 
   return (
@@ -618,15 +640,27 @@ export default function NghiPhepDuyet({
             <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wide text-slate-500 font-semibold select-none">
                     <tr>
-                      <th className="px-3 py-2.5">Nhân sự</th>
-                      <th className="px-3 py-2.5 w-28">Loại</th>
-                      <th className="px-3 py-2.5">Thời gian nghỉ</th>
-                      <th className="px-3 py-2.5 text-right w-20">Số ngày</th>
+                      <th onClick={() => toggleSort('nhan_su')} className={`px-3 py-2.5 cursor-pointer hover:bg-slate-100 ${sortCol === 'nhan_su' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                        <span className="inline-flex items-center gap-1">Nhân sự {sortCol === 'nhan_su' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}</span>
+                      </th>
+                      <th onClick={() => toggleSort('loai')} className={`px-3 py-2.5 w-28 cursor-pointer hover:bg-slate-100 ${sortCol === 'loai' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                        <span className="inline-flex items-center gap-1">Loại {sortCol === 'loai' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}</span>
+                      </th>
+                      <th onClick={() => toggleSort('tu_ngay')} className={`px-3 py-2.5 cursor-pointer hover:bg-slate-100 ${sortCol === 'tu_ngay' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                        <span className="inline-flex items-center gap-1">Thời gian nghỉ {sortCol === 'tu_ngay' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}</span>
+                      </th>
+                      <th onClick={() => toggleSort('so_ngay')} className={`px-3 py-2.5 text-right w-20 cursor-pointer hover:bg-slate-100 ${sortCol === 'so_ngay' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                        <span className="inline-flex items-center gap-1">Số ngày {sortCol === 'so_ngay' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}</span>
+                      </th>
                       <th className="px-3 py-2.5">Lý do / Ghi chú</th>
-                      <th className="px-3 py-2.5 w-28">Trạng thái</th>
-                      <th className="px-3 py-2.5 w-44">Người duyệt</th>
+                      <th onClick={() => toggleSort('trang_thai')} className={`px-3 py-2.5 w-28 cursor-pointer hover:bg-slate-100 ${sortCol === 'trang_thai' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                        <span className="inline-flex items-center gap-1">Trạng thái {sortCol === 'trang_thai' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}</span>
+                      </th>
+                      <th onClick={() => toggleSort('nguoi_duyet')} className={`px-3 py-2.5 w-44 cursor-pointer hover:bg-slate-100 ${sortCol === 'nguoi_duyet' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                        <span className="inline-flex items-center gap-1">Người duyệt {sortCol === 'nguoi_duyet' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}</span>
+                      </th>
                       {isAdmin && <th className="px-3 py-2.5 text-right w-16">Xóa</th>}
                     </tr>
                   </thead>

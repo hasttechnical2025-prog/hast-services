@@ -250,9 +250,10 @@ Nguyên tắc: cần nhãn/ô lọc/nút/bảng → **dùng component sẵn có*
 > ở tầng kỹ thuật: `type="date"` trần, `window.confirm`, badge vuông (`rounded` thay vì pill). Ngoại lệ
 > hợp lệ dùng `ui-check-ignore`. ⇒ 3 lỗi này không drift lại được nữa.
 
-- [x] **Badge dùng chung sang pill:** `src/ui/Badge.tsx` đã `rounded-full px-2.5`. Badge inline mẫu chuẩn (px-2 py-0.5 border text-[11px]) **đã được script chặn**; đã sửa `m/page.tsx`, `NghiPhepDangKy`. (Còn vài biến thể px-1.5/py-0.2 như `GiamDinhTool:890` script chưa bắt — soi tay khi tiện.)
+- [x] **Badge dùng chung sang pill:** `src/ui/Badge.tsx` đã `rounded-full px-2.5`. Toàn bộ badge vuông inline & pill lệch cỡ chữ (`t2`/`t3`/`text-[10px]`) trong `/qlkt` (ngoại trừ `DatHangTool.tsx`) đã dọn về `rounded-full text-[11px] font-medium`.
 - [x] **`type="date"` trần:** đã đổi `AuditLogsTool`, `TroLyLogTool` → `DateField`; `ktv/page.tsx` giữ (native chỉ là trigger, có `ui-check-ignore`). Script chặn ca mới.
-- [ ] **`useColView`/`ColumnMenu` (nút ⋮ cột):** đã gỡ ở màn Khách hàng. Rà màn còn dùng (`AuditLogsTool`, `UserManagementTool`, `BaoTriTool`) — nếu bỏ hẳn thì xóa khỏi `table-helpers`.
-- [ ] Rà `font-bold` còn lạm dụng ở tiêu đề mục / tên hàng bảng → đổi `font-semibold`/`font-medium`.
+- [x] **`useColView`/`ColumnMenu` (nút ⋮ cột):** đã gỡ ở toàn bộ màn `/qlkt` (`AuditLogsTool`, `UserManagementTool`, `BaoTriTool`) và xóa khỏi `src/ui/table-helpers.tsx` + `src/ui/index.ts`.
+- [x] **Rà `font-bold` & dọn `/qlkt`:** đã đổi toàn bộ tiêu đề `<h1–h4>` sang `font-semibold`, mã/ô bảng `<td>` sang `font-medium`, gỡ `onKeyDown` Enter chết (`AliasTool`, `DanhMucTool`), đổi ô tìm sang `SearchInput` và thêm sort cột cho các bảng danh sách chính trong `/qlkt` (ngoại trừ `Kho hàng › Đặt hàng`). Fix hiển thị full-width ở `Bảo trì` và `Hệ thống › Cài đặt`.
+- [ ] *(Ngoài phạm vi đợt dọn này, chờ user quyết nếu muốn làm sau)* `Kho hàng › Đặt hàng` (`DatHangTool.tsx`), cụm Kinh doanh (`/lenh-xuat-hang`, `/kho-thue`) và app mobile (`/ktv`, `/m`).
 
 > Khi soi UI: dò theo thứ tự Mục 3→20. Ô nào trong app KHÔNG khớp quy ước ở đây = ứng viên lệch chuẩn. Thêm vào checklist Mục 22 để xử lý theo cơ chế dùng chung. Muốn siết thêm luật mới (vd ⋮cột, font-bold) → bổ sung vào `scripts/check-ui.mjs`.

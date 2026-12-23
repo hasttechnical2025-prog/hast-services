@@ -281,7 +281,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-6xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="p-6 border-b border-slate-100 flex justify-between items-center sticky top-0 bg-white z-10">
-          <h2 className="text-xl font-bold text-slate-800">{editing ? 'Sửa công việc' : 'Giao công việc mới'}</h2>
+          <h2 className="text-xl font-semibold text-slate-800">{editing ? 'Sửa công việc' : 'Giao công việc mới'}</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X className="w-6 h-6" /></button>
         </div>
 
@@ -330,8 +330,8 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
                 : <CustomerCombobox customers={customers} value={form.id_khach_hang === 'NEW' ? '' : form.id_khach_hang} onPick={id => set('id_khach_hang', id)} onCreateNew={() => set('id_khach_hang', 'NEW')} />}
               {selected && (selected.model || selected.vi_tri_dat_may || selected.dia_chi) && (
                 <div className="flex flex-wrap gap-2 text-xs pt-1">
-                  {selected.model && <span className="text-blue-700 bg-blue-50 px-2 py-1 rounded border border-blue-100">Model: <b>{selected.model}</b></span>}
-                  {(selected.vi_tri_dat_may || selected.dia_chi) && <span className="inline-flex items-center gap-1 text-blue-700 bg-blue-50 px-2 py-1 rounded border border-blue-100 max-w-full"><MapPin className="w-3 h-3 shrink-0" /><b className="truncate">{selected.vi_tri_dat_may || selected.dia_chi}</b></span>}
+                  {selected.model && <span className="text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-blue-200">Model: <b>{selected.model}</b></span>}
+                  {(selected.vi_tri_dat_may || selected.dia_chi) && <span className="inline-flex items-center gap-1 text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-blue-200 max-w-full"><MapPin className="w-3 h-3 shrink-0" /><b className="truncate">{selected.vi_tri_dat_may || selected.dia_chi}</b></span>}
                 </div>
               )}
             </div>
@@ -351,7 +351,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
             const hd = loaiHdBadge(matched.loai_hd, matched.ngay_het_han_hdbt)
             const gd = mayStatus?.giam_dinh || []
             const gdVatTu = gd.flatMap((g: any) => g.soct_giam_dinh_vat_tu || [])
-            const pill = 'px-2.5 py-1 rounded-full text-xs font-semibold border'
+            const pill = 'px-2.5 py-0.5 rounded-full text-[11px] font-medium border'
             return (
               <div className="space-y-2">
                 <div className="flex flex-wrap gap-2">
@@ -437,7 +437,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
                         {selectedItem?.ten_hang && <span className="ml-1.5 line-through">{selectedItem.ten_hang}</span>}
                         <span className="ml-2">· SL: {vt.so_luong}</span>
                       </div>
-                      <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold shrink-0">↩ Đã trả kho (khóa)</span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-medium shrink-0">↩ Đã trả kho (khóa)</span>
                     </div>
                   )
                 }
@@ -497,7 +497,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
       {khoAdd && (
         <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4" onClick={e => e.stopPropagation()}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center shrink-0"><h3 className="font-bold text-slate-800 text-base">Thêm mã hàng mới vào kho</h3><button onClick={() => setKhoAdd(null)} disabled={khoAdding} className="text-slate-400 hover:text-slate-600 text-xl leading-none font-bold">✕</button></div>
+            <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center shrink-0"><h3 className="font-semibold text-slate-800 text-base">Thêm mã hàng mới vào kho</h3><button onClick={() => setKhoAdd(null)} disabled={khoAdding} className="text-slate-400 hover:text-slate-600 text-xl leading-none font-medium">✕</button></div>
             <div className="p-4 overflow-y-auto space-y-3 flex-1 min-h-0">
               <p className="text-xs text-slate-500">Các mã dưới đây chưa có trong kho nên chưa lưu được phiếu. Kiểm tra/chỉnh tên rồi thêm vào kho (tồn khởi tạo = 0). Chỉ admin được thao tác này.</p>
               {khoAdd.items.map((it, idx) => (
@@ -519,7 +519,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
       {gdSelect && (
         <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4" onClick={e => e.stopPropagation()}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center shrink-0"><h3 className="font-bold text-slate-800 text-base">Chọn vật tư giám định cần thay</h3><button onClick={() => setGdSelect(null)} className="text-slate-400 hover:text-slate-600 text-xl leading-none font-bold">✕</button></div>
+            <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center shrink-0"><h3 className="font-semibold text-slate-800 text-base">Chọn vật tư giám định cần thay</h3><button onClick={() => setGdSelect(null)} className="text-slate-400 hover:text-slate-600 text-xl leading-none font-medium">✕</button></div>
             <div className="p-4 overflow-y-auto space-y-3 flex-1 min-h-0">
               <p className="text-xs text-slate-500">Vui lòng tick chọn các vật tư khách hàng đồng ý thay thế lần này:</p>
               <div className="border border-slate-200 rounded-lg overflow-hidden">
@@ -532,9 +532,9 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
                     {gdSelect.items.map((item, idx) => (
                       <tr key={idx} className="hover:bg-slate-50 cursor-pointer" onClick={() => setGdSelect(prev => prev ? { ...prev, items: prev.items.map((x, i) => i === idx ? { ...x, selected: !x.selected } : x) } : null)}>
                         <td className="px-3 py-2 text-center border-r border-slate-100" onClick={e => e.stopPropagation()}><input type="checkbox" checked={item.selected} onChange={() => setGdSelect(prev => prev ? { ...prev, items: prev.items.map((x, i) => i === idx ? { ...x, selected: !x.selected } : x) } : null)} className="w-3.5 h-3.5 accent-blue-600 cursor-pointer" /></td>
-                        <td className="px-3 py-2 font-mono font-bold text-slate-700 border-r border-slate-100">{item.ma_hang}</td>
+                        <td className="px-3 py-2 font-mono font-medium text-slate-700 border-r border-slate-100">{item.ma_hang}</td>
                         <td className="px-3 py-2 border-r border-slate-100 text-slate-800 leading-snug">{item.ten_hang}</td>
-                        <td className="px-3 py-2 text-center font-bold">{item.so_luong}</td>
+                        <td className="px-3 py-2 text-center font-medium">{item.so_luong}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -565,7 +565,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
       {confirmGd && (
         <div className="fixed inset-0 bg-black/50 z-[90] flex items-center justify-center p-4" onClick={e => e.stopPropagation()}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
-            <div className="p-6 space-y-3"><h3 className="text-lg font-bold text-blue-700 flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-amber-500" /> Biên bản giám định chờ thay</h3><p className="text-sm text-slate-600 whitespace-pre-wrap">{confirmGd.message}</p></div>
+            <div className="p-6 space-y-3"><h3 className="text-lg font-semibold text-blue-700 flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-amber-500" /> Biên bản giám định chờ thay</h3><p className="text-sm text-slate-600 whitespace-pre-wrap">{confirmGd.message}</p></div>
             <div className="bg-slate-50 p-4 flex justify-end gap-2 border-t border-slate-100">
               <Button variant="outline" onClick={() => { setConfirmGd(null); lock.current = false; setSubmitting(false) }} className="h-9">Hủy bỏ</Button>
               <Button variant="outline" onClick={confirmGd.onCancel} className="h-9 border-slate-300 text-slate-700">Chỉ lưu phiếu (Không đóng)</Button>

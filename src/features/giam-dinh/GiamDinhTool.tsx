@@ -231,8 +231,8 @@ function MachineCombobox({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono font-bold text-slate-900">{c.ma_may}</span>
-                {c.model && <span className="text-[11px] text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded shrink-0">{c.model}</span>}
+                <span className="font-mono font-semibold text-slate-900">{c.ma_may}</span>
+                {c.model && <span className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full shrink-0">{c.model}</span>}
               </div>
               {c.ten_khach_hang && <div className="text-slate-600 truncate mt-0.5">{c.ten_khach_hang}</div>}
             </button>
@@ -589,7 +589,7 @@ export function GiamDinhTool({
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2">
                 <ClipboardCheck className="w-5 h-5 text-blue-600" />
                 {editingId ? 'Sửa biên bản giám định' : 'Lập biên bản giám định'}
               </h3>
@@ -620,8 +620,8 @@ export function GiamDinhTool({
                   </div>
                   {cust && (
                     <div className="flex flex-wrap gap-2 text-xs pt-1">
-                      {cust.model && <span className="text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-100">Model: <b>{cust.model}</b></span>}
-                      {cust.dia_chi && <span className="text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-100 max-w-full truncate" title={cust.dia_chi}>Địa chỉ: <b>{cust.dia_chi}</b></span>}
+                      {cust.model && <span className="text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-blue-200">Model: <b>{cust.model}</b></span>}
+                      {cust.dia_chi && <span className="text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-blue-200 max-w-full truncate" title={cust.dia_chi}>Địa chỉ: <b>{cust.dia_chi}</b></span>}
                     </div>
                   )}
                 </div>
@@ -881,13 +881,13 @@ export function GiamDinhTool({
                             ? 'bg-amber-50 text-amber-700 border-amber-200'
                             : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                       return (
-                        <span key={v.id} className="inline-flex items-center gap-1.5 text-xs bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                        <span key={v.id} className="inline-flex items-center gap-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
                           <span className="font-mono font-medium text-slate-700">{v.ma_hang}</span>
                           {v.soct_kho_hang?.ten_hang && <span className="text-slate-600">{v.soct_kho_hang.ten_hang}</span>}
                           <span className="text-slate-500 font-semibold">×{sl}</span>
                           {v.ghi_chu && <span className="text-slate-400 italic">({v.ghi_chu})</span>}
                           {!r.da_thay && hasTon && (
-                            <span className={`text-[11px] font-medium px-1.5 py-0.2 rounded border ${tonTone}`}>
+                            <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${tonTone}`}>
                               {ton <= 0 ? 'Hết hàng' : `Tồn ${ton}`}
                             </span>
                           )}
@@ -1059,7 +1059,7 @@ export function GiamDinhTool({
           <div className="bg-white rounded-xl shadow-xl w-full max-w-5xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="p-5 border-b border-slate-100 flex justify-between items-center shrink-0">
               <div>
-                <h3 className="text-lg font-bold text-slate-800">Báo giá vật tư giám định</h3>
+                <h3 className="text-lg font-semibold text-slate-800">Báo giá vật tư giám định</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Máy <b className="font-mono text-slate-700">{quoteGd.ma_may}</b>
                   {quoteGd.soct_khach_hang?.model ? ` · ${quoteGd.soct_khach_hang.model}` : ''}

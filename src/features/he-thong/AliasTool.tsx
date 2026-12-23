@@ -1,9 +1,10 @@
 'use client'
 import { useState, useEffect, useMemo } from 'react'
-import { Plus, PenSquare, Trash2, Search, X, Info } from 'lucide-react'
+import { Plus, PenSquare, Trash2, Info, ChevronUp, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
+import { SearchInput, compareVi } from '@/ui'
 import { validateAliasInput } from '@/lib/tro-ly-validate'
 
 export type AliasRow = {
@@ -28,6 +29,8 @@ export function AliasTool({
   const [working, setWorking] = useState(false)
 
   const [search, setSearch] = useState('')
+  const [sortCol, setSortCol] = useState<'tu_khoa' | 'mo_rong'>('tu_khoa')
+  const [sortAsc, setSortAsc] = useState(true)
   const [editKey, setEditKey] = useState<string | null>(null)
   const [editVal, setEditVal] = useState('')
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -52,13 +55,23 @@ export function AliasTool({
     }
   }, [refreshTick, showNotification])
 
+  const toggleSort = (c: 'tu_khoa' | 'mo_rong') => {
+    if (sortCol === c) setSortAsc((a) => !a)
+    else { setSortCol(c); setSortAsc(true) }
+  }
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return items
-    return items.filter(
-      (it) => it.tu_khoa.toLowerCase().includes(q) || it.mo_rong.toLowerCase().includes(q)
-    )
-  }, [items, search])
+    const base = !q
+      ? items
+      : items.filter(
+          (it) => it.tu_khoa.toLowerCase().includes(q) || it.mo_rong.toLowerCase().includes(q)
+        )
+    return [...base].sort((a, b) => {
+      const cmp = compareVi(a[sortCol], b[sortCol])
+      return sortAsc ? cmp : -cmp
+    })
+  }, [items, search, sortCol, sortAsc])
 
   const add = async (e?: React.FormEvent) => {
     e?.preventDefault()
@@ -174,7 +187,7 @@ export function AliasTool({
           disabled={working}
         />
         <Input
-          placeholder="Cụm từ đầy đủ (VD: Tổ chức cán bộ) — nhấn Enter để thêm"
+          placeholder="Cụm từ đầy đủ (VD: Tổ chức cán bộ)"
           className="bg-white h-9 text-xs flex-1"
           value={mo}
           onChange={(e) => setMo(e.target.value)}
@@ -186,34 +199,37 @@ export function AliasTool({
       </form>
 
       {items.length > 0 && (
-        <div className="relative max-w-xs">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm từ khóa hoặc cụm từ mở rộng…"
-            className="bg-white h-8 pl-8 pr-7 text-xs"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              aria-label="Xóa tìm kiếm"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Tìm từ khóa hoặc cụm từ mở rộng…"
+          className="max-w-xs"
+        />
       )}
 
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div className="max-h-[480px] overflow-y-auto overflow-x-auto">
           <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide sticky top-0 border-b border-slate-200">
+            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide sticky top-0 border-b border-slate-200 select-none">
               <tr>
-                <th className="px-4 py-2 whitespace-nowrap w-48">Từ khóa</th>
-                <th className="px-4 py-2">Mở rộng thành</th>
+                <th
+                  onClick={() => toggleSort('tu_khoa')}
+                  className={`px-4 py-2 whitespace-nowrap w-48 cursor-pointer hover:bg-slate-100 ${sortCol === 'tu_khoa' ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    Từ khóa
+                    {sortCol === 'tu_khoa' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                  </span>
+                </th>
+                <th
+                  onClick={() => toggleSort('mo_rong')}
+                  className={`px-4 py-2 cursor-pointer hover:bg-slate-100 ${sortCol === 'mo_rong' ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    Mở rộng thành
+                    {sortCol === 'mo_rong' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                  </span>
+                </th>
                 <th className="px-4 py-2 w-28 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
@@ -247,14 +263,6 @@ export function AliasTool({
                               autoFocus
                               value={editVal}
                               onChange={(e) => setEditVal(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault()
-                                  void saveEdit()
-                                } else if (e.key === 'Escape') {
-                                  setEditKey(null)
-                                }
-                              }}
                               disabled={rowBusy}
                               className="h-8 bg-white text-xs"
                             />

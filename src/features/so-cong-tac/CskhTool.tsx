@@ -424,8 +424,8 @@ export default function CskhTool({ role = '', showNotification }: { role?: strin
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     <div className="flex items-center justify-center gap-1">
-                      {r.co_app && <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-semibold" title="Có dữ liệu từ phiếu giao việc">App</span>}
-                      {r.co_import && <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold" title="Có dữ liệu import từ phần mềm khác">Import</span>}
+                      {r.co_app && <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium" title="Có dữ liệu từ phiếu giao việc">App</span>}
+                      {r.co_import && <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-medium" title="Có dữ liệu import từ phần mềm khác">Import</span>}
                       {!r.co_app && !r.co_import && <span className="text-slate-300">—</span>}
                     </div>
                   </td>
@@ -669,7 +669,7 @@ function ProfileModal({
                         <span className="font-mono text-slate-500 shrink-0">{fmtThang(h.thang)}</span>
                         <span className="flex items-center gap-1.5 min-w-0">
                           <span className="text-slate-600 text-right truncate" title={h.vat_tu || ''}>{h.vat_tu || '—'}</span>
-                          <span className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-semibold ${h.nguon === 'phieu' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'}`} title={h.nguon === 'phieu' ? 'Từ phiếu giao việc' : 'Import từ phần mềm khác'}>
+                          <span className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium border ${h.nguon === 'phieu' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`} title={h.nguon === 'phieu' ? 'Từ phiếu giao việc' : 'Import từ phần mềm khác'}>
                             {h.nguon === 'phieu' ? 'App' : 'Import'}
                           </span>
                         </span>

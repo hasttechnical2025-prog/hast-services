@@ -641,12 +641,12 @@ function SoTab({ list, loading, plinvoice, dmhang, ktvOptions, customers, notify
                       {(r.so_form_a || r.so_bb) ? (
                         <div className="flex flex-col items-start gap-0.5">
                           {r.so_form_a && (
-                            <span title="Số Form A (claim hãng)" className="inline-block font-mono text-[10px] leading-none px-1.5 py-0.5 rounded border border-blue-200 bg-blue-50 text-blue-700">
+                            <span title="Số Form A (claim hãng)" className="inline-block font-mono text-[11px] font-medium leading-tight px-2 py-0.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700">
                               {r.so_form_a}
                             </span>
                           )}
                           {r.so_bb && (
-                            <span title="Số BB bàn giao khách" className="inline-block font-mono text-[10px] leading-none px-1.5 py-0.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-700">
+                            <span title="Số BB bàn giao khách" className="inline-block font-mono text-[11px] font-medium leading-tight px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700">
                               {r.so_bb}
                             </span>
                           )}
@@ -666,7 +666,7 @@ function SoTab({ list, loading, plinvoice, dmhang, ktvOptions, customers, notify
                           <div className="flex items-center gap-1 mt-0.5 text-emerald-700" title={`Hãng trả mã ${r.ma_tra_ve}${r.goods_received_date ? ` ngày ${fmtVN(r.goods_received_date)}` : ''}`}>
                             <span className="text-[11px] leading-none" aria-hidden="true">▸</span>
                             <span className="font-mono font-medium">{r.ma_tra_ve}</span>
-                            <span className="text-[9px] leading-none px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">mã mới</span>
+                            <span className="text-[11px] font-medium leading-tight px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">mã mới</span>
                           </div>
                         )}
                       </div>
@@ -676,12 +676,12 @@ function SoTab({ list, loading, plinvoice, dmhang, ktvOptions, customers, notify
                       <div className="flex items-center gap-1.5">
                         <StepChips r={r} />
                         {isDangMuon(r) && (
-                          <span className="text-[9px] px-1 py-0.5 rounded bg-rose-50 text-rose-600 border border-rose-200 whitespace-nowrap">đang mượn</span>
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">đang mượn</span>
                         )}
                         {r.lap_tra && (
                           <span
                             title={`Lắp vật tư ${r.lap_tra_ma || ''} ×${r.lap_tra_sl || 1}${r.lap_tra_luc ? ' · ' + fmtVN(r.lap_tra_luc) : ''}`}
-                            className="text-[9px] px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap"
+                            className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap"
                           >
                             đã lắp trả
                           </span>
@@ -968,7 +968,7 @@ function FbvnForm({ initial, list, plinvoice, dmhang, ktvOptions, customers, not
                 <div><label className={lbl}>FOB Date</label><input readOnly tabIndex={-1} className={`${inp} bg-slate-100 text-slate-500 cursor-not-allowed`} value={fmtVN(f.fob_date)} /></div>
                 <div className="flex items-end pb-1">
                   {onAir
-                    ? <span className={`inline-flex items-center gap-1 text-xs px-2 py-1 rounded-md whitespace-nowrap ${oaExpired ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}`}>{oaExpired ? <AlertTriangle className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}On-air {fmtVN(onAir)}</span>
+                    ? <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap ${oaExpired ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>{oaExpired ? <AlertTriangle className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}On-air {fmtVN(onAir)}</span>
                     : <span className="text-xs text-slate-400">On-air tự tính khi có FOB</span>}
                 </div>
               </div>
@@ -1235,7 +1235,7 @@ function PlInvoiceTab({ rows, notify, confirm, reload }: PlInvoiceTabProps) {
     return (
       <span className={ex ? 'text-rose-600 font-medium' : 'text-slate-600'}>
         {fmtVN(oa)}
-        {ex && <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-rose-100 text-rose-700">Hết BH</span>}
+        {ex && <span className="ml-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">Hết BH</span>}
       </span>
     )
   }
@@ -1352,7 +1352,7 @@ function LapTraDialog({ row, dmhang, vtName, notify, onClose, onDone }: LapTraDi
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[80]">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3 border-b border-slate-100">
-          <h3 className="text-base font-bold text-slate-800">Lắp trả — serial {row.serial || '—'}</h3>
+          <h3 className="text-base font-semibold text-slate-800">Lắp trả — serial {row.serial || '—'}</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
         </div>
         <div className="p-5 space-y-3">
@@ -1515,7 +1515,7 @@ function DmHangTab({ rows, orphan, notify, confirm, reload }: DmHangTabProps) {
   const maCell = (r: DmHangRow | ImportPreviewItem) => (
     <span>
       <span className="font-mono">{String(r.ma_hang || '')}</span>
-      {Boolean(r.ngung_su_dung) && <span className="ml-1.5 text-[10px] px-1 py-0.5 rounded bg-slate-100 text-slate-500">ngưng dùng</span>}
+      {Boolean(r.ngung_su_dung) && <span className="ml-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">ngưng dùng</span>}
     </span>
   )
 

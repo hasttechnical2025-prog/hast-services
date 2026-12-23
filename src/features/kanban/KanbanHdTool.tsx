@@ -167,11 +167,11 @@ function KanbanCardColumn({
               <div className="pl-1.5 space-y-2">
                 <div className="flex justify-between items-start gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="font-bold text-slate-800 t1 leading-snug line-clamp-2">
+                    <div className="font-semibold text-slate-800 t1 leading-snug line-clamp-2">
                       {tenKh}
                     </div>
                     {(state === 'Đang xử lý HĐ' || laLo) && card.tickets.length > 1 && (
-                      <span className="inline-block mt-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200" title="Lô gộp — xuất 1 hóa đơn cho cả nhóm phiếu này">Gộp {card.tickets.length} phiếu</span>
+                      <span className="inline-block mt-0.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200" title="Lô gộp — xuất 1 hóa đơn cho cả nhóm phiếu này">Gộp {card.tickets.length} phiếu</span>
                     )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -234,9 +234,9 @@ function KanbanCardColumn({
                 {someMF && (
                   <div className="flex flex-wrap gap-1">
                     {allMF
-                      ? <span className="t3 font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">MF{loaiLbl}</span>
-                      : <span className="t3 font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">MF một phần</span>}
-                    {allMF && tong > 0 && <span className="t3 font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-200" title="Đánh dấu MF nhưng vẫn có tiền — kiểm tra lại">⚠ có tiền</span>}
+                      ? <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">MF{loaiLbl}</span>
+                      : <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">MF một phần</span>}
+                    {allMF && tong > 0 && <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200" title="Đánh dấu MF nhưng vẫn có tiền — kiểm tra lại">⚠ có tiền</span>}
                   </div>
                 )}
                 {state === 'Đang xử lý HĐ' && cardMinvoicePending(card.tickets) && (() => {
@@ -271,7 +271,7 @@ function KanbanCardColumn({
                 </div>
               ) : (
                 <div className="flex justify-between items-start gap-2 t3 text-slate-500">
-                  <span className="bg-slate-100 px-2 py-0.5 rounded font-medium leading-relaxed">
+                  <span className="bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full text-[11px] font-medium leading-relaxed">
                     {count > 1 ? `${count} phiếu: ${card.tickets.map((t) => t.report || '—').join(', ')}` : `Phiếu: ${t0.report || '—'}`}
                   </span>
                   <span className="font-mono text-slate-400 shrink-0">
@@ -1606,23 +1606,23 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         className="bg-white border rounded-lg p-3 shadow-sm hover:shadow transition cursor-pointer border-violet-200 relative overflow-hidden hover:bg-violet-50/30">
         <div className="absolute top-0 left-0 bottom-0 w-1 bg-violet-400"></div>
         <div className="flex items-center justify-between gap-2 mb-1">
-          <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 uppercase tracking-wide shrink-0">KD{t.so_lenh ? ` · ${t.so_lenh}` : ''}</span>
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200 uppercase tracking-wide shrink-0">KD{t.so_lenh ? ` · ${t.so_lenh}` : ''}</span>
           <span className="t3 text-slate-400 shrink-0">{fmtDate(t.ngay)}</span>
         </div>
-        <div className="t1 font-bold text-slate-800 leading-tight">{(t.ten_khach_hd || t.ten_khach_hang || 'Khách lẻ').toUpperCase()}</div>
+        <div className="t1 font-semibold text-slate-800 leading-tight">{(t.ten_khach_hd || t.ten_khach_hang || 'Khách lẻ').toUpperCase()}</div>
         {t.ma_so_thue && <div className="t3 text-slate-400 font-mono">MST {t.ma_so_thue}</div>}
         <div className="flex items-center gap-1 t3 text-slate-500 mt-1"><User className="w-3 h-3" /> {t.nguoi_kd_ten || '—'}{t.so_hop_dong ? ` · HĐ ${t.so_hop_dong}` : ''}</div>
         <div className="mt-2 flex items-center justify-between gap-2">
           <span className="t3 text-slate-400">{t.lines.length} dòng hàng</span>
-          <span className="t1 font-bold text-slate-800">{fmtVnd(t.tong_sau_vat)} đ</span>
+          <span className="t1 font-semibold text-slate-800">{fmtVnd(t.tong_sau_vat)} đ</span>
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-1">
           {t.ban_giao_kt_luc && <span className="inline-flex items-center gap-0.5 text-[9px] text-slate-400" title="Ngày bàn giao kế toán"><Upload className="w-2.5 h-2.5" />{fmtDate(t.ban_giao_kt_luc)}</span>}
-          {t.so_hoa_don && <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-mono font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">HĐ {t.so_hoa_don}</span>}
-          {chuaBanGiao && <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold bg-slate-50 text-slate-400 border-slate-200">chưa bàn giao</span>}
-          {chuaBanGiao && t.ly_do_tra && <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold bg-rose-50 text-rose-600 border-rose-200" title={t.ly_do_tra}>KT trả lại</span>}
-          {t.da_thu > 0 && <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">Đã thu {fmtVnd(t.da_thu)}{con > 0 ? ` · còn ${fmtVnd(con)}` : ''}</span>}
-          {t.cho_duyet > 0 && <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold bg-amber-50 text-amber-700 border-amber-200">Chờ duyệt {fmtVnd(t.cho_duyet)}</span>}
+          {t.so_hoa_don && <span className="inline-block border rounded-full px-2 py-0.5 text-[11px] font-mono font-medium bg-emerald-50 text-emerald-700 border-emerald-200">HĐ {t.so_hoa_don}</span>}
+          {chuaBanGiao && <span className="inline-block border rounded-full px-2 py-0.5 text-[11px] font-medium bg-slate-50 text-slate-500 border-slate-200">chưa bàn giao</span>}
+          {chuaBanGiao && t.ly_do_tra && <span className="inline-block border rounded-full px-2 py-0.5 text-[11px] font-medium bg-rose-50 text-rose-700 border-rose-200" title={t.ly_do_tra}>KT trả lại</span>}
+          {t.da_thu > 0 && <span className="inline-block border rounded-full px-2 py-0.5 text-[11px] font-medium bg-emerald-50 text-emerald-700 border-emerald-200">Đã thu {fmtVnd(t.da_thu)}{con > 0 ? ` · còn ${fmtVnd(con)}` : ''}</span>}
+          {t.cho_duyet > 0 && <span className="inline-block border rounded-full px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 border-amber-200">Chờ duyệt {fmtVnd(t.cho_duyet)}</span>}
         </div>
       </div>
     )
@@ -1724,7 +1724,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         {/* Tiêu đề — ẩn ở v2 (breadcrumb đã có), giữ ở admin */}
         {!v2Layout && (
         <div>
-          <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
+          <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2">
             <Layers className="w-5 h-5 text-blue-600" /> Bảng điều phối hóa đơn (Kanban)
           </h2>
           <p className="text-xs text-slate-400">Tech_admin giao việc {`->`} Kế toán xuất hóa đơn trên MISA/Fast/SAPP và dán Số hóa đơn để hoàn tất.</p>
@@ -1806,7 +1806,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           {role !== 'kthc' && (
             <div className="border border-slate-200 rounded-xl bg-white flex flex-col shadow-sm">
               <div className="p-3 bg-blue-50/50 rounded-t-xl flex justify-between items-center gap-2">
-                <h3 className="text-xs font-bold text-blue-800 uppercase tracking-wider flex items-center gap-1.5">
+                <h3 className="text-xs font-semibold text-blue-800 uppercase tracking-wider flex items-center gap-1.5">
                   <Clock className="w-4 h-4" /> 1. Chờ lên hóa đơn ({cardsCol1.length + kdCol1.length})
                 </h3>
                 <button
@@ -1858,7 +1858,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           {/* CỘT 2: ĐANG XỬ LÝ HĐ */}
           <div className="border border-slate-200 rounded-xl bg-white flex flex-col shadow-sm">
             <div className="p-3 bg-amber-50/50 rounded-t-xl flex flex-col items-stretch gap-2">
-              <h3 className="text-xs font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-amber-800 uppercase tracking-wider flex items-center gap-1.5">
                 <FileText className="w-4 h-4" /> {role === 'kthc' ? '1.' : '2.'} KT-HC lên hóa đơn ({cardsCol2.length + kdCol2.length})
               </h3>
               {isKeToan && (
@@ -1923,7 +1923,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           {/* CỘT 3: CHỜ THANH TOÁN (Trạng thái Đã lên hóa đơn) */}
           <div className="border border-slate-200 rounded-xl bg-white flex flex-col shadow-sm">
             <div className="p-3 bg-emerald-50/50 rounded-t-xl flex flex-col items-stretch gap-2">
-              <h3 className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                 <CheckCircle className="w-4 h-4" /> {role === 'kthc' ? '2.' : '3.'} Chờ thanh toán ({col3FullLoaded ? (col3Pay !== 'all' || col3Age !== 'all' ? `${cardsCol3Shown.length + kdCol3.length}/${cardsCol3.length + kdCol3.length}` : cardsCol3.length + kdCol3.length) : ((summary?.col3 ?? cardsCol3.length) + kdCol3.length)})
               </h3>
               {isKeToan && (
@@ -2023,7 +2023,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           {/* CỘT 4: ĐÃ THANH TOÁN — lazy-load (họa hoằn mới xem): mặc định thu gọn, bấm "Tải danh sách". */}
           <div className="border border-slate-200 rounded-xl bg-white flex flex-col shadow-sm">
             <div className="p-3 bg-indigo-50/50 rounded-t-xl flex justify-between items-center gap-2">
-              <h3 className="text-xs font-bold text-indigo-800 uppercase tracking-wider flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-indigo-800 uppercase tracking-wider flex items-center gap-1.5">
                 <Landmark className="w-4 h-4" /> {role === 'kthc' ? '3.' : '4.'} Đã thanh toán ({col4Loaded ? (cardsCol4.length + kdCol4.length) : ((summary?.col4 ?? 0) + kdCol4.length)})
               </h3>
               {!col4Loaded && (
@@ -2077,8 +2077,8 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-3 overflow-y-auto">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl my-6 flex flex-col max-h-[92vh] overflow-hidden border border-slate-200" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-3.5 border-b border-slate-200 bg-violet-50 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                <span className="inline-flex items-center t3 font-bold px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 uppercase">KD</span>
+              <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2">
+                <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200 uppercase">KD</span>
                 Lệnh xuất {kdActive.so_lenh || ''}
               </h3>
               <button onClick={() => setKdActive(null)} className="text-slate-400 hover:text-slate-600 p-1"><span className="text-xl leading-none">×</span></button>
@@ -2123,8 +2123,8 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
               </div>
               {(kdActive.da_thu > 0 || kdActive.cho_duyet > 0) && (
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {kdActive.da_thu > 0 && <span className="inline-block border rounded-full px-2.5 py-0.5 t2 font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">Đã thu (đã duyệt): {fmtVnd(kdActive.da_thu)} đ</span>}
-                  {kdActive.cho_duyet > 0 && <span className="inline-block border rounded-full px-2.5 py-0.5 t2 font-semibold bg-amber-50 text-amber-700 border-amber-200">Chờ kế toán duyệt: {fmtVnd(kdActive.cho_duyet)} đ</span>}
+                  {kdActive.da_thu > 0 && <span className="inline-block border rounded-full px-2.5 py-0.5 text-[11px] font-medium bg-emerald-50 text-emerald-700 border-emerald-200">Đã thu (đã duyệt): {fmtVnd(kdActive.da_thu)} đ</span>}
+                  {kdActive.cho_duyet > 0 && <span className="inline-block border rounded-full px-2.5 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 border-amber-200">Chờ kế toán duyệt: {fmtVnd(kdActive.cho_duyet)} đ</span>}
                 </div>
               )}
               {kdActive.trang_thai_hd === 'Chờ xuất HĐ' && kdActive.ly_do_tra && (
@@ -2170,7 +2170,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         <div className="fixed inset-0 bg-black/50 z-[72] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="p-4 bg-emerald-50 border-b border-emerald-100">
-              <h3 className="text-base font-bold text-emerald-800">Lên hóa đơn lệnh KD</h3>
+              <h3 className="text-base font-semibold text-emerald-800">Lên hóa đơn lệnh KD</h3>
               <p className="text-xs text-emerald-600 mt-0.5">{kdInvoice.ten}</p>
             </div>
             <div className="p-5 space-y-1">
@@ -2191,7 +2191,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         <div className="fixed inset-0 bg-black/50 z-[75] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="p-4 bg-rose-50 border-b border-rose-100">
-              <h3 className="text-base font-bold text-rose-800">Trả lệnh về phòng Kinh doanh</h3>
+              <h3 className="text-base font-semibold text-rose-800">Trả lệnh về phòng Kinh doanh</h3>
               <p className="text-xs text-rose-600 mt-0.5">{kdReturn.ten} · nêu rõ cần sửa gì.</p>
             </div>
             <div className="p-5">
@@ -2211,7 +2211,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
             <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5">
+              <h3 className="text-base font-semibold text-slate-800 flex items-center gap-1.5">
                 <Download className="w-5 h-5 text-blue-600" /> Xuất công nợ (kế toán)
               </h3>
               <button onClick={() => !exporting && setExportOpen(false)} className="text-slate-400 hover:text-slate-600 font-bold text-lg">✕</button>
@@ -2333,7 +2333,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
               <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
-                <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5"><Landmark className="w-5 h-5 text-indigo-600" /> Thu tiền hóa đơn</h3>
+                <h3 className="text-base font-semibold text-slate-800 flex items-center gap-1.5"><Landmark className="w-5 h-5 text-indigo-600" /> Thu tiền hóa đơn</h3>
                 <button onClick={() => setPayModal(null)} className="text-slate-400 hover:text-slate-600 text-lg leading-none">✕</button>
               </div>
               <div className="p-5 space-y-4">
@@ -2375,7 +2375,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         <div className="fixed inset-0 bg-black/50 z-[75] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="p-4 bg-rose-50 border-b border-rose-100">
-              <h3 className="text-base font-bold text-rose-800">Trả phiếu về &quot;Chờ lên hóa đơn&quot;</h3>
+              <h3 className="text-base font-semibold text-rose-800">Trả phiếu về &quot;Chờ lên hóa đơn&quot;</h3>
               <p className="text-xs text-rose-600 mt-0.5">Phiếu quay lại cột 1 cho tech_admin/staff sửa. Nêu rõ cần sửa gì.</p>
             </div>
             <div className="p-5">
@@ -2449,7 +2449,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
               <div className={`p-4 border-b ${preflight.blocked ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'}`}>
-                <h3 className={`text-base font-bold flex items-center gap-2 ${preflight.blocked ? 'text-rose-800' : 'text-amber-800'}`}>
+                <h3 className={`text-base font-semibold flex items-center gap-2 ${preflight.blocked ? 'text-rose-800' : 'text-amber-800'}`}>
                   <AlertCircle className="w-5 h-5" />
                   {preflight.blocked ? 'Chưa thể bàn giao — thiếu thông tin bắt buộc' : 'Kiểm tra trước khi bàn giao kế toán'}
                 </h3>
@@ -2513,7 +2513,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="p-5 space-y-3">
-              <h3 className="text-base font-bold text-red-700 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-red-700 flex items-center gap-2">
                 <AlertCircle className="w-5 h-5" /> Thu hồi phiếu về Công nợ
               </h3>
               <p className="text-sm text-slate-600">
@@ -2598,7 +2598,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
               <div className="p-4 bg-amber-50 border-b border-amber-200">
-                <h3 className="text-base font-bold text-amber-800 flex items-center gap-2"><AlertCircle className="w-5 h-5" /> Kiểm tra trước khi bàn giao kế toán (lệnh KD)</h3>
+                <h3 className="text-base font-semibold text-amber-800 flex items-center gap-2"><AlertCircle className="w-5 h-5" /> Kiểm tra trước khi bàn giao kế toán (lệnh KD)</h3>
                 <p className="text-xs text-amber-700 mt-1">Soi kỹ <b>Tên hàng · SL · ĐVT · MST/địa chỉ khách</b> như trên hóa đơn dưới đây. Sau khi bàn giao sẽ <b>KHÓA sửa</b> — kế toán lên hóa đơn ngay.{t.so_lenh ? ` · Lệnh: ${t.so_lenh}` : ''}</p>
                 {canhBao > 0 && <p className="text-xs font-semibold text-rose-600 mt-1">⚠ {canhBao} dòng cần xem lại (tô đỏ bên dưới): giá 0đ / ĐVT trống / SL 0.</p>}
                 {multiVat && <p className="text-xs font-semibold text-rose-600 mt-1">⚠ Lô có nhiều thuế suất ({vatRates.map(v => v + '%').join(', ')}) — 1 hóa đơn chỉ 1 thuế suất, phải TÁCH hóa đơn riêng.</p>}
@@ -2632,7 +2632,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="p-5 space-y-3">
-              <h3 className="text-lg font-bold text-red-700 flex items-center gap-2">
+              <h3 className="text-lg font-semibold text-red-700 flex items-center gap-2">
                 <AlertCircle className="w-5 h-5" /> {confirmDialog.title}
               </h3>
               <p className="text-sm text-slate-600 whitespace-pre-wrap">
@@ -2662,7 +2662,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-slate-100 shrink-0">
-              <h3 className="font-bold text-slate-800">Kết quả import báo cáo M-invoice</h3>
+              <h3 className="font-semibold text-slate-800">Kết quả import báo cáo M-invoice</h3>
               <p className="text-xs text-slate-500 mt-0.5">Đã đọc {importResult.total} hóa đơn trong file.</p>
             </div>
             <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
@@ -2718,7 +2718,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-slate-100 shrink-0">
-              <h3 className="font-bold text-slate-800">Kết quả đối ứng thanh toán (FAST)</h3>
+              <h3 className="font-semibold text-slate-800">Kết quả đối ứng thanh toán (FAST)</h3>
               <p className="text-xs text-slate-500 mt-0.5">Thu = tổng HĐ → tự chuyển &quot;Đã thanh toán&quot;. Các trường hợp khác giữ ở &quot;Chờ thanh toán&quot; để đối soát.</p>
             </div>
             <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0 text-sm">
@@ -2817,7 +2817,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
               <div className="px-5 py-4 border-b border-slate-100 shrink-0">
-                <h3 className="font-bold text-slate-800">Đối chiếu sao kê — <span className="text-blue-700">{dcResult.bank}</span> · {dcResult.total} giao dịch</h3>
+                <h3 className="font-semibold text-slate-800">Đối chiếu sao kê — <span className="text-blue-700">{dcResult.bank}</span> · {dcResult.total} giao dịch</h3>
                 <p className="text-xs text-slate-500 mt-0.5">Khớp chắc (HĐ + tiền) đã tick sẵn. Gợi ý cần bạn kiểm rồi tick. Chỉ ghi khi bấm <b>Ghi nhận</b>.</p>
               </div>
               <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0 text-sm">

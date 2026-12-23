@@ -345,20 +345,20 @@ export default function CanhBaoVatTuTab({ showNotification }: { showNotification
                     <td className="px-2.5 py-2 font-normal">
                       <div className="t1 text-slate-800">{r.ten_khach_hang}</div>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="font-mono t2 font-bold text-slate-700">{r.ma_may || '—'}</span>
+                        <span className="font-mono t2 font-medium text-slate-700">{r.ma_may || '—'}</span>
                         {r.model && <span className="t3 text-slate-400">· {r.model}</span>}
                       </div>
                     </td>
                     <td className="px-2.5 py-2 font-normal whitespace-nowrap">
-                      <span className={`inline-block px-1.5 py-0.5 rounded t3 font-semibold mr-1.5 ${r.nhom === 'trong' ? 'bg-violet-50 text-violet-700' : 'bg-sky-50 text-sky-700'}`}>
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-medium border mr-1.5 ${r.nhom === 'trong' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
                         {r.nhom === 'trong' ? 'Trống' : 'Mực'}
                       </span>
-                      <span className="font-mono t2 font-bold text-slate-700">{r.ma_muc}</span>
+                      <span className="font-mono t2 font-medium text-slate-700">{r.ma_muc}</span>
                     </td>
                     <td className="px-2.5 py-2 text-center font-normal">
                       <span
-                        className={`inline-block px-1.5 py-0.5 rounded t3 font-semibold ${
-                          r.loai === 'mau' ? 'bg-amber-50 text-amber-700' : r.loai === 'tong' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                        className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                          r.loai === 'mau' ? 'bg-amber-50 text-amber-700 border-amber-200' : r.loai === 'tong' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'
                         }`}
                       >
                         {r.loai === 'mau' ? 'Màu' : r.loai === 'tong' ? 'Tổng' : 'BW'}
@@ -380,7 +380,7 @@ export default function CanhBaoVatTuTab({ showNotification }: { showNotification
                       >
                         {Number(r.dinh_luong_hop ?? r.dinh_luong).toLocaleString('vi-VN')}
                       </span>
-                      {r.dl_hoc && <span className="ml-1 t3 font-semibold px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 align-middle">học</span>}
+                      {r.dl_hoc && <span className="ml-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 align-middle">học</span>}
                       <div className="t3 text-slate-400">
                         hộp thứ {r.so_hop + 1}
                         {r.so_hop === 0 && r.dinh_luong_dau ? ' · hộp theo máy' : ''}
@@ -392,7 +392,7 @@ export default function CanhBaoVatTuTab({ showNotification }: { showNotification
                     <td className="px-2.5 py-2 font-normal whitespace-nowrap">
                       {r.giao_gan_nhat ? (
                         <div>
-                          <span className="font-mono t2 font-bold text-slate-700">{r.giao_gan_nhat.so_phieu || '—'}</span>{' '}
+                          <span className="font-mono t2 font-medium text-slate-700">{r.giao_gan_nhat.so_phieu || '—'}</span>{' '}
                           <span className="t3 text-slate-400">×{r.giao_gan_nhat.so_luong}</span>
                           <div className="t-time text-slate-400">{fmtDate(r.giao_gan_nhat.ngay)}</div>
                         </div>
@@ -416,7 +416,7 @@ export default function CanhBaoVatTuTab({ showNotification }: { showNotification
                         )}
                         {r.trang_thai === 'da_gui' && (
                           <>
-                            <span className="t3 font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                               Đã gửi
                             </span>
                             <button
@@ -432,12 +432,12 @@ export default function CanhBaoVatTuTab({ showNotification }: { showNotification
                           </>
                         )}
                         {r.trang_thai === 'du_phong' && (
-                          <span className="t3 font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                             Còn dự phòng{r.du_phong > 0 ? ` (${r.du_phong})` : ''}
                           </span>
                         )}
                         {r.trang_thai === 'on' && (
-                          <span className="t3 font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-600 border border-sky-200">
+                          <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
                             Còn nhiều
                           </span>
                         )}

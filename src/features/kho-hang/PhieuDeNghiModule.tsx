@@ -508,8 +508,8 @@ function MaMayUnionCombo({ value, inventory, mayList, onChangeMa, onPick, dense,
               onMouseDown={(e) => { e.preventDefault(); onPick(it.ma, it.ten); setOpen(false); setKw('') }}
               className="w-full text-left px-2 py-1.5 hover:bg-slate-100 flex items-center gap-2"
             >
-              <span className={`shrink-0 text-[9px] font-semibold px-1 py-0.5 rounded border ${it.src === 'Máy' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>{it.src}</span>
-              <span className="font-mono t2 font-bold text-slate-800 shrink-0">{it.ma}</span>
+              <span className={`shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full border ${it.src === 'Máy' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>{it.src}</span>
+              <span className="font-mono t2 font-medium text-slate-800 shrink-0">{it.ma}</span>
               <span className="text-slate-500 truncate">{it.ten}</span>
             </button>
           ))}
@@ -1120,9 +1120,9 @@ export default function PhieuDeNghiModule({
               <FileText className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2">
                 Phiếu đề nghị (BM38-NC ĐT.01)
-                <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                <span className="text-[11px] px-2.5 py-0.5 rounded-full font-medium bg-slate-100 text-slate-600 border border-slate-200">
                   {sortedRows.length} phiếu
                 </span>
               </h2>
@@ -1276,7 +1276,7 @@ export default function PhieuDeNghiModule({
                 return (
                   <tr key={row.id} className="hover:bg-slate-50 transition-colors">
                     <td className="px-3 py-2.5 whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 font-mono t2 font-bold text-blue-700">
+                      <span className="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 font-mono text-[11px] font-medium text-blue-700">
                         {row.so_phieu}
                       </span>
                     </td>
@@ -1286,16 +1286,16 @@ export default function PhieuDeNghiModule({
                     <td className="px-3 py-2.5 font-normal text-slate-800">
                       {row.ten_may || <span className="text-slate-300">—</span>}
                     </td>
-                    <td className="px-2.5 py-2.5 font-mono t2 font-bold text-slate-800 whitespace-nowrap">
+                    <td className="px-2.5 py-2.5 font-mono t2 font-medium text-slate-800 whitespace-nowrap">
                       {row.ma_may || <span className="font-sans font-normal text-slate-300">—</span>}
                     </td>
-                    <td className="px-2.5 py-2.5 font-mono t2 font-bold text-slate-800 whitespace-nowrap">
+                    <td className="px-2.5 py-2.5 font-mono t2 font-medium text-slate-800 whitespace-nowrap">
                       {row.serial || <span className="font-sans font-normal text-slate-300">—</span>}
                     </td>
                     <td className="px-2.5 py-2.5 text-slate-600">
                       {row.kho_may || row.ma_kho ? `${row.kho_may || ''}${row.ma_kho ? ` (${row.ma_kho})` : ''}`.trim() : <span className="text-slate-300">—</span>}
                     </td>
-                    <td className="px-2.5 py-2.5 font-mono t2 font-bold text-slate-800 whitespace-nowrap">
+                    <td className="px-2.5 py-2.5 font-mono t2 font-medium text-slate-800 whitespace-nowrap">
                       {row.so_px || <span className="font-sans font-normal text-slate-300">—</span>}
                     </td>
                     <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
@@ -1314,10 +1314,10 @@ export default function PhieuDeNghiModule({
                         } : undefined}
                         onMouseLeave={() => setVtHover(null)}
                       >
-                        <span className="px-1.5 py-0.5 rounded font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
                           Xuất: {countXuat}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                           Nhập: {countNhap}
                         </span>
                       </span>
@@ -1328,13 +1328,13 @@ export default function PhieuDeNghiModule({
                     <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                       {isExec ? (
                         <span
-                          className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 t2 font-semibold"
+                          className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium"
                           title={row.thuc_hien_luc ? `Thực hiện: ${fmtDateTimeVN(row.thuc_hien_luc)}` : ''}
                         >
                           Đã thực hiện
                         </span>
                       ) : (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 t2 font-semibold">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-medium">
                           Nháp
                         </span>
                       )}
@@ -1475,7 +1475,7 @@ export default function PhieuDeNghiModule({
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-blue-600" />
-                <h3 className="text-base font-bold text-slate-800">
+                <h3 className="text-base font-semibold text-slate-800">
                   {viewOnly
                     ? `Chi tiết phiếu đề nghị số ${form.so_phieu} (Đã thực hiện)`
                     : editingId
@@ -1483,7 +1483,7 @@ export default function PhieuDeNghiModule({
                       : 'Tạo phiếu đề nghị mới (BM38-NC ĐT.01)'}
                 </h3>
                 {viewOnly && viewingRow?.thuc_hien_luc && (
-                  <span className="t2 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
+                  <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5">
                     Thực hiện: {fmtDateTimeVN(viewingRow.thuc_hien_luc)}
                   </span>
                 )}

@@ -30,7 +30,7 @@ export function TraKhoModal({ job, onClose, onChanged, notify }: {
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="p-5 border-b border-slate-100 flex justify-between items-center">
           <div>
-            <h2 className="text-lg font-bold text-slate-800">Vật tư đã dùng {job.report ? `— Phiếu ${job.report}` : ''}</h2>
+            <h2 className="text-lg font-semibold text-slate-800">Vật tư đã dùng {job.report ? `— Phiếu ${job.report}` : ''}</h2>
             <p className="text-xs text-slate-500">{job.soct_khach_hang?.ten_khach_hang}{job.ma_may ? ` · Máy ${job.ma_may}` : ''}</p>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X className="w-6 h-6" /></button>
@@ -48,7 +48,7 @@ export function TraKhoModal({ job, onClose, onChanged, notify }: {
                 {v.da_tra ? (
                   <Button variant="outline" disabled={busy} onClick={() => tra(v.id, false)} className="h-8 text-xs shrink-0">Hủy trả</Button>
                 ) : lockedHd ? (
-                  <span className="px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold shrink-0" title="Hàng đã xuất / đã vào luồng hóa đơn — không thể trả về kho">
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-medium shrink-0" title="Hàng đã xuất / đã vào luồng hóa đơn — không thể trả về kho">
                     Đã lên HĐ
                   </span>
                 ) : (

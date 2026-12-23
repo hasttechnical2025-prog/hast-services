@@ -113,7 +113,7 @@ function Section({
   }
   return (
     <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-      <h3 className="flex items-center gap-2 text-base font-bold text-slate-800">
+      <h3 className="flex items-center gap-2 text-base font-semibold text-slate-800">
         <span className={`inline-flex items-center justify-center w-8 h-8 rounded-lg ${tones[tone]}`}>
           <Icon className="w-4 h-4" />
         </span>
@@ -127,7 +127,7 @@ function Section({
 function Step({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) {
   return (
     <div className="flex gap-3">
-      <span className="shrink-0 w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold inline-flex items-center justify-center mt-0.5">
+      <span className="shrink-0 w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold inline-flex items-center justify-center mt-0.5">
         {n}
       </span>
       <div className="space-y-2 flex-1 min-w-0">
@@ -143,7 +143,7 @@ export function BackupGuideTool() {
     <div className="max-w-4xl mx-auto space-y-4">
       {/* Giới thiệu */}
       <div className="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-slate-800 mb-1">
+        <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-800 mb-1">
           <Database className="w-5 h-5 text-blue-600" /> Sao lưu &amp; Khôi phục CSDL
         </h2>
         <p className="text-sm text-slate-500 leading-relaxed">

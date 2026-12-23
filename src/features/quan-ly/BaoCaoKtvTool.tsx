@@ -1,10 +1,10 @@
 'use client'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { RefreshCw, Download, ChevronRight, FileText } from 'lucide-react'
+import { RefreshCw, Download, ChevronRight, FileText, ChevronUp, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { fmtThoiLuong, subtractWorkdaysIso } from '@/lib/thoi-gian'
 import { todayIsoVN } from '@/lib/bao-tri'
-import { BoxLoading, DateRangeField, fmtDate } from '@/ui'
+import { BoxLoading, DateRangeField, fmtDate, compareVi } from '@/ui'
 
 interface TechnicianRef {
   id: string
@@ -85,7 +85,14 @@ export function BaoCaoKtvTool({
   const [loading, setLoading] = useState(false)
   const [exportingKey, setExportingKey] = useState('')
   const [openKey, setOpenKey] = useState<string | null>(null)
+  const [jobSortCol, setJobSortCol] = useState<'khach' | 'ma_may' | 'loai' | 'ket_qua' | 'tg' | 'counter' | null>(null)
+  const [jobSortAsc, setJobSortAsc] = useState(true)
   const fetchSeqRef = useRef(0)
+
+  const toggleJobSort = (c: NonNullable<typeof jobSortCol>) => {
+    if (jobSortCol === c) setJobSortAsc(a => !a)
+    else { setJobSortCol(c); setJobSortAsc(true) }
+  }
 
   const ktvOptions = useMemo(
     () =>
@@ -293,7 +300,7 @@ export function BaoCaoKtvTool({
 
             return (
               <div key={day} className="space-y-3">
-                <div className="text-sm font-bold text-slate-800 border-l-4 border-blue-600 pl-2">Ngày {fmtDate(day)}</div>
+                <div className="text-sm font-semibold text-slate-800 border-l-4 border-blue-600 pl-2">Ngày {fmtDate(day)}</div>
 
                 <div className="grid grid-cols-1 gap-2">
                   {ktvIdsOfDay.map(kId => {
@@ -301,7 +308,19 @@ export function BaoCaoKtvTool({
                     if (!ktvInfo) return null
 
                     const status = data.trang_thai.find(t => t.ktv_id === kId && t.ngay_bao_cao === day)
-                    const jobsOfDay = data.jobs.filter(j => j.ngay === day && (j.ktv_id === kId || j.ktv2_id === kId))
+                    const rawJobsOfDay = data.jobs.filter(j => j.ngay === day && (j.ktv_id === kId || j.ktv2_id === kId))
+                    const jobsOfDay = jobSortCol
+                      ? [...rawJobsOfDay].sort((a, b) => {
+                          let cmp = 0
+                          if (jobSortCol === 'khach') cmp = compareVi(a.soct_khach_hang?.ten_khach_hang || '', b.soct_khach_hang?.ten_khach_hang || '')
+                          else if (jobSortCol === 'ma_may') cmp = compareVi(a.ma_may || '', b.ma_may || '')
+                          else if (jobSortCol === 'loai') cmp = compareVi(a.loai_cong_viec || '', b.loai_cong_viec || '')
+                          else if (jobSortCol === 'ket_qua') cmp = compareVi(a.ket_qua || '', b.ket_qua || '')
+                          else if (jobSortCol === 'tg') cmp = (a.so_phut_xu_ly ?? -1) - (b.so_phut_xu_ly ?? -1)
+                          else cmp = (a.counter ?? -1) - (b.counter ?? -1)
+                          return jobSortAsc ? cmp : -cmp
+                        })
+                      : rawJobsOfDay
                     const extrasOfDay = data.extras.filter(e => e.ngay === day && e.ktv_id === kId)
                     const cardKey = `${day}-${kId}`
                     const open = openKey === cardKey
@@ -340,14 +359,14 @@ export function BaoCaoKtvTool({
                                   {cardExporting ? 'Đang xuất...' : '.docx'}
                                 </button>
                                 <span
-                                  className="px-2.5 py-0.5 rounded-full t2 font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
                                   title={nopLuc ? `Nộp lúc: ${nopLuc}` : 'Đã chốt nộp'}
                                 >
                                   ✓ Đã chốt nộp
                                 </span>
                               </>
                             ) : (
-                              <span className="px-2.5 py-0.5 rounded-full t2 font-semibold bg-red-50 text-red-700 border border-red-200">
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-red-50 text-red-700 border border-red-200">
                                 ⚠️ Chưa nộp
                               </span>
                             )}
@@ -357,20 +376,32 @@ export function BaoCaoKtvTool({
                         {open && (
                           <div className="px-4 pb-4 pt-3 border-t border-slate-100 space-y-4">
                             <div className="space-y-2">
-                              <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Phiếu sửa chữa ({jobsOfDay.length})</div>
+                              <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Phiếu sửa chữa ({jobsOfDay.length})</div>
                               {jobsOfDay.length === 0 ? (
                                 <p className="text-xs text-slate-400 italic">Không có ca sửa máy.</p>
                               ) : (
                                 <div className="border border-slate-100 rounded-lg overflow-x-auto">
                                   <table className="w-full text-left text-xs text-slate-600">
-                                    <thead className="bg-slate-50 text-slate-500">
+                                    <thead className="bg-slate-50 text-slate-500 select-none">
                                       <tr>
-                                        <th className="px-3 py-2">Khách hàng</th>
-                                        <th className="px-3 py-2 whitespace-nowrap">Mã máy</th>
-                                        <th className="px-3 py-2 whitespace-nowrap">Loại việc</th>
-                                        <th className="px-3 py-2 text-center whitespace-nowrap">Kết quả</th>
-                                        <th className="px-3 py-2 text-center whitespace-nowrap">Thời lượng</th>
-                                        <th className="px-3 py-2 text-center whitespace-nowrap">Counter</th>
+                                        <th onClick={() => toggleJobSort('khach')} className={`px-3 py-2 cursor-pointer hover:bg-slate-100 ${jobSortCol === 'khach' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                                          <span className="inline-flex items-center gap-1">Khách hàng {jobSortCol === 'khach' && (jobSortAsc ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}</span>
+                                        </th>
+                                        <th onClick={() => toggleJobSort('ma_may')} className={`px-3 py-2 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${jobSortCol === 'ma_may' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                                          <span className="inline-flex items-center gap-1">Mã máy {jobSortCol === 'ma_may' && (jobSortAsc ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}</span>
+                                        </th>
+                                        <th onClick={() => toggleJobSort('loai')} className={`px-3 py-2 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${jobSortCol === 'loai' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                                          <span className="inline-flex items-center gap-1">Loại việc {jobSortCol === 'loai' && (jobSortAsc ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}</span>
+                                        </th>
+                                        <th onClick={() => toggleJobSort('ket_qua')} className={`px-3 py-2 text-center whitespace-nowrap cursor-pointer hover:bg-slate-100 ${jobSortCol === 'ket_qua' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                                          <span className="inline-flex items-center gap-1">Kết quả {jobSortCol === 'ket_qua' && (jobSortAsc ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}</span>
+                                        </th>
+                                        <th onClick={() => toggleJobSort('tg')} className={`px-3 py-2 text-center whitespace-nowrap cursor-pointer hover:bg-slate-100 ${jobSortCol === 'tg' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                                          <span className="inline-flex items-center gap-1">Thời lượng {jobSortCol === 'tg' && (jobSortAsc ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}</span>
+                                        </th>
+                                        <th onClick={() => toggleJobSort('counter')} className={`px-3 py-2 text-center whitespace-nowrap cursor-pointer hover:bg-slate-100 ${jobSortCol === 'counter' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                                          <span className="inline-flex items-center gap-1">Counter {jobSortCol === 'counter' && (jobSortAsc ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}</span>
+                                        </th>
                                         <th className="px-3 py-2">Báo cáo KTV</th>
                                       </tr>
                                     </thead>
@@ -389,7 +420,7 @@ export function BaoCaoKtvTool({
                                             </td>
                                             <td className="px-3 py-2.5 text-center whitespace-nowrap">
                                               {j.ket_qua ? (
-                                                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${kqCls}`}>
+                                                <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${kqCls}`}>
                                                   {j.ket_qua}
                                                 </span>
                                               ) : '—'}
@@ -397,7 +428,7 @@ export function BaoCaoKtvTool({
                                             <td className="px-3 py-2.5 text-center font-mono text-slate-600 whitespace-nowrap">
                                               {fmtThoiLuong(j.so_phut_xu_ly)}
                                             </td>
-                                            <td className="px-3 py-2.5 text-center font-bold text-blue-700 font-mono whitespace-nowrap">
+                                            <td className="px-3 py-2.5 text-center font-medium text-blue-700 font-mono whitespace-nowrap">
                                               {j.counter != null ? Number(j.counter).toLocaleString('vi-VN') : '—'}
                                             </td>
                                             <td className="px-3 py-2.5 text-slate-500 italic leading-relaxed">{j.ghi_chu_ktv || '—'}</td>
@@ -411,7 +442,7 @@ export function BaoCaoKtvTool({
                             </div>
 
                             <div className="space-y-2 pt-1">
-                              <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Công việc khác ngoài luồng ({extrasOfDay.length})</div>
+                              <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Công việc khác ngoài luồng ({extrasOfDay.length})</div>
                               {extrasOfDay.length === 0 ? (
                                 <p className="text-xs text-slate-400 italic">Không có việc khác.</p>
                               ) : (

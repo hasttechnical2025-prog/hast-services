@@ -70,7 +70,7 @@ export function NotificationCenter() {
         <div className="px-1 py-1 space-y-1">
           <p className="text-[11px] text-slate-500 px-1">Chưa gán Mực/Trống → không cảnh báo được tồn. Vào <b>Kho hàng › Kho máy thuê › Vật tư tiêu hao</b> để gán.</p>
           <div className="flex flex-wrap gap-1.5">
-            {a.modelsChuaMapMuc.map((m: string) => <span key={m} className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded px-2 py-0.5">{m}</span>)}
+            {a.modelsChuaMapMuc.map((m: string) => <span key={m} className="text-[11px] font-medium bg-amber-50 border border-amber-200 text-amber-800 rounded-full px-2.5 py-0.5">{m}</span>)}
           </div>
         </div>
       ),
@@ -188,7 +188,7 @@ export function NotificationCenter() {
                 <tr key={j.id}>
                   <td className="px-2.5 py-1.5 whitespace-nowrap">{fmtDate(j.ngay)}</td>
                   <td className="px-2 py-1.5"><div className="font-medium text-slate-800">{j.soct_khach_hang?.ten_khach_hang || '—'}</div><div className="text-[10px] text-slate-400 font-mono">{j.ma_may || '—'} · {j.soct_users?.full_name || 'Chưa gán'}</div></td>
-                  <td className="px-2 py-1.5 text-center"><span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 whitespace-nowrap">{j.ket_qua}</span></td>
+                  <td className="px-2 py-1.5 text-center"><span className="px-2 py-0.5 rounded-full text-[11px] font-medium border border-amber-200 bg-amber-50 text-amber-700 whitespace-nowrap">{j.ket_qua}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -227,8 +227,8 @@ export function NotificationCenter() {
               {a.henCskh.slice(0, 40).map(h => (
                 <tr key={h.ma_may}>
                   <td className="px-2.5 py-1.5"><div className="font-medium text-slate-800">{h.ten}</div></td>
-                  <td className="px-2 py-1.5 text-center"><span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">{h.ma_may}</span></td>
-                  <td className="px-2 py-1.5 text-center whitespace-nowrap"><span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${h.qua_han ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{fmtDate(h.ngay_hen)}{h.qua_han ? ' · quá hạn' : ''}</span></td>
+                  <td className="px-2 py-1.5 text-center"><span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 font-mono">{h.ma_may}</span></td>
+                  <td className="px-2 py-1.5 text-center whitespace-nowrap"><span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${h.qua_han ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{fmtDate(h.ngay_hen)}{h.qua_han ? ' · quá hạn' : ''}</span></td>
                 </tr>
               ))}
             </tbody>

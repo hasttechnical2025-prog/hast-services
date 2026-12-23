@@ -471,10 +471,10 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
         {/* Header */}
         <div className="px-4 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap shrink-0">
           <div className="flex items-center gap-2 flex-wrap min-w-0">
-            <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold shrink-0 ${badgeTone}`}>
+            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${badgeTone}`}>
               {badgeLabel}
             </span>
-            <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5">
+            <h3 className="text-base font-semibold text-slate-800 flex items-center gap-1.5">
               <FileText className="w-4 h-4 text-blue-600 shrink-0" />
               {canEditItems ? 'Trợ thủ lập Hóa đơn nhanh' : 'Chi tiết hóa đơn'}
             </h3>
@@ -927,7 +927,7 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                               {fmtMoneyDec(v.don_gia, INVOICE_MAX_DECIMALS)}
                             </td>
                             <td className="px-3 py-2.5 text-center font-mono">{v.vat}%</td>
-                            <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-800">
+                            <td className="px-3 py-2.5 text-right font-mono font-medium text-slate-800">
                               {fmtMoney(m.thanhTien)}
                             </td>
                           </tr>

@@ -1,9 +1,10 @@
 'use client'
 import { useMemo, useState, useRef, useEffect } from 'react'
-import { Plus, PenSquare, Trash2, ChevronUp, ChevronDown, Lock, Search, X, Info } from 'lucide-react'
+import { Plus, PenSquare, Trash2, ChevronUp, ChevronDown, Lock, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
+import { SearchInput, compareVi } from '@/ui'
 import type { DanhMucItem } from '@/features/_shell/SharedDataProvider'
 import { DANH_MUC_NHOMS, isSystemDanhMucValue } from '@/lib/danh-muc-validate'
 
@@ -23,6 +24,8 @@ export function DanhMucTool({
   const [editVal, setEditVal] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'hidden'>('all')
+  const [sortCol, setSortCol] = useState<'thu_tu' | 'gia_tri' | 'active'>('thu_tu')
+  const [sortAsc, setSortAsc] = useState(true)
   const [adding, setAdding] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
 
@@ -82,17 +85,30 @@ export function DanhMucTool({
     return [...base].sort((a, b) => a.thu_tu - b.thu_tu || a.gia_tri.localeCompare(b.gia_tri, 'vi'))
   }, [danhMuc, nhom, orderOverrides])
 
-  const hasFilter = Boolean(search.trim() || statusFilter !== 'all')
+  const hasFilter = Boolean(search.trim() || statusFilter !== 'all' || sortCol !== 'thu_tu')
+
+  const toggleSort = (c: 'gia_tri' | 'active') => {
+    if (sortCol !== c) { setSortCol(c); setSortAsc(true) }
+    else if (sortAsc) { setSortAsc(false) }
+    else { setSortCol('thu_tu'); setSortAsc(true) }
+  }
 
   const visibleItems = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return groupItems.filter((it) => {
+    const base = groupItems.filter((it) => {
       if (statusFilter === 'active' && !it.active) return false
       if (statusFilter === 'hidden' && it.active) return false
       if (q && !it.gia_tri.toLowerCase().includes(q)) return false
       return true
     })
-  }, [groupItems, search, statusFilter])
+    if (sortCol === 'thu_tu') return base
+    return [...base].sort((a, b) => {
+      const cmp = sortCol === 'gia_tri'
+        ? compareVi(a.gia_tri, b.gia_tri)
+        : (a.active ? 1 : 0) - (b.active ? 1 : 0)
+      return sortAsc ? cmp : -cmp
+    })
+  }, [groupItems, search, statusFilter, sortCol, sortAsc])
 
   const call = async (method: string, body?: Record<string, unknown>, qs = ''): Promise<boolean> => {
     try {
@@ -236,6 +252,8 @@ export function DanhMucTool({
     setEditId(null)
     setSearch('')
     setStatusFilter('all')
+    setSortCol('thu_tu')
+    setSortAsc(true)
   }
 
   return (
@@ -253,7 +271,7 @@ export function DanhMucTool({
                 onClick={() => switchGroup(n.key)}
                 className={`px-3 py-2.5 text-xs whitespace-nowrap border-b-2 transition flex items-center gap-1.5 ${
                   isSel
-                    ? 'border-blue-600 text-blue-700 font-bold'
+                    ? 'border-blue-600 text-blue-700 font-semibold'
                     : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300 font-medium'
                 }`}
               >
@@ -289,7 +307,7 @@ export function DanhMucTool({
         <div className="flex flex-col sm:flex-row gap-2">
           <form onSubmit={addVal} className="flex gap-2 flex-1">
             <Input
-              placeholder={`Thêm vào "${activeDef.label}"… (nhấn Enter để thêm)`}
+              placeholder={`Thêm vào "${activeDef.label}"…`}
               className="bg-white h-9 text-xs"
               value={newVal}
               onChange={(e) => setNewVal(e.target.value)}
@@ -301,25 +319,12 @@ export function DanhMucTool({
           </form>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="relative w-44">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Lọc nhanh…"
-                className="bg-white h-9 pl-8 pr-7 text-xs"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  aria-label="Xóa tìm kiếm"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Lọc nhanh…"
+              className="w-44"
+            />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'hidden')}
@@ -336,10 +341,26 @@ export function DanhMucTool({
         <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
           <div className="max-h-[520px] overflow-y-auto">
             <table className="w-full text-left text-sm text-slate-600">
-              <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide sticky top-0 border-b border-slate-200 z-[1]">
+              <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide sticky top-0 border-b border-slate-200 z-[1] select-none">
                 <tr>
-                  <th className="px-4 py-2 font-semibold">Giá trị</th>
-                  <th className="px-4 py-2 font-semibold text-center w-32 whitespace-nowrap">Trạng thái</th>
+                  <th
+                    onClick={() => toggleSort('gia_tri')}
+                    className={`px-4 py-2 font-semibold cursor-pointer hover:bg-slate-100 ${sortCol === 'gia_tri' ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      Giá trị
+                      {sortCol === 'gia_tri' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                    </span>
+                  </th>
+                  <th
+                    onClick={() => toggleSort('active')}
+                    className={`px-4 py-2 font-semibold text-center w-32 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortCol === 'active' ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      Trạng thái
+                      {sortCol === 'active' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                    </span>
+                  </th>
                   <th className="px-4 py-2 font-semibold text-right w-44 whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
@@ -365,14 +386,6 @@ export function DanhMucTool({
                                 autoFocus
                                 value={editVal}
                                 onChange={(e) => setEditVal(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault()
-                                    void saveEdit()
-                                  } else if (e.key === 'Escape') {
-                                    setEditId(null)
-                                  }
-                                }}
                                 disabled={rowBusy}
                                 className="h-8 bg-white text-xs"
                               />
@@ -402,7 +415,7 @@ export function DanhMucTool({
                               <span className="font-medium text-slate-800">{it.gia_tri}</span>
                               {isSys && (
                                 <span
-                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded t3 font-semibold bg-blue-50 text-blue-700 border border-blue-200"
+                                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200"
                                   title="Giá trị hệ thống gắn với logic tự động — khóa đổi tên và xóa"
                                 >
                                   <Lock className="w-2.5 h-2.5" /> Hệ thống

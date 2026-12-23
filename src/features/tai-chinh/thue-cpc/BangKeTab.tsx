@@ -706,7 +706,7 @@ function BangKeDetailModal({
     <div className="fixed inset-0 bg-black/40 z-50 flex items-start justify-center overflow-y-auto p-4">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl my-8">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-          <h3 className="font-bold text-slate-800">Chi tiết bảng kê {bk?.thang_nam || ''}</h3>
+          <h3 className="font-semibold text-slate-800">Chi tiết bảng kê {bk?.thang_nam || ''}</h3>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none" title="Đóng">
             ✕
           </button>

@@ -296,7 +296,7 @@ export default function SoTheoDoiPrintButton({ may, showNotification }: {
         <div className="fixed inset-0 bg-slate-900/50 z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-800">In Sổ theo dõi máy — {may.ma_may}</h3>
+              <h3 className="text-base font-semibold text-slate-800">In Sổ theo dõi máy — {may.ma_may}</h3>
               <button onClick={() => setOpen(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
             </div>
             <p className="text-xs text-slate-500">Các trường nhập tay (để trống nếu để KTV viết tay). Còn lại tự lấy theo máy. Tên &amp; địa chỉ đã điền sẵn — sửa/rút gọn nếu cần (nhất là khách cụm).</p>

@@ -332,7 +332,7 @@ export default function KhoMayThueTool({
               </tr>
             ) : paged.pageItems.map(r => (
               <tr key={r.id} className={`hover:bg-slate-50/70 align-top ${r.da_thue_lai ? 'bg-rose-50/40' : ''}`}>
-                <td className="px-3 py-2 font-mono t2 font-bold text-slate-800 whitespace-nowrap">{r.serial || '—'}</td>
+                <td className="px-3 py-2 font-mono t2 font-medium text-slate-800 whitespace-nowrap">{r.serial || '—'}</td>
                 <td className="px-3 py-2 text-slate-700 whitespace-nowrap">{r.model || '—'}</td>
                 <td className="px-3 py-2 text-slate-700">{r.khach_hang || '—'}</td>
                 <td className="px-3 py-2">

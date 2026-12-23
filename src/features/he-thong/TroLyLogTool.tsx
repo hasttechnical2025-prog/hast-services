@@ -2,15 +2,14 @@
 import { useState, useEffect, useMemo } from 'react'
 import {
   RefreshCw,
-  Search,
-  X,
   Info,
   Plus,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
-import { TableLoading, usePaged, ListFrame } from '@/ui'
+import { TableLoading, usePaged, ListFrame, SearchInput, compareVi } from '@/ui'
 import { formatVnTimestamp, todayVnIso } from '@/lib/audit-utils'
 import { roleLabel } from '@/lib/users-validate'
 import { TROLY_TOOL_LABELS, extractAliasHint } from '@/lib/tro-ly-validate'
@@ -28,6 +27,7 @@ export type TroLyLogRow = {
 }
 
 type PresetKey = 'today' | '7d' | '30d' | 'all' | 'custom'
+type TroLySortCol = 'created_at' | 'nguoi_hoi' | 'tool' | 'so_ket_qua'
 
 export function TroLyLogTool({
   showNotification,
@@ -42,23 +42,19 @@ export function TroLyLogTool({
   const [preset, setPreset] = useState<PresetKey>('30d')
   const [fromDate, setFromDate] = useState(defaultFrom)
   const [toDate, setToDate] = useState(defaultTo)
-  const [searchInput, setSearchInput] = useState('')
   const [debouncedQ, setDebouncedQ] = useState('')
   const [tool, setTool] = useState<string>('all')
   const [miss, setMiss] = useState(false)
   const [limit, setLimit] = useState<string>('200')
   const [refreshTick, setRefreshTick] = useState(0)
+  const [sortCol, setSortCol] = useState<TroLySortCol>('created_at')
+  const [sortAsc, setSortAsc] = useState(false)
 
   const [result, setResult] = useState<{ key: string; rows: TroLyLogRow[]; hasMore: boolean }>({
     key: '',
     rows: [],
     hasMore: false,
   })
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedQ(searchInput.trim()), 300)
-    return () => clearTimeout(t)
-  }, [searchInput])
 
   const queryKey = `${fromDate}|${toDate}|${debouncedQ}|${tool}|${miss ? 1 : 0}|${limit}|${refreshTick}`
   const loading = result.key !== queryKey
@@ -97,7 +93,25 @@ export function TroLyLogTool({
     return () => ac.abort()
   }, [queryKey, fromDate, toDate, debouncedQ, tool, miss, limit, showNotification])
 
-  const paged = usePaged(result.rows, 'troly-log')
+  const toggleSort = (c: TroLySortCol) => {
+    if (sortCol === c) setSortAsc((a) => !a)
+    else { setSortCol(c); setSortAsc(c !== 'created_at') }
+  }
+
+  const sortedRows = useMemo(() => {
+    const list = [...result.rows]
+    list.sort((a, b) => {
+      let cmp = 0
+      if (sortCol === 'created_at') cmp = (a.created_at || '').localeCompare(b.created_at || '')
+      else if (sortCol === 'nguoi_hoi') cmp = compareVi(a.nguoi_hoi || '', b.nguoi_hoi || '')
+      else if (sortCol === 'tool') cmp = compareVi((a.tool && TROLY_TOOL_LABELS[a.tool]) || a.tool || '', (b.tool && TROLY_TOOL_LABELS[b.tool]) || b.tool || '')
+      else cmp = (a.so_ket_qua ?? -1) - (b.so_ket_qua ?? -1)
+      return sortAsc ? cmp : -cmp
+    })
+    return list
+  }, [result.rows, sortCol, sortAsc])
+
+  const paged = usePaged(sortedRows, 'troly-log')
 
   const stats = useMemo(() => {
     const total = result.rows.length
@@ -126,11 +140,10 @@ export function TroLyLogTool({
   }
 
   const hasCustomFilter = Boolean(
-    searchInput.trim() || tool !== 'all' || miss || preset !== '30d'
+    debouncedQ.trim() || tool !== 'all' || miss || preset !== '30d'
   )
 
   const resetFilters = () => {
-    setSearchInput('')
     setDebouncedQ('')
     setTool('all')
     setMiss(false)
@@ -188,25 +201,12 @@ export function TroLyLogTool({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Tìm câu hỏi, câu trả lời, người hỏi…"
-                  className="bg-white h-9 pl-8 pr-7 text-xs"
-                />
-                {searchInput && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchInput('')}
-                    aria-label="Xóa tìm kiếm"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              <SearchInput
+                value={debouncedQ}
+                onChange={(v) => setDebouncedQ(v.trim())}
+                placeholder="Tìm câu hỏi, câu trả lời, người hỏi…"
+                className="flex-1 min-w-[200px] max-w-sm"
+              />
 
               <select
                 value={tool}
@@ -270,13 +270,45 @@ export function TroLyLogTool({
       >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide sticky top-0 border-b border-slate-200">
+            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide sticky top-0 border-b border-slate-200 select-none">
               <tr>
-                <th className="px-3 py-2 whitespace-nowrap">Thời gian (VN)</th>
-                <th className="px-3 py-2 whitespace-nowrap">Người hỏi</th>
+                <th
+                  onClick={() => toggleSort('created_at')}
+                  className={`px-3 py-2 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortCol === 'created_at' ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    Thời gian (VN)
+                    {sortCol === 'created_at' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                  </span>
+                </th>
+                <th
+                  onClick={() => toggleSort('nguoi_hoi')}
+                  className={`px-3 py-2 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortCol === 'nguoi_hoi' ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    Người hỏi
+                    {sortCol === 'nguoi_hoi' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                  </span>
+                </th>
                 <th className="px-3 py-2">Câu hỏi &amp; Trả lời</th>
-                <th className="px-3 py-2 whitespace-nowrap">Loại</th>
-                <th className="px-3 py-2 text-center whitespace-nowrap">Kết quả</th>
+                <th
+                  onClick={() => toggleSort('tool')}
+                  className={`px-3 py-2 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortCol === 'tool' ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    Loại
+                    {sortCol === 'tool' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                  </span>
+                </th>
+                <th
+                  onClick={() => toggleSort('so_ket_qua')}
+                  className={`px-3 py-2 text-center whitespace-nowrap cursor-pointer hover:bg-slate-100 ${sortCol === 'so_ket_qua' ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    Kết quả
+                    {sortCol === 'so_ket_qua' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -302,7 +334,7 @@ export function TroLyLogTool({
                       <td className="px-3 py-2 text-slate-700 whitespace-nowrap align-top">
                         <div className="font-medium">{r.nguoi_hoi || '—'}</div>
                         {r.role && (
-                          <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded t3 font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                          <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
                             {roleLabel(r.role)}
                           </span>
                         )}
@@ -315,7 +347,7 @@ export function TroLyLogTool({
                         )}
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap align-top">
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                        <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                           {(r.tool && TROLY_TOOL_LABELS[r.tool]) || r.tool || '—'}
                         </span>
                       </td>

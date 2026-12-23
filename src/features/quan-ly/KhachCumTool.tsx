@@ -209,7 +209,7 @@ function DoiChieuMinvoiceModal({
   }
 
   const srcBadge = (s: string) => (
-    <span className={`text-[9px] font-semibold px-1 py-0.5 rounded ${s === 'KT' ? 'bg-sky-50 text-sky-700' : 'bg-violet-50 text-violet-700'}`}>{s}</span>
+    <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${s === 'KT' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-violet-50 text-violet-700 border-violet-200'}`}>{s}</span>
   )
 
   const [sl, setSl] = useState('source')
@@ -259,7 +259,7 @@ function DoiChieuMinvoiceModal({
     <div className="fixed inset-0 bg-slate-900/60 z-[70] flex items-center justify-center p-3 overflow-y-auto">
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl my-6 flex flex-col max-h-[92vh] overflow-hidden border border-slate-200" onClick={e => e.stopPropagation()}>
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
-          <h3 className="text-base font-bold text-slate-800 flex items-center gap-2"><FileSpreadsheet className="w-5 h-5 text-emerald-600" /> Đối chiếu khách minVoice ↔ app</h3>
+          <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2"><FileSpreadsheet className="w-5 h-5 text-emerald-600" /> Đối chiếu khách minVoice ↔ app</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1"><X className="w-5 h-5" /></button>
         </div>
         <div className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
@@ -620,7 +620,7 @@ export function KhachCumTool({
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2"><Plus className="w-5 h-5 text-blue-600" /> Tạo cụm khách mới</h3>
+              <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2"><Plus className="w-5 h-5 text-blue-600" /> Tạo cụm khách mới</h3>
               <button onClick={() => setCreateOpen(false)} className="text-slate-400 hover:text-slate-600 text-xl leading-none">✕</button>
             </div>
             <div className="overflow-y-auto p-5 space-y-3">
@@ -669,7 +669,7 @@ export function KhachCumTool({
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2"><PenSquare className="w-5 h-5 text-blue-600" /> Chỉnh sửa cụm <span className="font-mono text-sm text-slate-400">{sel.ma_khach_hang}</span></h3>
+              <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2"><PenSquare className="w-5 h-5 text-blue-600" /> Chỉnh sửa cụm <span className="font-mono text-sm text-slate-400">{sel.ma_khach_hang}</span></h3>
               <button onClick={() => setSelMa(null)} className="text-slate-400 hover:text-slate-600 text-xl leading-none">✕</button>
             </div>
             <div className="overflow-y-auto p-5 space-y-5">

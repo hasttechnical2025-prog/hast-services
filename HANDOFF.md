@@ -17,12 +17,14 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-23 · agent: CC · nhánh: `main` · HEAD `7bb73ff` (đã push origin/main)
+**Cập nhật lần cuối:** 2026-12-23 · agent: GA · nhánh: `main` (đã commit + push origin/main)
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Không có việc dở.** Phiên trước (CC) đã commit + push xong `7bb73ff`:
-  Design System (docs/design-system.html + .md 22 mục), cơ chế cộng tác CC↔GA
-  (HANDOFF.md + AGENTS.md), hàng rào UI (scripts/check-ui.mjs + `npm run verify`).
+- **Không có việc dở.** Phiên này (GA) đã dọn toàn bộ chuẩn UI trong `/qlkt` (ngoại trừ `Kho hàng › Đặt hàng` — `DatHangTool.tsx`) + fix 2 lỗi không full-width (`Bảo trì` tab Tra cứu & Nhập liệu, `Hệ thống › Cài đặt` tab Chung), cập nhật trạng thái Mig 120–122 và push lên `origin/main`:
+  - Gỡ bỏ `useColView`/`ColumnMenu` (nút `⋮` cột) ở `BaoTriTool`, `AuditLogsTool`, `UserManagementTool` và xóa khỏi `src/ui/table-helpers.tsx` + `src/ui/index.ts`.
+  - Chuẩn hóa toàn bộ badge inline vuông + pill lệch cỡ chữ trong `/qlkt` (ngoại trừ `DatHangTool.tsx`) sang pill `rounded-full text-[11px] font-medium`.
+  - Giảm lạm dụng `font-bold` trong `/qlkt` (toàn bộ tiêu đề `<h1–h4>` → `font-semibold`, ô bảng `<td>` / `<th>` active → `font-medium`/`font-semibold`).
+  - Gỡ `onKeyDown` Enter chết (`AliasTool`, `DanhMucTool`), đổi ô tìm sang `SearchInput` (`AuditLogsTool`, `UserManagementTool`, `AliasTool`, `DanhMucTool`, `TroLyLogTool`) và bổ sung sort cột cho `AuditLogsTool`, `UserManagementTool`, `AliasTool`, `DanhMucTool`, `TroLyLogTool`, `NghiPhepDuyet`, `BaoCaoKtvTool`.
 - Cây làm việc sạch (`git status` trống). Bắt việc mới thì cập nhật mục này.
 
 ## 🧭 Quyết định quan trọng gần đây
@@ -30,13 +32,12 @@
   UI = `docs/design-system.md` + `docs/design-system.html`.
 - Thuê/CPC: ô **Kỳ** nằm cùng hàng thanh tab (căn phải), bỏ Kỳ ở tab Chốt counter; state tab lấy
   local làm nguồn chân lý (click đổi ngay, URL `?tab=` đồng bộ phụ).
+- Bỏ hẳn nút `⋮` ẩn/hiện cột (`useColView`/`ColumnMenu`) khỏi `@/ui` và toàn bộ `/qlkt`.
 
 ## ✅ Việc cần làm tiếp
-- [ ] Commit 2 file docs Design System (sau khi user duyệt).
-- [ ] (Hoãn, chờ user quyết) Dọn lệch chuẩn UI — xem checklist Mục 22 trong `docs/design-system.md`:
-      `type="date"` trần ở cụm Hệ thống, badge vuông inline nhiều cụm, nút ⋮cột, lạm dụng `font-bold`.
+- [ ] User kiểm tra hiển thị trên production sau deploy.
+- [ ] (Tùy chọn, chờ user quyết) Dọn UI cho phần còn lại ngoài đợt này: `DatHangTool.tsx` (Kho hàng › Đặt hàng), cụm Kinh doanh (`/lenh-xuat-hang`, `/kho-thue`), mobile (`/ktv`, `/m`).
 
 ## ⚠️ Cảnh báo / đang chờ
-- **Migration cần chạy SQL nếu chưa:** `120` (`ot_rls`), `121` (`bao_hanh_rls`) — RLS deny-all; app
-  dùng service role nên không chạy cũng không vỡ, chỉ là chưa siết anon. (Xem PROJECT_STATUS mục Migration.)
+- **Migration SQL:** `120` (`ot_rls`), `121` (`bao_hanh_rls`), `122` (`doi_ma_may`) đã chạy xong trên Supabase (xác nhận 2026-12-23).
 - **Commit/push CHỈ khi user yêu cầu.** Push production có cổng duyệt (xem AGENTS.md › Cộng tác).

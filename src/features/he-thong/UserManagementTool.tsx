@@ -8,8 +8,6 @@ import {
   PenSquare,
   Trash2,
   Plus,
-  Search,
-  X,
   Eye,
   EyeOff,
   Copy,
@@ -17,12 +15,14 @@ import {
   ShieldOff,
   RefreshCw,
   Printer,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { useSession } from '@/features/_shell/SessionProvider'
-import { usePaged, ListFrame, useColView, ColumnMenu, type ColDef } from '@/ui'
+import { usePaged, ListFrame, SearchInput, compareVi } from '@/ui'
 import {
   ROLE_LABELS,
   TELEGRAM_CAPABLE_ROLES,
@@ -82,14 +82,7 @@ const EMPTY_FORM: FormState = {
   can_quet_bao_tri: true,
 }
 
-const USER_COLS: ColDef[] = [
-  { key: 'ho_ten', label: 'Họ Tên', locked: true },
-  { key: 'username', label: 'Tên đăng nhập', locked: true },
-  { key: 'role', label: 'Quyền hạn' },
-  { key: 'telegram', label: 'Telegram' },
-  { key: 'trang_thai', label: 'Trạng thái' },
-  { key: 'thaotac', label: 'Thao tác', locked: true },
-]
+type UserSortCol = 'full_name' | 'username' | 'role' | 'telegram' | 'active'
 
 function roleBadgeClass(role: string): string {
   switch (role) {
@@ -122,7 +115,6 @@ export function UserManagementTool({
   showNotification: (type: 'success' | 'error', msg: string) => void
 }) {
   const { user: currentUser } = useSession()
-  const col = useColView('users', USER_COLS)
   const { confirm, confirmNode } = useConfirm()
 
   // Bộ lọc & tìm kiếm
@@ -130,6 +122,8 @@ export function UserManagementTool({
   const [roleFilter, setRoleFilter] = useState<string>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
   const [telegramFilter, setTelegramFilter] = useState<'all' | 'linked' | 'unlinked'>('all')
+  const [sortCol, setSortCol] = useState<UserSortCol>('full_name')
+  const [sortAsc, setSortAsc] = useState(true)
 
   // Form tạo / sửa
   const [formData, setFormData] = useState<FormState>(EMPTY_FORM)
@@ -160,7 +154,26 @@ export function UserManagementTool({
     })
   }, [users, search, roleFilter, statusFilter, telegramFilter])
 
-  const paged = usePaged(filtered, 'users')
+  const toggleSort = (c: UserSortCol) => {
+    if (sortCol === c) setSortAsc(a => !a)
+    else { setSortCol(c); setSortAsc(true) }
+  }
+
+  const sortedUsers = useMemo(() => {
+    const list = [...filtered]
+    list.sort((a, b) => {
+      let cmp = 0
+      if (sortCol === 'full_name') cmp = compareVi(a.full_name || '', b.full_name || '')
+      else if (sortCol === 'username') cmp = compareVi(a.username || '', b.username || '')
+      else if (sortCol === 'role') cmp = compareVi(roleLabel(a.role), roleLabel(b.role))
+      else if (sortCol === 'telegram') cmp = (a.telegram_id ? 1 : 0) - (b.telegram_id ? 1 : 0)
+      else cmp = (a.is_active !== false ? 1 : 0) - (b.is_active !== false ? 1 : 0)
+      return sortAsc ? cmp : -cmp
+    })
+    return list
+  }, [filtered, sortCol, sortAsc])
+
+  const paged = usePaged(sortedUsers, 'users')
   const hasFilters = Boolean(
     search.trim() || roleFilter !== 'all' || statusFilter !== 'all' || telegramFilter !== 'all'
   )
@@ -442,25 +455,12 @@ export function UserManagementTool({
         toolbar={
           <div className="flex items-center justify-between gap-2 flex-wrap w-full">
             <div className="flex items-center gap-2 flex-wrap flex-1 min-w-[240px]">
-              <div className="relative flex-1 min-w-[200px] max-w-xs">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm họ tên, username, mã CC…"
-                  className="bg-white h-9 pl-8 pr-7 text-xs"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch('')}
-                    aria-label="Xóa tìm kiếm"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Tìm họ tên, username, mã CC…"
+                className="flex-1 min-w-[200px] max-w-xs"
+              />
 
               <select
                 value={roleFilter}
@@ -510,7 +510,6 @@ export function UserManagementTool({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <ColumnMenu view={col} />
               <Button onClick={openAdd} className="h-9 gap-1.5 text-xs">
                 <Plus className="w-4 h-4" /> Tạo tài khoản mới
               </Button>
@@ -520,14 +519,29 @@ export function UserManagementTool({
       >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide border-b border-slate-200">
+            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide border-b border-slate-200 select-none">
               <tr>
-                {col.show('ho_ten') && <th className="px-4 py-2">Họ Tên</th>}
-                {col.show('username') && <th className="px-4 py-2">Tên đăng nhập</th>}
-                {col.show('role') && <th className="px-4 py-2">Quyền hạn</th>}
-                {col.show('telegram') && <th className="px-4 py-2 text-center whitespace-nowrap">Telegram</th>}
-                {col.show('trang_thai') && <th className="px-4 py-2 text-center whitespace-nowrap">Trạng thái</th>}
-                {col.show('thaotac') && <th className="px-4 py-2 text-right">Thao tác</th>}
+                {(
+                  [
+                    ['full_name', 'Họ Tên', 'text-left'],
+                    ['username', 'Tên đăng nhập', 'text-left'],
+                    ['role', 'Quyền hạn', 'text-left'],
+                    ['telegram', 'Telegram', 'text-center'],
+                    ['active', 'Trạng thái', 'text-center'],
+                  ] as const
+                ).map(([k, lbl, align]) => (
+                  <th
+                    key={k}
+                    onClick={() => toggleSort(k)}
+                    className={`px-4 py-2 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${align} ${sortCol === k ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {lbl}
+                      {sortCol === k && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                    </span>
+                  </th>
+                ))}
+                <th className="px-4 py-2 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -546,173 +560,161 @@ export function UserManagementTool({
 
                   return (
                     <tr key={u.id} className={`hover:bg-slate-50 ${!active ? 'opacity-65' : ''}`}>
-                      {col.show('ho_ten') && (
-                        <td className="px-4 py-2 font-medium text-slate-800 whitespace-nowrap">
-                          <span>{u.full_name}</span>
-                          {isSelf && (
-                            <span className="ml-1.5 px-1.5 py-0.5 rounded t3 font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                              Bạn
-                            </span>
-                          )}
-                        </td>
-                      )}
-                      {col.show('username') && (
-                        <td className="px-4 py-2 font-mono text-xs whitespace-nowrap">
-                          {u.username || <span className="text-slate-400 italic">N/A</span>}
-                        </td>
-                      )}
-                      {col.show('role') && (
-                        <td className="px-4 py-2">
-                          <div className="flex items-center flex-wrap gap-1">
-                            <span className={`px-2 py-0.5 rounded text-xs font-semibold ${roleBadgeClass(u.role)}`}>
-                              {roleLabel(u.role)}
-                            </span>
-                            {u.role === 'kinh_doanh' && u.kd_quan_ly && (
-                              <span
-                                className="px-1.5 py-0.5 rounded t3 font-semibold bg-violet-50 text-violet-700 border border-violet-200"
-                                title="Quản lý kinh doanh"
-                              >
-                                QL
-                              </span>
-                            )}
-                            {u.role === 'ktv' &&
-                              (u.ma_cham_cong ? (
-                                <span
-                                  className="px-1.5 py-0.5 rounded t3 font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100"
-                                  title="Mã chấm công"
-                                >
-                                  {u.ma_cham_cong}
-                                </span>
-                              ) : (
-                                <span
-                                  className="px-1.5 py-0.5 rounded t3 font-semibold bg-amber-50 text-amber-700 border border-amber-200"
-                                  title="Chưa gắn mã chấm công"
-                                >
-                                  Chưa có mã CC
-                                </span>
-                              ))}
-                            {u.role === 'ktv' && u.can_quet_bao_tri !== false && (
-                              <span
-                                className="px-1.5 py-0.5 rounded t3 font-semibold bg-teal-50 text-teal-700 border border-teal-200"
-                                title="Được Quét sổ bảo trì trên /ktv"
-                              >
-                                Quét BT
-                              </span>
-                            )}
-                            {u.role === 'ktv' && u.can_bbgd_thue && (
-                              <span
-                                className="px-1.5 py-0.5 rounded t3 font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200"
-                                title="Được Lập biên bản giám định máy thuê trên /ktv"
-                              >
-                                BBGĐ thuê
-                              </span>
-                            )}
-                            {u.role === 'ktv' && u.can_tra_kho && (
-                              <span
-                                className="px-1.5 py-0.5 rounded t3 font-semibold bg-sky-50 text-sky-700 border border-sky-200"
-                                title="Được Tra cứu hàng hóa trên /ktv"
-                              >
-                                Tra kho
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                      {col.show('telegram') && (
-                        <td className="px-4 py-2 text-center whitespace-nowrap">
-                          {showTelegram ? (
-                            u.telegram_id ? (
-                              <div className="inline-flex items-center gap-1">
-                                <span
-                                  className="inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100"
-                                  title={`Telegram ID: ${u.telegram_id}`}
-                                >
-                                  Đã liên kết
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleUnlinkTelegram(u)}
-                                  disabled={rowBusy}
-                                  title="Gỡ liên kết Telegram"
-                                  className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 transition disabled:opacity-40"
-                                >
-                                  <Unlink className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            ) : (
-                              <span className="inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                                Chưa liên kết
-                              </span>
-                            )
-                          ) : (
-                            <span className="text-slate-300">—</span>
-                          )}
-                        </td>
-                      )}
-                      {col.show('trang_thai') && (
-                        <td className="px-4 py-2 text-center whitespace-nowrap">
-                          <span
-                            className={`inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-semibold ${
-                              active
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                                : 'bg-slate-100 text-slate-500 border border-slate-200'
-                            }`}
-                          >
-                            {active ? 'Hoạt động' : 'Ngừng'}
+                      <td className="px-4 py-2 font-medium text-slate-800 whitespace-nowrap">
+                        <span>{u.full_name}</span>
+                        {isSelf && (
+                          <span className="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                            Bạn
                           </span>
-                        </td>
-                      )}
-                      {col.show('thaotac') && (
-                        <td className="px-4 py-2 text-right whitespace-nowrap">
-                          {u.role === 'ktv' && (
-                            <button
-                              type="button"
-                              onClick={() => handleGenerateQr(u, false)}
-                              disabled={qrLoadingId === u.id || !active}
-                              title={active ? 'Xem / Tạo QR đăng nhập' : 'Kích hoạt tài khoản trước khi xem QR'}
-                              className="text-violet-600 hover:text-violet-800 p-1 bg-violet-50 hover:bg-violet-100 rounded transition mr-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                        )}
+                      </td>
+                      <td className="px-4 py-2 font-mono text-xs whitespace-nowrap">
+                        {u.username || <span className="text-slate-400 italic">N/A</span>}
+                      </td>
+                      <td className="px-4 py-2">
+                        <div className="flex items-center flex-wrap gap-1">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${roleBadgeClass(u.role)}`}>
+                            {roleLabel(u.role)}
+                          </span>
+                          {u.role === 'kinh_doanh' && u.kd_quan_ly && (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-violet-50 text-violet-700 border border-violet-200"
+                              title="Quản lý kinh doanh"
                             >
-                              <QrCode className="w-4 h-4" />
-                            </button>
+                              QL
+                            </span>
                           )}
+                          {u.role === 'ktv' &&
+                            (u.ma_cham_cong ? (
+                              <span
+                                className="px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                title="Mã chấm công"
+                              >
+                                {u.ma_cham_cong}
+                              </span>
+                            ) : (
+                              <span
+                                className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200"
+                                title="Chưa gắn mã chấm công"
+                              >
+                                Chưa có mã CC
+                              </span>
+                            ))}
+                          {u.role === 'ktv' && u.can_quet_bao_tri !== false && (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200"
+                              title="Được Quét sổ bảo trì trên /ktv"
+                            >
+                              Quét BT
+                            </span>
+                          )}
+                          {u.role === 'ktv' && u.can_bbgd_thue && (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200"
+                              title="Được Lập biên bản giám định máy thuê trên /ktv"
+                            >
+                              BBGĐ thuê
+                            </span>
+                          )}
+                          {u.role === 'ktv' && u.can_tra_kho && (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-sky-50 text-sky-700 border border-sky-200"
+                              title="Được Tra cứu hàng hóa trên /ktv"
+                            >
+                              Tra kho
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2 text-center whitespace-nowrap">
+                        {showTelegram ? (
+                          u.telegram_id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <span
+                                className="inline-block whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                title={`Telegram ID: ${u.telegram_id}`}
+                              >
+                                Đã liên kết
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUnlinkTelegram(u)}
+                                disabled={rowBusy}
+                                title="Gỡ liên kết Telegram"
+                                className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 transition disabled:opacity-40"
+                              >
+                                <Unlink className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="inline-block whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                              Chưa liên kết
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-block whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
+                            active
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-500 border border-slate-200'
+                          }`}
+                        >
+                          {active ? 'Hoạt động' : 'Ngừng'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 text-right whitespace-nowrap">
+                        {u.role === 'ktv' && (
                           <button
                             type="button"
-                            onClick={() => handleToggleActive(u)}
-                            disabled={isSelf || rowBusy}
-                            title={
-                              isSelf
-                                ? 'Không thể tự ngừng tài khoản đang đăng nhập'
-                                : active
-                                  ? 'Ngừng hoạt động'
-                                  : 'Kích hoạt lại'
-                            }
-                            className={`p-1 rounded transition mr-1.5 disabled:opacity-35 disabled:cursor-not-allowed ${
-                              active
-                                ? 'text-amber-600 hover:text-amber-800 bg-amber-50 hover:bg-amber-100'
-                                : 'text-emerald-600 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100'
-                            }`}
+                            onClick={() => handleGenerateQr(u, false)}
+                            disabled={qrLoadingId === u.id || !active}
+                            title={active ? 'Xem / Tạo QR đăng nhập' : 'Kích hoạt tài khoản trước khi xem QR'}
+                            className="text-violet-600 hover:text-violet-800 p-1 bg-violet-50 hover:bg-violet-100 rounded transition mr-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                           >
-                            <Power className="w-4 h-4" />
+                            <QrCode className="w-4 h-4" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleEdit(u)}
-                            title="Sửa tài khoản"
-                            className="text-blue-600 hover:text-blue-800 p-1 rounded hover:bg-blue-50 transition"
-                          >
-                            <PenSquare className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteUser(u)}
-                            disabled={isSelf || rowBusy}
-                            title={isSelf ? 'Không thể tự xóa tài khoản đang đăng nhập' : 'Xóa tài khoản (chỉ tài khoản chưa có dữ liệu)'}
-                            className="text-red-500 hover:text-red-700 p-1 ml-1 rounded hover:bg-red-50 transition disabled:opacity-35 disabled:cursor-not-allowed"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      )}
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(u)}
+                          disabled={isSelf || rowBusy}
+                          title={
+                            isSelf
+                              ? 'Không thể tự ngừng tài khoản đang đăng nhập'
+                              : active
+                                ? 'Ngừng hoạt động'
+                                : 'Kích hoạt lại'
+                          }
+                          className={`p-1 rounded transition mr-1.5 disabled:opacity-35 disabled:cursor-not-allowed ${
+                            active
+                              ? 'text-amber-600 hover:text-amber-800 bg-amber-50 hover:bg-amber-100'
+                              : 'text-emerald-600 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100'
+                          }`}
+                        >
+                          <Power className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(u)}
+                          title="Sửa tài khoản"
+                          className="text-blue-600 hover:text-blue-800 p-1 rounded hover:bg-blue-50 transition"
+                        >
+                          <PenSquare className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteUser(u)}
+                          disabled={isSelf || rowBusy}
+                          title={isSelf ? 'Không thể tự xóa tài khoản đang đăng nhập' : 'Xóa tài khoản (chỉ tài khoản chưa có dữ liệu)'}
+                          className="text-red-500 hover:text-red-700 p-1 ml-1 rounded hover:bg-red-50 transition disabled:opacity-35 disabled:cursor-not-allowed"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
                     </tr>
                   )
                 })
@@ -727,7 +729,7 @@ export function UserManagementTool({
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
             <div className="p-5 border-b border-slate-100 flex justify-between items-center">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2">
                 <QrCode className="w-5 h-5 text-violet-600" /> QR đăng nhập KTV
               </h3>
               <button
@@ -741,7 +743,7 @@ export function UserManagementTool({
             </div>
             <div className="p-6 text-center space-y-3">
               <p className="text-sm text-slate-600">
-                Kỹ thuật viên: <span className="font-bold text-slate-800">{qrModal.name}</span>
+                Kỹ thuật viên: <span className="font-semibold text-slate-800">{qrModal.name}</span>
               </p>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -801,11 +803,11 @@ export function UserManagementTool({
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2">
                 <Users className="w-5 h-5 text-blue-600" />{' '}
                 {isEditing ? 'Sửa tài khoản' : 'Tạo tài khoản mới'}
                 {editingSelf && (
-                  <span className="px-1.5 py-0.5 rounded t3 font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
                     Tài khoản của bạn
                   </span>
                 )}

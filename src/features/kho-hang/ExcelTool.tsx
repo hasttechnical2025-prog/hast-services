@@ -286,15 +286,15 @@ export function ExcelTool({
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[70]">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
             <div className="p-4 border-b border-slate-100 flex justify-between items-center shrink-0">
-              <h3 className="text-base font-bold text-slate-800">Xem trước nhập Excel</h3>
+              <h3 className="text-base font-semibold text-slate-800">Xem trước nhập Excel</h3>
               <button onClick={() => setParsed(null)} className="text-slate-400 hover:text-slate-600 text-xl leading-none">✕</button>
             </div>
             <div className="p-4 overflow-y-auto space-y-3">
-              <div className="flex items-center gap-2 flex-wrap text-xs">
-                <span className="px-2 py-1 rounded bg-emerald-100 text-emerald-700 font-semibold">Tạo mới {summary.new}</span>
-                <span className="px-2 py-1 rounded bg-amber-100 text-amber-700 font-semibold">Cập nhật {summary.update}</span>
-                <span className="px-2 py-1 rounded bg-slate-100 text-slate-500 font-semibold">Không đổi {summary.unchanged}</span>
-                <span className={`px-2 py-1 rounded font-semibold ${hasError ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-400'}`}>Lỗi {summary.error}</span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-emerald-200 bg-emerald-50 text-emerald-700">Tạo mới {summary.new}</span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-amber-200 bg-amber-50 text-amber-700">Cập nhật {summary.update}</span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-slate-200 bg-slate-100 text-slate-500">Không đổi {summary.unchanged}</span>
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${hasError ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-400 border-slate-200'}`}>Lỗi {summary.error}</span>
               </div>
               {hasError && (
                 <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">

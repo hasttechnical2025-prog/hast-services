@@ -81,11 +81,11 @@ export function DoiMatKhauTool({
           <KeyRound className="w-5 h-5" />
         </div>
         <div className="min-w-0">
-          <h3 className="text-base font-bold text-slate-800">Đổi mật khẩu</h3>
+          <h3 className="text-base font-semibold text-slate-800">Đổi mật khẩu</h3>
           {user ? (
             <p className="text-xs text-slate-500 mt-0.5">
               Tài khoản: <b className="text-slate-700">{user.full_name}</b>{' '}
-              <span className="ml-1 px-1.5 py-0.5 rounded t3 font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+              <span className="ml-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
                 {roleLabel(user.role)}
               </span>
             </p>

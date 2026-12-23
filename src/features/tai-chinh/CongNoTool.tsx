@@ -1368,7 +1368,7 @@ export function CongNoTool({
           >
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
               <div>
-                <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5">
+                <h3 className="text-base font-semibold text-slate-800 flex items-center gap-1.5">
                   <FileText className="w-4 h-4 text-blue-600" /> Lập báo giá (.docx)
                 </h3>
                 <p className="t3 text-slate-500 mt-0.5">
@@ -1463,7 +1463,7 @@ export function CongNoTool({
             onClick={e => e.stopPropagation()}
           >
             <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-1.5">
+              <h3 className="text-base font-semibold text-slate-800 flex items-center gap-1.5">
                 <Scissors className="w-4 h-4 text-amber-600" /> Tách vật tư lên hóa đơn
               </h3>
               <button

@@ -22,8 +22,8 @@ import {
   CELL_DA_LAM, CELL_THIEU, CELL_CHUA_TOI, CELL_NGUNG, CELL_CHUA_CO,
 } from '@/lib/bao-tri'
 import {
-  usePaged, ListFrame, useColView, TableLoading, SearchInput,
-  StatRow, StatCard, fmtDate, normVi, type ColDef,
+  usePaged, ListFrame, TableLoading, SearchInput,
+  StatRow, StatCard, fmtDate, normVi,
 } from '@/ui'
 import {
   getContractName, unwrapKhach,
@@ -46,14 +46,6 @@ function parseBaoTriInput(text: string): { ma_may: string; counter: string }[] {
   }
   return out
 }
-
-const BAOTRI_COLS: ColDef[] = [
-  { key: 'ma_may', label: 'Mã máy', locked: true },
-  { key: 'khach', label: 'Khách hàng' },
-  { key: 'model', label: 'Model' },
-  { key: 'counter', label: 'Counter' },
-  { key: 'xoa', label: 'Xóa', locked: true },
-]
 
 interface PreviewItem {
   ma_may: string
@@ -108,7 +100,6 @@ export function BaoTriTool({
 }) {
   const isAdmin = role === 'admin'
   const canS = canSub || (() => true)
-  const col = useColView('bao_tri', BAOTRI_COLS)
   const { confirm, confirmNode } = useConfirm()
   const searchParams = useSearchParams()
 
@@ -1113,7 +1104,7 @@ export function BaoTriTool({
       {/* ==================== TAB 1: TRA CỨU & NHẬP LIỆU ==================== */}
       {mainTab === 'tra_cuu' && (
         <>
-          <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-4 shadow-xs max-w-5xl">
+          <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-4 shadow-xs">
             <h3 className="text-sm font-semibold text-slate-800">Tra cứu lịch sử bảo trì theo mã máy</h3>
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2">
@@ -1185,13 +1176,13 @@ export function BaoTriTool({
                         {cust ? <> — <b>{cust.ten_khach_hang}</b>{cust.model && <span className="text-slate-500"> · {cust.model}</span>}</> : ' — (chưa có trong Khách hàng)'}
                       </span>
                       {traRes.loaiHd && (
-                        <span className={`px-2 py-0.5 rounded-full t3 font-normal border ${
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
                           traRes.loaiHd === 'MF'
                             ? 'bg-violet-50 text-violet-700 border-violet-200'
                             : 'bg-blue-50 text-blue-700 border-blue-200'
                         }`}>{traRes.loaiHd}</span>
                       )}
-                      <span className="px-2 py-0.5 rounded-full t2 font-normal bg-blue-50 text-blue-700 border border-blue-200">{traRes.label}</span>
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">{traRes.label}</span>
                       {traRes.soHddv && <span className="font-mono t2 text-slate-500">HĐ {traRes.soHddv}</span>}
                       <span className="t2 font-medium text-emerald-700">Đã làm {dc.da_lam}/{dc.theo_hd} theo HĐ</span>
                       {dc.thieu > 0 && <span className="t2 font-medium text-amber-700">· Thiếu {dc.thieu}</span>}
@@ -1265,7 +1256,7 @@ export function BaoTriTool({
             })()}
           </div>
 
-          <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-3 shadow-xs max-w-5xl">
+          <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3 className="text-sm font-semibold text-slate-800">Nhập liệu sổ bảo trì — Tháng {fmtThang(thangNam)}</h3>
               <span className="text-xs text-slate-400">
@@ -1441,27 +1432,19 @@ export function BaoTriTool({
               <table className="w-full text-left text-sm text-slate-600">
                 <thead className="bg-slate-50 text-slate-500 text-xs font-medium uppercase border-b border-slate-200 select-none">
                   <tr>
-                    {col.show('ma_may') && (
-                      <th onClick={() => handleDaSort('ma_may')} className={`px-4 py-3 cursor-pointer hover:bg-slate-100 ${daSortField === 'ma_may' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
-                        <div className="flex items-center gap-1">Mã máy <SortIcon active={daSortField === 'ma_may'} asc={daSortAsc} /></div>
-                      </th>
-                    )}
-                    {col.show('khach') && (
-                      <th onClick={() => handleDaSort('khach')} className={`px-4 py-3 cursor-pointer hover:bg-slate-100 ${daSortField === 'khach' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
-                        <div className="flex items-center gap-1">Khách hàng <SortIcon active={daSortField === 'khach'} asc={daSortAsc} /></div>
-                      </th>
-                    )}
-                    {col.show('model') && (
-                      <th onClick={() => handleDaSort('model')} className={`px-4 py-3 cursor-pointer hover:bg-slate-100 ${daSortField === 'model' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
-                        <div className="flex items-center gap-1">Model <SortIcon active={daSortField === 'model'} asc={daSortAsc} /></div>
-                      </th>
-                    )}
-                    {col.show('counter') && (
-                      <th onClick={() => handleDaSort('counter')} className={`px-4 py-3 text-right cursor-pointer hover:bg-slate-100 ${daSortField === 'counter' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
-                        <div className="flex items-center justify-end gap-1">Counter <SortIcon active={daSortField === 'counter'} asc={daSortAsc} /></div>
-                      </th>
-                    )}
-                    {col.show('xoa') && <th className="px-4 py-3 text-center w-20">Thao tác</th>}
+                    <th onClick={() => handleDaSort('ma_may')} className={`px-4 py-3 cursor-pointer hover:bg-slate-100 ${daSortField === 'ma_may' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                      <div className="flex items-center gap-1">Mã máy <SortIcon active={daSortField === 'ma_may'} asc={daSortAsc} /></div>
+                    </th>
+                    <th onClick={() => handleDaSort('khach')} className={`px-4 py-3 cursor-pointer hover:bg-slate-100 ${daSortField === 'khach' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                      <div className="flex items-center gap-1">Khách hàng <SortIcon active={daSortField === 'khach'} asc={daSortAsc} /></div>
+                    </th>
+                    <th onClick={() => handleDaSort('model')} className={`px-4 py-3 cursor-pointer hover:bg-slate-100 ${daSortField === 'model' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                      <div className="flex items-center gap-1">Model <SortIcon active={daSortField === 'model'} asc={daSortAsc} /></div>
+                    </th>
+                    <th onClick={() => handleDaSort('counter')} className={`px-4 py-3 text-right cursor-pointer hover:bg-slate-100 ${daSortField === 'counter' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                      <div className="flex items-center justify-end gap-1">Counter <SortIcon active={daSortField === 'counter'} asc={daSortAsc} /></div>
+                    </th>
+                    <th className="px-4 py-3 text-center w-20">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1478,39 +1461,31 @@ export function BaoTriTool({
                     const prev = prevCounters.get(String(r.ma_may).toLowerCase())
                     return (
                       <tr key={r.id} className={hasErr ? 'bg-red-50 hover:bg-red-100' : 'hover:bg-slate-50'}>
-                        {col.show('ma_may') && (
-                          <td className="px-4 py-3 font-mono font-normal text-slate-700">
-                            {r.ma_may}
-                            {errs.includes('trung') && <span className="ml-1.5 font-sans text-xs text-amber-600">· trùng</span>}
-                          </td>
-                        )}
-                        {col.show('khach') && (
-                          <td className="px-4 py-3">
-                            {kh ? (
-                              <div>
-                                <div className="font-normal text-slate-800">{kh.ten_khach_hang}</div>
-                                {kh.soct_khach_cum?.ten_khach_hang && <div className="text-xs text-slate-400">Cụm: {kh.soct_khach_cum.ten_khach_hang}</div>}
-                              </div>
-                            ) : <span className="text-red-600 font-normal">Không khớp khách hàng</span>}
-                          </td>
-                        )}
-                        {col.show('model') && <td className="px-4 py-3 text-slate-500">{kh?.model || '—'}</td>}
-                        {col.show('counter') && (
-                          <td
-                            className={`px-4 py-3 text-right font-mono ${errs.includes('counter') ? 'text-red-600 font-medium' : 'text-slate-600'}`}
-                            title={errs.includes('counter') ? `Thấp hơn kỳ trước (${prev != null ? prev.toLocaleString('vi-VN') : '—'})` : undefined}
-                          >
-                            {r.counter != null ? Number(r.counter).toLocaleString('vi-VN') : <span className="text-slate-300">—</span>}
-                            {errs.includes('counter') && <span className="ml-1">↓</span>}
-                          </td>
-                        )}
-                        {col.show('xoa') && (
-                          <td className="px-4 py-3 text-center">
-                            <button onClick={() => handleDeleteRecord(r)} className="text-red-500 hover:text-red-700 p-1.5 bg-red-50 hover:bg-red-100 rounded-md transition" title="Xóa bản ghi">
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        )}
+                        <td className="px-4 py-3 font-mono font-normal text-slate-700">
+                          {r.ma_may}
+                          {errs.includes('trung') && <span className="ml-1.5 font-sans text-xs text-amber-600">· trùng</span>}
+                        </td>
+                        <td className="px-4 py-3">
+                          {kh ? (
+                            <div>
+                              <div className="font-normal text-slate-800">{kh.ten_khach_hang}</div>
+                              {kh.soct_khach_cum?.ten_khach_hang && <div className="text-xs text-slate-400">Cụm: {kh.soct_khach_cum.ten_khach_hang}</div>}
+                            </div>
+                          ) : <span className="text-red-600 font-normal">Không khớp khách hàng</span>}
+                        </td>
+                        <td className="px-4 py-3 text-slate-500">{kh?.model || '—'}</td>
+                        <td
+                          className={`px-4 py-3 text-right font-mono ${errs.includes('counter') ? 'text-red-600 font-medium' : 'text-slate-600'}`}
+                          title={errs.includes('counter') ? `Thấp hơn kỳ trước (${prev != null ? prev.toLocaleString('vi-VN') : '—'})` : undefined}
+                        >
+                          {r.counter != null ? Number(r.counter).toLocaleString('vi-VN') : <span className="text-slate-300">—</span>}
+                          {errs.includes('counter') && <span className="ml-1">↓</span>}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <button onClick={() => handleDeleteRecord(r)} className="text-red-500 hover:text-red-700 p-1.5 bg-red-50 hover:bg-red-100 rounded-md transition" title="Xóa bản ghi">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
                       </tr>
                     )
                   })}
@@ -1601,13 +1576,13 @@ export function BaoTriTool({
                             {r.so_hddv && <span className="font-mono font-normal text-slate-700">{r.so_hddv}</span>}
                             <span className="text-slate-400">{r.ky}</span>
                             {r.pauseBadge && (
-                              <span className="px-2 py-0.5 rounded-full t2 font-normal bg-amber-50 text-amber-700 border border-amber-200">{r.pauseBadge}</span>
+                              <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200">{r.pauseBadge}</span>
                             )}
                           </div>
                           {r.pausedReason && <div className="t2 text-slate-500 mt-0.5">{r.pausedReason}</div>}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded-full t3 font-normal border ${r.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${r.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
                             {r.loai_hd}
                           </span>
                         </td>
@@ -1735,10 +1710,10 @@ export function BaoTriTool({
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             <div className="flex items-center gap-1 flex-wrap">
                               {g.hdbtContract && (
-                                <span className="px-2 py-0.5 rounded-full t3 font-normal border bg-blue-50 text-blue-700 border-blue-200">HĐBT</span>
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium border bg-blue-50 text-blue-700 border-blue-200">HĐBT</span>
                               )}
                               {g.mfContract && (
-                                <span className="px-2 py-0.5 rounded-full t3 font-normal border bg-violet-50 text-violet-700 border-violet-200">MF</span>
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium border bg-violet-50 text-violet-700 border-violet-200">MF</span>
                               )}
                             </div>
                           </td>
@@ -1771,7 +1746,7 @@ export function BaoTriTool({
                             <div>
                               <span className="font-normal text-slate-800">{g.totalMays}</span>
                               {g.stoppedCount > 0 && (
-                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 t3 font-normal" title={`${g.stoppedCount} máy có tạm dừng lẻ`}>
+                                <span className="ml-1.5 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-medium" title={`${g.stoppedCount} máy có tạm dừng lẻ`}>
                                   {g.stoppedCount} dừng
                                 </span>
                               )}
@@ -1785,17 +1760,17 @@ export function BaoTriTool({
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {g.trangThai === 'ket_thuc' ? (
-                                <span className="px-2 py-0.5 rounded-full t2 font-normal bg-slate-100 text-slate-500 border border-slate-200">Đã kết thúc</span>
+                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200">Đã kết thúc</span>
                               ) : st ? (
                                 <span
-                                  className={`px-2 py-0.5 rounded-full t2 font-normal border ${st.cls}`}
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${st.cls}`}
                                   title={g.periods.length > 1 ? `Hết hạn sớm nhất: ${st.label}` : `Hết hạn ${st.label}`}
                                 >
                                   {st.note}
                                 </span>
                               ) : null}
                               {g.tamHoanTu && (
-                                <span className="px-2 py-0.5 rounded-full t2 font-normal bg-amber-50 text-amber-700 border border-amber-200">
+                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
                                   Hoãn {fmtThang(g.tamHoanTu)}{g.tamHoanDen ? `→${fmtThang(g.tamHoanDen)}` : ''}
                                 </span>
                               )}
@@ -1907,7 +1882,7 @@ export function BaoTriTool({
                         <td className="px-3 py-2 font-normal text-slate-800">{r.c.ten_khach_hang}</td>
                         <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{r.c.model || '—'}</td>
                         <td className="px-3 py-2 whitespace-nowrap">
-                          {st ? <span className={`px-2 py-0.5 rounded-full t2 font-normal border ${st.cls}`}>{st.label}</span> : '—'}
+                          {st ? <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${st.cls}`}>{st.label}</span> : '—'}
                         </td>
                         {r.cells.map((cell, i) => (
                           <td key={i} className={`px-1 py-2 text-center font-medium ${cell === CELL_DA_LAM ? 'text-emerald-600' : cell === CELL_THIEU ? 'text-amber-600' : cell === CELL_CHUA_TOI ? 'text-slate-300' : 'text-slate-400'}`}>{cell}</td>
@@ -1948,7 +1923,7 @@ export function BaoTriTool({
                 <div key={hd.id} className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`px-2 py-0.5 rounded-full t3 border ${hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${hd.loai_hd === 'MF' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
                         {hd.loai_hd}
                       </span>
                       <span className="font-mono text-slate-700">{fmtDate(hd.ngay_bat_dau)} → {fmtDate(hd.ngay_ket_thuc)}</span>
@@ -2006,7 +1981,7 @@ export function BaoTriTool({
         <div className="fixed inset-0 bg-slate-900/50 z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-800">In hàng loạt sổ theo dõi máy</h3>
+              <h3 className="text-base font-semibold text-slate-800">In hàng loạt sổ theo dõi máy</h3>
               <button onClick={() => !batchBusy && setBatchDlg(false)} className="text-slate-400 hover:text-slate-600">✕</button>
             </div>
             <p className="text-xs text-slate-500">Sẽ dựng <b>{dcFiltered.length}</b> sổ (mỗi máy 2 trang A4 ngang).</p>

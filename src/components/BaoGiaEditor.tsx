@@ -189,7 +189,7 @@ export default function BaoGiaEditor({
               return (
                 <tr key={i} className="hover:bg-slate-50">
                   <td className="px-3 py-1.5 text-slate-400">{i + 1}</td>
-                  {showSoPhieu && <td className="px-2 py-1.5 t2 font-mono font-bold text-slate-700 whitespace-nowrap">{r.soPhieu === 'nhiều' && r.soPhieuList
+                  {showSoPhieu && <td className="px-2 py-1.5 t2 font-mono font-medium text-slate-700 whitespace-nowrap">{r.soPhieu === 'nhiều' && r.soPhieuList
                     ? <span className="cursor-help border-b border-dotted border-slate-300" title={`Gồm phiếu: ${r.soPhieuList}`}>nhiều</span>
                     : (r.soPhieu || '—')}</td>}
                   <td className="px-3 py-1.5"><Input value={r.ten} onChange={e => upd(i, 'ten', e.target.value)} className="h-8 bg-white" /></td>
