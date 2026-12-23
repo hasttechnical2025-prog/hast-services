@@ -1251,24 +1251,36 @@ export function DatHangTool({
                         {(o.soct_dat_hang_ct || []).map(line => {
                           const nhan = daNhanOf(line)
                           const thieu = Math.max(0, line.sl_dat - nhan)
+                          const isDone = thieu === 0
                           const editing = receiving && receiving.ctId === line.id
                           const lineHay = normVi(`${line.ma_hang} ${line.soct_kho_hang?.ten_hang || ''}`)
                           const hit = qLineTokens.length > 0 && qLineTokens.every(t => lineHay.includes(t))
                           const canReceive = !readOnly && currentUserRole === 'admin' && o.da_dat && !line.hoan_thanh && !editing
                           const canDeleteLine = !readOnly && !(nhan > 0 && currentUserRole !== 'admin')
+                          const rowCls = hit
+                            ? (isDone ? 'bg-emerald-100 ring-1 ring-inset ring-emerald-300' : 'bg-amber-100 ring-1 ring-inset ring-amber-300')
+                            : line.hoan_thanh ? 'bg-emerald-50/40' : editing ? 'bg-blue-50/40' : ''
+                          const codeCls = hit ? (isDone ? 'text-emerald-900' : 'text-amber-900') : 'text-slate-800'
+                          const nameCls = hit ? (isDone ? 'text-emerald-800' : 'text-amber-800') : 'text-slate-500'
                           return (
                             <Fragment key={line.id}>
-                              <tr className={hit ? 'bg-amber-100 ring-1 ring-inset ring-amber-300' : line.hoan_thanh ? 'bg-emerald-50/40' : editing ? 'bg-blue-50/40' : ''}>
+                              <tr className={rowCls}>
                                 <td className="px-3 py-2">
-                                  <span className={`font-mono t2 font-bold ${hit ? 'text-amber-900' : 'text-slate-800'}`}>{line.ma_hang}</span>
+                                  <span className={`font-mono t2 font-bold ${codeCls}`}>{line.ma_hang}</span>
                                   {line.soct_kho_hang?.ten_hang && (
-                                    <span className={`ml-1.5 ${hit ? 'text-amber-800' : 'text-slate-500'}`}>{line.soct_kho_hang.ten_hang}</span>
+                                    <span className={`ml-1.5 ${nameCls}`}>{line.soct_kho_hang.ten_hang}</span>
                                   )}
                                 </td>
                                 <td className="px-3 py-2 text-slate-500">{line.soct_kho_hang?.model || '—'}</td>
                                 <td className="px-3 py-2 text-center text-slate-700">{line.sl_dat}</td>
                                 <td className="px-3 py-2 text-center text-emerald-700">{nhan}</td>
-                                <td className={`px-3 py-2 text-center ${thieu > 0 ? 'text-amber-700' : 'text-slate-400'}`}>{thieu > 0 ? thieu : '—'}</td>
+                                <td className={`px-3 py-2 text-center ${thieu > 0 ? 'text-amber-700' : ''}`}>
+                                  {thieu > 0 ? thieu : (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-emerald-200 bg-emerald-50 text-emerald-700">
+                                      Đủ
+                                    </span>
+                                  )}
+                                </td>
                                 <td className="px-3 py-2">
                                   <div className="flex flex-wrap gap-1">
                                     {(line.soct_hang_ve_dot || []).map(h => {
