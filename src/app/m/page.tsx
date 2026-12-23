@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { QrCode, ClipboardList, FileText, Boxes, AlertTriangle, Home, CalendarCheck, Users, MapPin, X, RefreshCw, Palmtree, LayoutGrid, ChevronLeft, ChevronRight, Clock, Plus, Pencil, Trash2, Bell, CheckCircle2 } from "lucide-react"
+import { Activity, QrCode, ClipboardList, FileText, Boxes, AlertTriangle, Home, CalendarCheck, Users, MapPin, X, RefreshCw, Palmtree, LayoutGrid, ChevronLeft, ChevronRight, Clock, Plus, Pencil, Trash2, Bell, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import DateField from "@/components/DateField"
@@ -39,6 +39,7 @@ export default function OfficeMobile() {
   const [tab, setTab] = useState<'viec' | 'giao' | 'them'>('viec')
   const [themView, setThemView] = useState<'menu' | 'nghi' | 'kho_thue' | 'ot'>('menu')
   const [leaveCount, setLeaveCount] = useState(0)
+  const [canCounter, setCanCounter] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showAccount, setShowAccount] = useState(false)
   const [notif, setNotif] = useState<{ type: 'success' | 'error', msg: string } | null>(null)
@@ -84,6 +85,16 @@ export default function OfficeMobile() {
     try { const r = await fetch('/api/admin/nghi-phep?count=1'); const j = await r.json(); if (r.ok) setLeaveCount(j.count || 0) } catch { /* bỏ qua */ }
   }
   useEffect(() => { if (user) fetchLeaveCount() }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!user) { setCanCounter(false); return }
+    if (user.role === 'admin') { setCanCounter(true); return }
+    let cancelled = false
+    fetch('/api/counter/me', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (!cancelled) setCanCounter(Boolean(j?.data?.permissions?.viewCounters)) })
+      .catch(() => { if (!cancelled) setCanCounter(false) })
+    return () => { cancelled = true }
+  }, [user])
   useRealtimeRefetch(LEAVE_TOPIC, LEAVE_EVENT, () => fetchLeaveCount(), !!user)
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -208,6 +219,16 @@ export default function OfficeMobile() {
                 </div>
                 <ChevronRight className="w-5 h-5 text-slate-300" />
               </button>
+              {canCounter && (
+                <a href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                  <Activity className="w-6 h-6 text-violet-600 shrink-0" />
+                  <div className="flex-1">
+                    <div className="font-semibold text-slate-800 text-sm">Đọc Counter tự động</div>
+                    <div className="text-xs text-slate-500">Theo dõi sản lượng · chốt số · duyệt Agent từ xa</div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-slate-300" />
+                </a>
+              )}
             </div>
           )
         )}

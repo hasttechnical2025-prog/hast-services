@@ -1,0 +1,139 @@
+import type { CrPermMap, CrSchedule } from '@/lib/counter-reader'
+
+export interface CrSessionUser {
+  id: string
+  full_name: string
+  role: 'admin' | 'tech_admin' | 'staff' | 'ktv' | 'kthc' | 'kinh_doanh'
+}
+
+export interface CrMeData {
+  user: CrSessionUser
+  permissions: CrPermMap
+  unresolvedAlerts: number
+  pendingSites: number
+}
+
+export interface CrPrinterRow {
+  id: string
+  serial: string
+  agentId: string | null
+  khachHangId: string | null
+  customerCode: string
+  customerName: string
+  machineCode: string
+  brand: string
+  model: string
+  fullModel: string
+  ip: string
+  location: string
+  isColor: boolean
+  online: boolean
+  lastSeenAt: string
+  total: number
+  bw: number
+  color: number
+  details: {
+    copyBw?: number
+    printBw?: number
+    copyColor?: number
+    printColor?: number
+    largeTotal?: number
+    largeColor?: number
+    largeBw?: number
+  }
+  anomalyNote: string | null
+  monthUsage: {
+    monthKey: string
+    hasData: boolean
+    usedTotal: number
+    usedBw: number
+    usedColor: number
+    syncedToSct: boolean
+  }
+  closingStatus: 'pending' | 'synced_sct'
+}
+
+export interface CrAgentRow {
+  id: string
+  customerCode: string
+  name: string
+  address: string
+  notes: string
+  schedule: CrSchedule
+  scheduleLabel: string
+  status: string
+  agentStatus: 'online' | 'offline' | 'not_installed'
+  agentKeyPrefix: string
+  onDemandRequestedAt: string | null
+  lastHeartbeatAt: string | null
+  lastSyncAt: string | null
+  lastHost: string | null
+  agentVersion: string | null
+  consentSigned: boolean
+  consentDepartment: string | null
+  consentAt: string | null
+  consentKtv: string | null
+  printerCount: number
+  createdAt: string
+}
+
+export interface CrAlertRow {
+  id: string
+  type: string
+  severity: 'amber' | 'rose'
+  printerSerial: string
+  machineCode: string
+  model: string
+  customerCode: string
+  customerName: string
+  message: string
+  detectedAt: string
+  resolved: boolean
+}
+
+export interface CrDashboardData {
+  summary: {
+    month: string
+    totalPrinters: number
+    onlinePrinters: number
+    issuePrinters: number
+    monthUsedBw: number
+    monthUsedColor: number
+    monthUsedTotal: number
+    unresolvedAlerts: number
+    pendingSites: number
+  }
+  printers: CrPrinterRow[]
+  agents: CrAgentRow[]
+  alerts: CrAlertRow[]
+  sctClusters: Array<{ code: string; name: string; address: string }>
+  sctMachines: Array<{ id: string; customerCode: string; customerName: string; machineCode: string; serial: string; model: string }>
+}
+
+export function fmtCrNum(n: number | null | undefined): string {
+  const v = Number(n ?? 0)
+  return Number.isFinite(v) ? Math.trunc(v).toLocaleString('vi-VN') : '0'
+}
+
+export function fmtCrDateTime(iso: string | null | undefined): string {
+  if (!iso) return 'Chưa có'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const yyyy = d.getFullYear()
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mi = String(d.getMinutes()).padStart(2, '0')
+  return `${dd}/${mm}/${yyyy} ${hh}:${mi}`
+}
+
+export function fmtCrDate(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const [y, m, d] = iso.split('-')
+    return `${d}/${m}/${y}`
+  }
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+}

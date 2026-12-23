@@ -1,0 +1,357 @@
+import crypto from 'crypto'
+
+export type CrBrand = 'Konica Minolta' | 'Fujifilm' | 'Epson' | 'Other'
+
+export interface CrRecurringSlot {
+  day: number | 'last' // 1..31 or 'last'
+  time: string // "HH:mm" (24h, giờ VN)
+}
+
+export interface CrSpecificDateSlot {
+  date: string // "YYYY-MM-DD"
+  time: string // "HH:mm" (24h, giờ VN)
+}
+
+export interface CrSchedule {
+  recurring: CrRecurringSlot[]
+  specificDates: CrSpecificDateSlot[]
+  catchUpMissed: boolean
+  shiftWeekendToFriday: boolean
+}
+
+export const DEFAULT_CR_SCHEDULE: CrSchedule = {
+  recurring: [{ day: 25, time: '16:30' }],
+  specificDates: [],
+  catchUpMissed: true,
+  shiftWeekendToFriday: true,
+}
+
+export type CrPermKey =
+  | 'viewCounters'
+  | 'closePeriod'
+  | 'exportCsv'
+  | 'sendTelegram'
+  | 'editMachineMeta'
+  | 'manageCustomers'
+  | 'deleteRecords'
+  | 'downloadAgentConfig'
+  | 'resolveAlerts'
+  | 'configSystem'
+
+export type CrPermMap = Record<CrPermKey, boolean>
+export type CrConfigurableRole = 'tech_admin' | 'staff' | 'ktv'
+
+export const CR_CONFIGURABLE_ROLES: Array<{ key: CrConfigurableRole; label: string; tone: 'blue' | 'indigo' | 'teal' }> = [
+  { key: 'tech_admin', label: 'Tech Admin', tone: 'blue' },
+  { key: 'staff', label: 'Staff', tone: 'indigo' },
+  { key: 'ktv', label: 'KTV', tone: 'teal' },
+]
+
+export const CR_PERMISSION_ROWS: Array<{ key: CrPermKey; label: string; group: string; adminOnly?: boolean }> = [
+  { key: 'viewCounters', label: 'Xem danh sách máy, counter & lịch sử', group: 'Counter' },
+  { key: 'closePeriod', label: 'Chốt counter & đẩy trực tiếp sang Sổ công tác', group: 'Counter' },
+  { key: 'exportCsv', label: 'Xuất bảng kê Excel (.csv)', group: 'Counter' },
+  { key: 'sendTelegram', label: 'Gửi báo cáo tổng hợp qua Telegram', group: 'Counter' },
+  { key: 'editMachineMeta', label: 'Cập nhật vị trí đặt máy, liên kết mã máy Sổ công tác', group: 'Dữ liệu' },
+  { key: 'manageCustomers', label: 'Thêm / sửa điểm khách hàng & lịch đọc counter', group: 'Dữ liệu' },
+  { key: 'deleteRecords', label: 'Xóa máy / thu hồi Agent Key', group: 'Dữ liệu' },
+  { key: 'downloadAgentConfig', label: 'Tạo mã 6 số cài đặt / tải bộ cài & đọc đột xuất', group: 'Kỹ thuật' },
+  { key: 'resolveAlerts', label: 'Xác nhận đã xử lý cảnh báo (Offline / Tụt counter)', group: 'Kỹ thuật' },
+  { key: 'configSystem', label: 'Cấu hình Telegram & Phân quyền Counter Reader', group: 'Hệ thống', adminOnly: true },
+]
+
+export const DEFAULT_CR_PERMISSIONS: Record<'admin' | CrConfigurableRole, CrPermMap> = {
+  admin: {
+    viewCounters: true,
+    closePeriod: true,
+    exportCsv: true,
+    sendTelegram: true,
+    editMachineMeta: true,
+    manageCustomers: true,
+    deleteRecords: true,
+    downloadAgentConfig: true,
+    resolveAlerts: true,
+    configSystem: true,
+  },
+  tech_admin: {
+    viewCounters: false,
+    closePeriod: false,
+    exportCsv: false,
+    sendTelegram: false,
+    editMachineMeta: false,
+    manageCustomers: false,
+    deleteRecords: false,
+    downloadAgentConfig: false,
+    resolveAlerts: false,
+    configSystem: false,
+  },
+  staff: {
+    viewCounters: false,
+    closePeriod: false,
+    exportCsv: false,
+    sendTelegram: false,
+    editMachineMeta: false,
+    manageCustomers: false,
+    deleteRecords: false,
+    downloadAgentConfig: false,
+    resolveAlerts: false,
+    configSystem: false,
+  },
+  ktv: {
+    viewCounters: false,
+    closePeriod: false,
+    exportCsv: false,
+    sendTelegram: false,
+    editMachineMeta: false,
+    manageCustomers: false,
+    deleteRecords: false,
+    downloadAgentConfig: false,
+    resolveAlerts: false,
+    configSystem: false,
+  },
+}
+
+export interface CrTelegramConfig {
+  enabled: boolean
+  chatId: string
+  alertOfflineHours: number
+  alertCounterDrop: boolean
+  sendOnScheduleClose: boolean
+}
+
+export const DEFAULT_CR_TELEGRAM: CrTelegramConfig = {
+  enabled: true,
+  chatId: '',
+  alertOfflineHours: 48,
+  alertCounterDrop: true,
+  sendOnScheduleClose: true,
+}
+
+export function resolveCrPermissions(role: string, savedJson?: string | null): CrPermMap {
+  if (role === 'admin') return { ...DEFAULT_CR_PERMISSIONS.admin }
+  const base =
+    role === 'tech_admin' || role === 'staff' || role === 'ktv'
+      ? DEFAULT_CR_PERMISSIONS[role]
+      : {
+          viewCounters: false,
+          closePeriod: false,
+          exportCsv: false,
+          sendTelegram: false,
+          editMachineMeta: false,
+          manageCustomers: false,
+          deleteRecords: false,
+          downloadAgentConfig: false,
+          resolveAlerts: false,
+          configSystem: false,
+        }
+  let saved: Partial<Record<CrConfigurableRole, Partial<CrPermMap>>> = {}
+  try {
+    saved = JSON.parse(savedJson || '{}')
+  } catch {
+    saved = {}
+  }
+  const overrides = (role === 'tech_admin' || role === 'staff' || role === 'ktv') ? saved[role] || {} : {}
+  return {
+    ...base,
+    ...overrides,
+    configSystem: false, // Hệ thống chỉ dành cho Admin
+  }
+}
+
+export function resolveAllCrPermissions(savedJson?: string | null): Record<'admin' | CrConfigurableRole, CrPermMap> {
+  return {
+    admin: resolveCrPermissions('admin', savedJson),
+    tech_admin: resolveCrPermissions('tech_admin', savedJson),
+    staff: resolveCrPermissions('staff', savedJson),
+    ktv: resolveCrPermissions('ktv', savedJson),
+  }
+}
+
+export function parseCrSchedule(raw: unknown): CrSchedule {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_CR_SCHEDULE }
+  const obj = raw as Partial<CrSchedule>
+  const recurring = Array.isArray(obj.recurring)
+    ? obj.recurring
+        .filter((r) => r && (r.day === 'last' || (Number(r.day) >= 1 && Number(r.day) <= 31)) && /^\d{2}:\d{2}$/.test(String(r.time || '')))
+        .map((r) => ({ day: r.day === 'last' ? ('last' as const) : Math.trunc(Number(r.day)), time: String(r.time) }))
+    : DEFAULT_CR_SCHEDULE.recurring
+  const specificDates = Array.isArray(obj.specificDates)
+    ? obj.specificDates
+        .filter((s) => s && /^\d{4}-\d{2}-\d{2}$/.test(String(s.date || '')) && /^\d{2}:\d{2}$/.test(String(s.time || '')))
+        .map((s) => ({ date: String(s.date), time: String(s.time) }))
+    : []
+  return {
+    recurring,
+    specificDates,
+    catchUpMissed: obj.catchUpMissed !== false,
+    shiftWeekendToFriday: obj.shiftWeekendToFriday !== false,
+  }
+}
+
+export function formatScheduleSummary(s: CrSchedule): string {
+  const parts: string[] = []
+  if (s.recurring.length > 0) {
+    const first = s.recurring[0]
+    const dayText = first.day === 'last' ? 'Cuối tháng' : `Ngày ${first.day}`
+    parts.push(`${dayText} · ${first.time}`)
+    if (s.recurring.length > 1) parts.push(`+${s.recurring.length - 1} mốc`)
+  }
+  if (s.specificDates.length > 0) {
+    parts.push(`${s.specificDates.length} lịch hẹn riêng`)
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'Chưa đặt lịch'
+}
+
+export function hashAgentKey(rawKey: string): string {
+  return crypto.createHash('sha256').update(rawKey.trim()).digest('hex')
+}
+
+export function generateAgentKey(): { raw: string; hash: string; prefix: string } {
+  const raw = `ak_${crypto.randomBytes(20).toString('hex')}`
+  return { raw, hash: hashAgentKey(raw), prefix: raw.slice(0, 10) }
+}
+
+export function generatePairingCode(): string {
+  return String(crypto.randomInt(100000, 1000000))
+}
+
+export function generateDownloadToken(): string {
+  return crypto.randomBytes(24).toString('base64url')
+}
+
+export function isValidPrinterSerial(serial: string): boolean {
+  return /^[A-Za-z0-9._-]{3,64}$/.test(serial)
+}
+
+export function getNextMonthFirstDate(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split('-')
+  const y = Number(yStr)
+  const m = Number(mStr)
+  if (!y || !m || m < 1 || m > 12) return `${monthKey}-32`
+  const nextY = m === 12 ? y + 1 : y
+  const nextM = m === 12 ? 1 : m + 1
+  return `${nextY}-${String(nextM).padStart(2, '0')}-01`
+}
+
+export function shortenModelName(fullModel: string | null | undefined): string {
+  const s = String(fullModel || '').trim()
+  if (!s) return 'Unknown'
+  return s
+    .replace(/^KONICA\s+MINOLTA\s+/i, '')
+    .replace(/^FUJI\s+XEROX\s+/i, '')
+    .replace(/^FUJIFILM\s+/i, '')
+    .replace(/^EPSON\s+/i, '')
+    .replace(/\s+Multifunction\s+Printer$/i, '')
+    .trim() || s
+}
+
+export function getVietnamDateKey(dateInput?: Date | string): string {
+  const d = dateInput ? new Date(dateInput) : new Date()
+  const vn = new Date(d.getTime() + 7 * 3600 * 1000)
+  return vn.toISOString().slice(0, 10)
+}
+
+export function getVietnamMonthKey(dateInput?: Date | string): string {
+  return getVietnamDateKey(dateInput).slice(0, 7)
+}
+
+export interface ReadingLite {
+  reading_date: string // YYYY-MM-DD
+  total: number
+  bw: number
+  color: number
+  synced_sct_month?: string | null
+}
+
+/**
+ * Compute monthly usage (delta from last reading before month start, or first reading inside month).
+ */
+export function computeMonthUsage(readings: ReadingLite[], monthKey: string) {
+  const sorted = [...readings].sort((a, b) => a.reading_date.localeCompare(b.reading_date))
+  const inMonth = sorted.filter((r) => r.reading_date.startsWith(monthKey))
+  if (inMonth.length === 0) {
+    return {
+      monthKey,
+      hasData: false,
+      usedTotal: 0,
+      usedBw: 0,
+      usedColor: 0,
+      syncedToSct: false,
+    }
+  }
+  const end = inMonth[inMonth.length - 1]
+  const before = sorted.filter((r) => r.reading_date < `${monthKey}-01`)
+  const base = before.length > 0 ? before[before.length - 1] : inMonth[0]
+  return {
+    monthKey,
+    hasData: true,
+    startDate: base.reading_date,
+    endDate: end.reading_date,
+    usedTotal: Math.max(0, end.total - base.total),
+    usedBw: Math.max(0, end.bw - base.bw),
+    usedColor: Math.max(0, end.color - base.color),
+    syncedToSct: inMonth.some((r) => r.synced_sct_month === monthKey),
+  }
+}
+
+export function escapeHtml(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+/**
+ * Determine whether a scheduled scan is due right now (VN timezone UTC+7),
+ * supporting recurring monthly days (1..31 / 'last'), specific dates,
+ * weekend-to-Friday shifting, and missed catch-up window.
+ */
+export function isScheduleDueNow(
+  schedule: CrSchedule,
+  lastSyncIso: string | null | undefined,
+  nowUtc: Date = new Date()
+): { due: boolean; reason?: string } {
+  const vnNowMs = nowUtc.getTime() + 7 * 3600 * 1000
+  const vnNow = new Date(vnNowMs)
+  const y = vnNow.getUTCFullYear()
+  const m = vnNow.getUTCMonth() // 0..11
+  const lastSyncMs = lastSyncIso ? new Date(lastSyncIso).getTime() : 0
+
+  const candidateTimestamps: Array<{ utcMs: number; label: string }> = []
+
+  // Check recurring slots for current month (and previous month if catchUpMissed)
+  const monthsToCheck = schedule.catchUpMissed ? [{ y: m === 0 ? y - 1 : y, m: m === 0 ? 11 : m - 1 }, { y, m }] : [{ y, m }]
+  for (const { y: cy, m: cm } of monthsToCheck) {
+    const lastDayNum = new Date(Date.UTC(cy, cm + 1, 0)).getUTCDate()
+    for (const slot of schedule.recurring) {
+      let targetDay = slot.day === 'last' ? lastDayNum : Math.min(slot.day, lastDayNum)
+      if (schedule.shiftWeekendToFriday) {
+        const dow = new Date(Date.UTC(cy, cm, targetDay)).getUTCDay()
+        if (dow === 6) targetDay = Math.max(1, targetDay - 1)
+        else if (dow === 0) targetDay = Math.max(1, targetDay - 2)
+      }
+      const [hh, mm] = slot.time.split(':').map(Number)
+      const slotUtcMs = Date.UTC(cy, cm, targetDay, hh, mm) - 7 * 3600 * 1000
+      candidateTimestamps.push({ utcMs: slotUtcMs, label: `Lịch định kỳ ${targetDay}/${cm + 1} ${slot.time}` })
+    }
+  }
+
+  // Check specific one-off date slots
+  for (const spec of schedule.specificDates) {
+    const [sy, sm, sd] = spec.date.split('-').map(Number)
+    const [hh, mm] = spec.time.split(':').map(Number)
+    if (!sy || !sm || !sd) continue
+    const slotUtcMs = Date.UTC(sy, sm - 1, sd, hh, mm) - 7 * 3600 * 1000
+    candidateTimestamps.push({ utcMs: slotUtcMs, label: `Lịch hẹn ${sd}/${sm}/${sy} ${spec.time}` })
+  }
+
+  const nowMs = nowUtc.getTime()
+  const maxAgeMs = schedule.catchUpMissed ? 14 * 24 * 3600 * 1000 : 2 * 3600 * 1000
+
+  for (const c of candidateTimestamps) {
+    if (c.utcMs <= nowMs && nowMs - c.utcMs <= maxAgeMs && lastSyncMs < c.utcMs) {
+      return { due: true, reason: c.label }
+    }
+  }
+  return { due: false }
+}

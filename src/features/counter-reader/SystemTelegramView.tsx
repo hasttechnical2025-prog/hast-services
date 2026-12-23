@@ -1,0 +1,211 @@
+'use client'
+
+import React, { useEffect, useState } from 'react'
+import { Send, Save, ShieldAlert, MessageSquare } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge, useToast } from '@/ui'
+import { DEFAULT_CR_TELEGRAM, type CrTelegramConfig } from '@/lib/counter-reader'
+import { CounterShell, useCrSession } from './CounterShell'
+
+function SystemTelegramContent() {
+  const { me } = useCrSession()
+  const { notify, toastNode } = useToast()
+
+  const [cfg, setCfg] = useState<CrTelegramConfig>(DEFAULT_CR_TELEGRAM)
+  const [defaultGroupId, setDefaultGroupId] = useState('')
+  const [botReady, setBotReady] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+
+  useEffect(() => {
+    if (me?.user.role !== 'admin') {
+      setLoading(false)
+      return
+    }
+    fetch('/api/counter/settings', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.data) {
+          setCfg(j.data.telegram)
+          setDefaultGroupId(j.data.defaultGroupId || '')
+          setBotReady(Boolean(j.data.botConfigured))
+        }
+      })
+      .finally(() => setLoading(false))
+  }, [me?.user.role])
+
+  if (me?.user.role !== 'admin') {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2 max-w-lg mx-auto mt-8">
+        <ShieldAlert className="w-8 h-8 text-amber-500 mx-auto" />
+        <h2 className="text-sm font-semibold text-slate-900">Chỉ dành cho Quản trị viên (Admin)</h2>
+      </div>
+    )
+  }
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      const res = await fetch('/api/counter/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telegram: cfg }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Lỗi lưu cấu hình')
+      notify('success', 'Đã lưu cấu hình Telegram Counter Reader.')
+    } catch (e: unknown) {
+      notify('error', e instanceof Error ? e.message : 'Lỗi lưu')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleTest = async () => {
+    setTesting(true)
+    try {
+      const res = await fetch('/api/counter/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'test' }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Gửi test thất bại')
+      notify('success', 'Đã gửi tin kiểm tra qua @HAST_Report_bot.')
+    } catch (e: unknown) {
+      notify('error', e instanceof Error ? e.message : 'Lỗi gửi test')
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  return (
+    <>
+      {toastNode}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-2 items-start">
+        <form onSubmit={handleSave} className="xl:col-span-7 bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">Thông báo Telegram (@HAST_Report_bot)</h2>
+                <Badge tone={botReady ? 'emerald' : 'amber'}>{botReady ? 'Bot đã nối sẵn' : 'Thiếu BOT_TOKEN'}</Badge>
+              </div>
+              <p className="t2 text-slate-500 mt-0.5">
+                Dùng chung Bot Telegram sẵn có của App Sổ công tác — chỉ gửi tin tổng hợp &amp; cảnh báo thật (không spam).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCfg((c) => ({ ...c, enabled: !c.enabled }))}
+              className={[
+                'relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer shrink-0',
+                cfg.enabled ? 'bg-blue-600' : 'bg-slate-300',
+              ].join(' ')}
+              aria-label="Bật tắt Telegram"
+            >
+              <span
+                className={[
+                  'inline-block h-4 w-4 transform rounded-full bg-white transition-transform',
+                  cfg.enabled ? 'translate-x-4' : 'translate-x-0.5',
+                ].join(' ')}
+              />
+            </button>
+          </div>
+
+          {loading ? (
+            <p className="text-xs text-slate-400">Đang tải cấu hình…</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Chat ID / Group ID riêng (để trống = dùng nhóm mặc định)
+                  </label>
+                  <input
+                    value={cfg.chatId}
+                    onChange={(e) => setCfg((c) => ({ ...c, chatId: e.target.value }))}
+                    placeholder={defaultGroupId || 'VD: -100xxxxxxxxxx'}
+                    className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Ngưỡng báo máy Offline quá (giờ)
+                  </label>
+                  <input
+                    type="number"
+                    min={6}
+                    max={168}
+                    value={cfg.alertOfflineHours}
+                    onChange={(e) => setCfg((c) => ({ ...c, alertOfflineHours: Number(e.target.value) || 48 }))}
+                    className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-lg bg-slate-50/70 border border-slate-200 p-3.5">
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cfg.sendOnScheduleClose}
+                    onChange={(e) => setCfg((c) => ({ ...c, sendOnScheduleClose: e.target.checked }))}
+                    className="accent-blue-600 w-3.5 h-3.5"
+                  />
+                  <span>Cho phép gửi báo cáo tổng hợp counter qua Telegram</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cfg.alertCounterDrop}
+                    onChange={(e) => setCfg((c) => ({ ...c, alertCounterDrop: e.target.checked }))}
+                    className="accent-blue-600 w-3.5 h-3.5"
+                  />
+                  <span>Báo ngay lập tức khi phát hiện counter giảm bất thường</span>
+                </label>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex justify-end gap-2">
+                <Button type="button" variant="outline" disabled={testing} onClick={handleTest}>
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{testing ? 'Đang gửi…' : 'Gửi tin test'}</span>
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{saving ? 'Đang lưu…' : 'Lưu cấu hình'}</span>
+                </Button>
+              </div>
+            </>
+          )}
+        </form>
+
+        <div className="xl:col-span-5 bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-blue-600" />
+              <h3 className="text-sm font-semibold text-slate-900">Xem trước tin nhắn</h3>
+            </div>
+            <Badge tone="sky">@HAST_Report_bot</Badge>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 t1 text-slate-700 leading-relaxed">
+            <div className="font-semibold text-slate-900">📊 BÁO CÁO COUNTER TỰ ĐỘNG — KỲ 12/2026</div>
+            <div>• Tổng số máy: Online / Offline theo thời gian thực</div>
+            <div>• Sản lượng Đen trắng &amp; Màu kỳ chốt</div>
+            <div className="pt-1 border-t border-slate-200/80 text-amber-800">
+              ⚠ Tự cảnh báo khi có máy tụt counter hoặc Agent offline quá {cfg.alertOfflineHours}h.
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export function SystemTelegramView() {
+  return (
+    <CounterShell sectionLabel="Hệ thống" breadcrumb="Telegram & Cảnh báo">
+      <SystemTelegramContent />
+    </CounterShell>
+  )
+}

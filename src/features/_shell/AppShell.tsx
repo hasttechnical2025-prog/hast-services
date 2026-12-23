@@ -3,10 +3,12 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import {
+  Activity,
   Boxes,
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  ExternalLink,
   GripVertical,
   KanbanSquare,
   LogOut,
@@ -76,6 +78,7 @@ function canAccessRoute(parentSlug: string | undefined, childSlug: string | unde
 // Điều hướng client-side (<Link>) nên provider/realtime giữ mount khi đổi module.
 
 const NAV_ICONS: Record<string, LucideIcon> = {
+  activity: Activity,
   'clipboard-list': ClipboardList,
   printer: Printer,
   boxes: Boxes,
@@ -198,18 +201,39 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
           return (
             <div key={p.slug}>
               <div className="flex items-center gap-0.5">
-                <Link
-                  href={headHref}
-                  onClick={() => { if (!p.leaf) ensureOpen(p.slug) }}
-                  className={cn('flex items-center gap-2 px-2.5 py-1.5 rounded-md t1 font-semibold flex-1 min-w-0',
-                    p.tone === 'rose'
-                      ? (isActive ? 'bg-rose-50 text-rose-700' : 'text-rose-600 hover:bg-rose-50')
-                      : isActive ? (p.leaf ? 'bg-blue-50 text-blue-700' : 'text-slate-800') : 'text-slate-500 hover:bg-slate-100')}
-                >
-                  <Ic className={cn('w-4 h-4 shrink-0', p.tone === 'rose' ? 'text-rose-500' : isActive ? 'text-blue-600' : 'text-slate-400')} />
-                  <span className="flex-1 truncate">{p.label}</span>
-                  {(!isExpanded || p.leaf) && <CountPill n={parentSum} />}
-                </Link>
+                {p.newTabHref ? (
+                  <a
+                    href={p.newTabHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`${p.label} (mở tab mới)`}
+                    className={cn(
+                      'flex items-center gap-2 px-2.5 py-1.5 rounded-md t1 flex-1 min-w-0',
+                      p.tone === 'emerald'
+                        ? 'font-bold text-emerald-700 hover:bg-emerald-50'
+                        : p.tone === 'rose'
+                          ? 'font-bold text-rose-600 hover:bg-rose-50'
+                          : 'font-semibold text-slate-600 hover:bg-slate-100 hover:text-blue-700'
+                    )}
+                  >
+                    <Ic className={cn('w-4 h-4 shrink-0', p.tone === 'emerald' ? 'text-emerald-600' : p.tone === 'rose' ? 'text-rose-500' : 'text-blue-500')} />
+                    <span className="flex-1 truncate">{p.label}</span>
+                    <ExternalLink className={cn('w-3.5 h-3.5 shrink-0', p.tone === 'emerald' ? 'text-emerald-400' : 'text-slate-400')} />
+                  </a>
+                ) : (
+                  <Link
+                    href={headHref}
+                    onClick={() => { if (!p.leaf) ensureOpen(p.slug) }}
+                    className={cn('flex items-center gap-2 px-2.5 py-1.5 rounded-md t1 font-semibold flex-1 min-w-0',
+                      p.tone === 'rose'
+                        ? (isActive ? 'bg-rose-50 text-rose-700' : 'text-rose-600 hover:bg-rose-50')
+                        : isActive ? (p.leaf ? 'bg-blue-50 text-blue-700' : 'text-slate-800') : 'text-slate-500 hover:bg-slate-100')}
+                  >
+                    <Ic className={cn('w-4 h-4 shrink-0', p.tone === 'rose' ? 'text-rose-500' : isActive ? 'text-blue-600' : 'text-slate-400')} />
+                    <span className="flex-1 truncate">{p.label}</span>
+                    {(!isExpanded || p.leaf) && <CountPill n={parentSum} />}
+                  </Link>
+                )}
                 {!p.leaf && (
                   <button type="button" onClick={() => toggle(p.slug)} title={isExpanded ? 'Thu gọn' : 'Mở'}
                     className="shrink-0 w-6 h-7 flex items-center justify-center rounded-md text-slate-400 hover:text-blue-600 hover:bg-slate-100">

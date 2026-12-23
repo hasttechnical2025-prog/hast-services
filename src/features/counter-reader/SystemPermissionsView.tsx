@@ -1,0 +1,179 @@
+'use client'
+
+import React, { useEffect, useState } from 'react'
+import { ShieldAlert, Save, RotateCcw, Lock } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { useConfirm } from '@/components/ConfirmDialog'
+import { Badge, useToast } from '@/ui'
+import {
+  CR_CONFIGURABLE_ROLES,
+  CR_PERMISSION_ROWS,
+  DEFAULT_CR_PERMISSIONS,
+  type CrConfigurableRole,
+  type CrPermKey,
+  type CrPermMap,
+} from '@/lib/counter-reader'
+import { CounterShell, useCrSession } from './CounterShell'
+
+function SystemPermissionsContent() {
+  const { me } = useCrSession()
+  const { notify, toastNode } = useToast()
+  const { confirm, confirmNode } = useConfirm()
+
+  const [perms, setPerms] = useState<Record<'admin' | CrConfigurableRole, CrPermMap>>(DEFAULT_CR_PERMISSIONS)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (me?.user.role !== 'admin') {
+      setLoading(false)
+      return
+    }
+    fetch('/api/counter/settings', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.data?.permissions) setPerms(j.data.permissions)
+      })
+      .finally(() => setLoading(false))
+  }, [me?.user.role])
+
+  if (me?.user.role !== 'admin') {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2 max-w-lg mx-auto mt-8">
+        <ShieldAlert className="w-8 h-8 text-amber-500 mx-auto" />
+        <h2 className="text-sm font-semibold text-slate-900">Chỉ dành cho Quản trị viên (Admin)</h2>
+      </div>
+    )
+  }
+
+  const toggle = (r: CrConfigurableRole, key: CrPermKey) => {
+    if (key === 'configSystem') return
+    setPerms((prev) => ({
+      ...prev,
+      [r]: { ...prev[r], [key]: !prev[r][key] },
+    }))
+  }
+
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      const res = await fetch('/api/counter/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          permissions: {
+            tech_admin: perms.tech_admin,
+            staff: perms.staff,
+            ktv: perms.ktv,
+          },
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Lỗi lưu phân quyền')
+      notify('success', 'Đã lưu bảng phân quyền Counter Reader (áp dụng ngay trên cả PC và Mobile).')
+    } catch (e: unknown) {
+      notify('error', e instanceof Error ? e.message : 'Lỗi lưu')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleReset = async () => {
+    const ok = await confirm(
+      'Khôi phục phân quyền mặc định?\n\nĐưa toàn bộ quyền của Tech Admin, Staff và KTV về cấu hình mặc định.',
+      { confirmLabel: 'Khôi phục', danger: false }
+    )
+    if (!ok) return
+    setPerms({
+      admin: { ...DEFAULT_CR_PERMISSIONS.admin },
+      tech_admin: { ...DEFAULT_CR_PERMISSIONS.tech_admin },
+      staff: { ...DEFAULT_CR_PERMISSIONS.staff },
+      ktv: { ...DEFAULT_CR_PERMISSIONS.ktv },
+    })
+    notify('success', 'Đã đặt lại mặc định — bấm Lưu phân quyền để ghi xuống DB.')
+  }
+
+  return (
+    <>
+      {toastNode}
+      {confirmNode}
+
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Ma trận phân quyền Counter Reader (Tùy chỉnh)</h2>
+            <p className="t2 text-slate-500">
+              Admin tick bật/tắt trực tiếp quyền cho <strong>Tech Admin</strong>, <strong>Staff</strong> và <strong>KTV</strong> — áp dụng cho cả API server, PC và Mobile.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={handleReset}>
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Mặc định</span>
+            </Button>
+            <Button size="sm" disabled={saving || loading} onClick={handleSave}>
+              <Save className="w-3.5 h-3.5" />
+              <span>{saving ? 'Đang lưu…' : 'Lưu phân quyền'}</span>
+            </Button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse">
+            <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-3 py-2 text-left font-semibold w-28">Nhóm</th>
+                <th className="px-3 py-2 text-left font-semibold">Chức năng</th>
+                <th className="px-3 py-2 text-center font-semibold w-28">
+                  <span className="inline-flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-slate-400" /> Admin
+                  </span>
+                </th>
+                {CR_CONFIGURABLE_ROLES.map((r) => (
+                  <th key={r.key} className="px-3 py-2 text-center font-semibold w-28 border-l border-slate-200">
+                    {r.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 t1">
+              {CR_PERMISSION_ROWS.map((row) => (
+                <tr key={row.key} className="hover:bg-slate-50/70">
+                  <td className="px-3 py-2">
+                    <Badge tone={row.adminOnly ? 'blue' : 'slate'}>{row.group}</Badge>
+                  </td>
+                  <td className="px-3 py-2 font-medium text-slate-800">{row.label}</td>
+                  <td className="px-3 py-2 text-center">
+                    <input type="checkbox" checked disabled className="accent-blue-600 w-4 h-4 opacity-60 cursor-not-allowed" />
+                  </td>
+                  {CR_CONFIGURABLE_ROLES.map((r) => (
+                    <td key={r.key} className="px-3 py-2 text-center border-l border-slate-100">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(perms[r.key]?.[row.key])}
+                        disabled={Boolean(row.adminOnly)}
+                        onChange={() => toggle(r.key, row.key)}
+                        className={[
+                          'accent-blue-600 w-4 h-4',
+                          row.adminOnly ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer',
+                        ].join(' ')}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export function SystemPermissionsView() {
+  return (
+    <CounterShell sectionLabel="Hệ thống" breadcrumb="Phân quyền">
+      <SystemPermissionsContent />
+    </CounterShell>
+  )
+}

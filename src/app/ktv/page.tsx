@@ -95,6 +95,7 @@ type LastCall = {
 export default function KtvMobileWeb() {
   const { confirm, confirmNode } = useConfirm()
   const [currentKtv, setCurrentKtv] = useState<User | null>(null)
+  const [canCounter, setCanCounter] = useState(false)
 
   const [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(false)
@@ -225,6 +226,16 @@ export default function KtvMobileWeb() {
       if (!silent) setLoading(false)
     }
   }, [])
+
+  useEffect(() => {
+    if (!currentKtv) { setCanCounter(false); return }
+    let cancelled = false
+    fetch('/api/counter/me', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (!cancelled) setCanCounter(Boolean(j?.data?.permissions?.viewCounters)) })
+      .catch(() => { if (!cancelled) setCanCounter(false) })
+    return () => { cancelled = true }
+  }, [currentKtv])
 
   // Khôi phục phiên đăng nhập từ cookie httpOnly (qua API /api/auth/me)
   useEffect(() => {
@@ -882,6 +893,16 @@ export default function KtvMobileWeb() {
                           </div>
                           <ChevronRight className="w-5 h-5 text-slate-300" />
                         </button>
+                      )}
+                      {canCounter && (
+                        <a href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                          <span className="text-2xl">📊</span>
+                          <div className="flex-1">
+                            <div className="font-semibold text-slate-800 text-sm">Cài Agent &amp; Đọc Counter</div>
+                            <div className="text-xs text-slate-500">Tạo mã OTP cài đặt 1-click · kiểm tra Agent tại khách</div>
+                          </div>
+                          <ChevronRight className="w-5 h-5 text-slate-300" />
+                        </a>
                       )}
                     </div>
                   )

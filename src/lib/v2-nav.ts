@@ -34,12 +34,14 @@ export type V2Parent = {
   // Với cha lá, gate hiển thị theo key tab con "cha.con" (vd 'tai_chinh.kanban') để admin
   // vẫn bật/tắt per-role như cũ. Bỏ trống = gate theo permKey.
   permSub?: string
-  // Tô màu nhãn nổi bật (vd Kanban = đỏ cho kế toán dễ thấy). Bỏ trống = màu mặc định.
-  tone?: 'rose'
+  // Tô màu nhãn nổi bật (vd Kanban = đỏ cho kế toán, Counter Reader = xanh lá). Bỏ trống = màu mặc định.
+  tone?: 'rose' | 'emerald'
   // CHỈ các role này thấy mục (kể cả admin cũng ẩn nếu không nằm trong danh sách). Dùng cho
   // mục "mượn lại" trang của cụm khác cho 1 role riêng (vd kthc xem Đặt hàng) mà không muốn
   // đẻ menu trùng cho admin. Khi set: bỏ qua gate tab_visibility, chỉ xét role nằm trong list.
   onlyRoles?: string[]
+  // Nếu set: mở URL này trong tab trình duyệt mới (target="_blank"), giữ nguyên giao diện độc lập.
+  newTabHref?: string
 }
 
 export const V2_NAV: V2Parent[] = [
@@ -111,6 +113,11 @@ export const V2_NAV: V2Parent[] = [
     children: [
       { slug: 'fbvn', label: 'FBVN', permParent: 'bao_hanh_hang', permSub: 'fbvn' },
     ],
+  },
+  {
+    // Đọc Counter tự động (Konica Minolta / Fujifilm / Epson): mở tab mới để giữ nguyên không gian full-width.
+    slug: 'counter-reader', label: 'Đọc Counter tự động', icon: 'activity', permKey: 'counter_reader', leaf: true, tone: 'emerald', newTabHref: '/counter/counters',
+    children: [],
   },
   {
     // Hệ thống: tab con KHÔNG khai trong tabs.ts — gate theo role ở trang (đa phần admin-only;
@@ -203,6 +210,8 @@ export const V2_PERM_ROWS: V2PermRow[] = [
 
   { label: 'Bảo hành hãng', key: 'bao_hanh_hang', level: 1 },
   { label: 'FBVN', key: 'bao_hanh_hang.fbvn', level: 2, deps: ['bao_hanh_hang'] },
+
+  { label: 'Đọc Counter tự động', key: 'counter_reader', level: 1 },
 
   { label: 'Trợ lý AI', key: 'tro_ly', level: 1 },
 ]

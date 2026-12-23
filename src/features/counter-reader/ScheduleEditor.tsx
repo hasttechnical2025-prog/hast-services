@@ -1,0 +1,277 @@
+'use client'
+
+import React, { useState } from 'react'
+import { Plus, X, CalendarClock, Calendar } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import type { CrSchedule } from '@/lib/counter-reader'
+import { fmtCrDate } from './types'
+
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
+const MINUTES = ['00', '15', '30', '45']
+
+export function ScheduleEditor({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: CrSchedule
+  onChange: (next: CrSchedule) => void
+  disabled?: boolean
+}) {
+  const [recDay, setRecDay] = useState<string>('25')
+  const [recHour, setRecHour] = useState('16')
+  const [recMin, setRecMin] = useState('30')
+
+  const [specDay, setSpecDay] = useState('29')
+  const [specMonth, setSpecMonth] = useState('12')
+  const [specYear, setSpecYear] = useState(String(new Date().getFullYear()))
+  const [specHour, setSpecHour] = useState('10')
+  const [specMin, setSpecMin] = useState('00')
+  const [specError, setSpecError] = useState('')
+
+  const addRecurring = () => {
+    const dayVal: number | 'last' =
+      recDay === 'last' ? 'last' : Math.min(31, Math.max(1, Number(recDay) || 25))
+    const timeVal = `${recHour}:${recMin}`
+    if (value.recurring.some((r) => r.day === dayVal && r.time === timeVal)) return
+    onChange({ ...value, recurring: [...value.recurring, { day: dayVal, time: timeVal }] })
+  }
+
+  const removeRecurring = (idx: number) => {
+    onChange({ ...value, recurring: value.recurring.filter((_, i) => i !== idx) })
+  }
+
+  const addSpecific = () => {
+    setSpecError('')
+    const d = Number(specDay)
+    const m = Number(specMonth)
+    const y = Number(specYear)
+    if (!d || d < 1 || d > 31 || !m || m < 1 || m > 12 || !y || y < 2025 || y > 2035) {
+      setSpecError('Ngày không hợp lệ (nhập chuẩn DD / MM / YYYY).')
+      return
+    }
+    const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    const timeVal = `${specHour}:${specMin}`
+    if (value.specificDates.some((s) => s.date === iso && s.time === timeVal)) return
+    onChange({
+      ...value,
+      specificDates: [...value.specificDates, { date: iso, time: timeVal }].sort((a, b) =>
+        `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)
+      ),
+    })
+  }
+
+  const removeSpecific = (idx: number) => {
+    onChange({ ...value, specificDates: value.specificDates.filter((_, i) => i !== idx) })
+  }
+
+  return (
+    <div className="space-y-3">
+      {/* Lịch lặp hằng tháng */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-2.5">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+          <CalendarClock className="w-3.5 h-3.5 text-blue-600" />
+          <span>Lịch lặp hằng tháng (ngày 1–31 &amp; giờ 24h)</span>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {value.recurring.length === 0 ? (
+            <span className="t2 text-slate-400">Chưa có mốc lặp hằng tháng</span>
+          ) : (
+            value.recurring.map((slot, idx) => (
+              <span
+                key={`${slot.day}-${slot.time}-${idx}`}
+                className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-0.5 rounded-full text-xs font-medium border border-blue-200 bg-blue-50 text-blue-700"
+              >
+                <span>
+                  {slot.day === 'last' ? 'Cuối tháng' : `Ngày ${slot.day}`} · {slot.time}
+                </span>
+                {!disabled && (
+                  <button
+                    type="button"
+                    onClick={() => removeRecurring(idx)}
+                    aria-label="Xóa mốc"
+                    className="w-4 h-4 rounded-full bg-blue-600/15 hover:bg-blue-600/25 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                )}
+              </span>
+            ))
+          )}
+        </div>
+
+        {!disabled && (
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <select
+              value={recDay}
+              onChange={(e) => setRecDay(e.target.value)}
+              className="h-8 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-800 outline-none focus:border-blue-500"
+            >
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={String(d)}>
+                  Ngày {d}
+                </option>
+              ))}
+              <option value="last">Ngày cuối tháng</option>
+            </select>
+            <span className="t2 text-slate-400">lúc</span>
+            <div className="inline-flex items-center gap-1">
+              <select
+                value={recHour}
+                onChange={(e) => setRecHour(e.target.value)}
+                className="h-8 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-800 outline-none focus:border-blue-500"
+              >
+                {HOURS.map((h) => (
+                  <option key={h} value={h}>
+                    {h}h
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs text-slate-400">:</span>
+              <select
+                value={recMin}
+                onChange={(e) => setRecMin(e.target.value)}
+                className="h-8 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-800 outline-none focus:border-blue-500"
+              >
+                {MINUTES.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={addRecurring}>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Thêm mốc lặp</span>
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Hẹn ngày cụ thể đột xuất */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-2.5">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+          <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+          <span>Hẹn ngày cụ thể + giờ cụ thể (chạy đúng 1 lần đột xuất)</span>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {value.specificDates.length === 0 ? (
+            <span className="t2 text-slate-400">Chưa có lịch hẹn riêng</span>
+          ) : (
+            value.specificDates.map((slot, idx) => (
+              <span
+                key={`${slot.date}-${slot.time}-${idx}`}
+                className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-0.5 rounded-full text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-700"
+              >
+                <span>
+                  {fmtCrDate(slot.date)} · {slot.time}
+                </span>
+                {!disabled && (
+                  <button
+                    type="button"
+                    onClick={() => removeSpecific(idx)}
+                    aria-label="Xóa lịch hẹn"
+                    className="w-4 h-4 rounded-full bg-indigo-600/15 hover:bg-indigo-600/25 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                )}
+              </span>
+            ))
+          )}
+        </div>
+
+        {!disabled && (
+          <div className="space-y-1.5 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={2}
+                value={specDay}
+                onChange={(e) => setSpecDay(e.target.value.replace(/\D/g, ''))}
+                placeholder="DD"
+                className="h-8 w-11 px-2 text-center rounded-md border border-slate-300 bg-white text-xs outline-none focus:border-blue-500"
+              />
+              <span className="text-slate-400 text-xs">/</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={2}
+                value={specMonth}
+                onChange={(e) => setSpecMonth(e.target.value.replace(/\D/g, ''))}
+                placeholder="MM"
+                className="h-8 w-11 px-2 text-center rounded-md border border-slate-300 bg-white text-xs outline-none focus:border-blue-500"
+              />
+              <span className="text-slate-400 text-xs">/</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                value={specYear}
+                onChange={(e) => setSpecYear(e.target.value.replace(/\D/g, ''))}
+                placeholder="YYYY"
+                className="h-8 w-16 px-2 text-center rounded-md border border-slate-300 bg-white text-xs outline-none focus:border-blue-500"
+              />
+              <span className="t2 text-slate-400 px-0.5">lúc</span>
+              <select
+                value={specHour}
+                onChange={(e) => setSpecHour(e.target.value)}
+                className="h-8 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-800 outline-none focus:border-blue-500"
+              >
+                {HOURS.map((h) => (
+                  <option key={h} value={h}>
+                    {h}h
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs text-slate-400">:</span>
+              <select
+                value={specMin}
+                onChange={(e) => setSpecMin(e.target.value)}
+                className="h-8 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-800 outline-none focus:border-blue-500"
+              >
+                {MINUTES.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+              <Button type="button" variant="outline" size="sm" onClick={addSpecific}>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Hẹn ngày này</span>
+              </Button>
+            </div>
+            {specError && <p className="t2 text-rose-600">{specError}</p>}
+          </div>
+        )}
+      </div>
+
+      {/* Chống lỡ ngày nghỉ */}
+      <div className="space-y-1.5">
+        <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+          <input
+            type="checkbox"
+            disabled={disabled}
+            checked={value.catchUpMissed}
+            onChange={(e) => onChange({ ...value, catchUpMissed: e.target.checked })}
+            className="accent-blue-600 w-3.5 h-3.5"
+          />
+          <span>Tự động quét bù đúng 1 lần khi máy mở lại (nếu đúng giờ hẹn máy tắt)</span>
+        </label>
+        <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+          <input
+            type="checkbox"
+            disabled={disabled}
+            checked={value.shiftWeekendToFriday}
+            onChange={(e) => onChange({ ...value, shiftWeekendToFriday: e.target.checked })}
+            className="accent-blue-600 w-3.5 h-3.5"
+          />
+          <span>Nếu rơi vào Thứ 7 / Chủ Nhật thì tự đọc sớm vào Thứ 6 trước đó</span>
+        </label>
+      </div>
+    </div>
+  )
+}

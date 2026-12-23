@@ -1,0 +1,95 @@
+import { NextResponse } from 'next/server'
+import { supabaseAdmin } from '@/lib/supabase-admin'
+import { generateAgentKey, generateDownloadToken } from '@/lib/counter-reader'
+import { sealInstallSecret } from '@/lib/counter-reader-server'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+/**
+ * PUBLIC isolated endpoint for /counter/install Step 2:
+ * Atomically burns the 6-digit install code, saves Customer Consent audit (no PII),
+ * rotates a fresh Agent Key, and returns a 1-time download token + AES-GCM sealed key
+ * for POST /api/counter/install/download (zero secrets in URL or browser history!).
+ */
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as {
+      installCodeId?: string
+      consentDepartment?: string
+      agreed?: boolean
+    }
+
+    const installCodeId = String(body.installCodeId || '').trim()
+    const consentDepartment = String(body.consentDepartment || '').trim().slice(0, 120)
+    if (!installCodeId || consentDepartment.length < 3 || !body.agreed) {
+      return NextResponse.json(
+        { error: 'Cần nhập Phòng ban/Bộ phận xác nhận (≥3 ký tự) và tick Đồng ý.' },
+        { status: 400 }
+      )
+    }
+
+    const nowIso = new Date().toISOString()
+    const tokenCore = generateDownloadToken()
+    const downloadExpiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString()
+
+    // Atomic burn: only succeeds if code is unused AND not expired
+    const { data: claimed, error: claimErr } = await supabaseAdmin
+      .from('soct_cr_install_codes')
+      .update({
+        used_at: nowIso,
+        consent_department: consentDepartment,
+        download_token: tokenCore,
+        download_expires_at: downloadExpiresAt,
+      })
+      .eq('id', installCodeId)
+      .is('used_at', null)
+      .gt('expires_at', nowIso)
+      .select('id, agent_id, created_by_name')
+      .maybeSingle()
+
+    if (claimErr) throw claimErr
+    if (!claimed || !claimed.agent_id) {
+      return NextResponse.json({ error: 'Phiên cài đặt đã hết hạn hoặc đã sử dụng.' }, { status: 400 })
+    }
+
+    // Rotate fresh Agent Key right at install time; raw key is NEVER stored in DB and NEVER placed in URL
+    const freshKey = generateAgentKey()
+    const { data: updatedAgent, error: agErr } = await supabaseAdmin
+      .from('soct_cr_agents')
+      .update({
+        agent_key_hash: freshKey.hash,
+        agent_key_prefix: freshKey.prefix,
+        consent_signed: true,
+        consent_department: consentDepartment,
+        consent_at: nowIso,
+        consent_ktv: claimed.created_by_name || 'KTV',
+      })
+      .eq('id', claimed.agent_id)
+      .neq('status', 'revoked')
+      .select('ma_khach_hang')
+      .maybeSingle()
+
+    if (agErr) throw agErr
+    if (!updatedAgent) {
+      return NextResponse.json({ error: 'Điểm khách hàng đã bị thu hồi.' }, { status: 404 })
+    }
+
+    const sealedKey = sealInstallSecret(freshKey.raw)
+    const safeCode = String(updatedAgent.ma_khach_hang || 'SITE').replace(/[^A-Za-z0-9_-]/g, '')
+
+    return NextResponse.json({
+      data: {
+        downloadToken: tokenCore,
+        sealedKey,
+        filename: `CaiDat-Counter-${safeCode}.cmd`,
+        expiresAt: downloadExpiresAt,
+      },
+    })
+  } catch (err: unknown) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Lỗi lưu biên bản xác nhận' },
+      { status: 500 }
+    )
+  }
+}
