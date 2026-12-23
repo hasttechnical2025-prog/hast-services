@@ -17,17 +17,13 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-23 · agent: CC · nhánh: `main`
+**Cập nhật lần cuối:** 2026-12-23 · agent: CC · nhánh: `main` · HEAD `7bb73ff` (đã push origin/main)
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Thiết lập cộng tác CC ↔ GA** (chính phiên này): tạo `HANDOFF.md`, bổ sung `AGENTS.md`
-  (mục "Cộng tác CC ↔ GA" + "Chuẩn UI 2027" + lệnh build/test + quy trình phiên). Chờ user duyệt commit.
-- **Hàng rào kỹ thuật UI** (`scripts/check-ui.mjs` + `npm run check:ui` / `npm run verify`): chặn
-  `type="date"` trần, `window.confirm`, badge vuông. Đã ĐỦ XANH trên code hiện tại. Cửa thoát: `ui-check-ignore`.
-- **Design System**: `docs/design-system.html` (styleguide trực quan tự chứa) + `docs/design-system.md`
-  (22 mục) — ĐÃ viết xong, **chưa commit** (chờ user duyệt).
-- Đã sửa để script xanh: `AuditLogsTool`/`TroLyLogTool` (type=date→DateField), `m/page.tsx` +
-  `NghiPhepDangKy` (badge→pill), `ktv/page.tsx` (thêm `ui-check-ignore` cho native-date-trigger hợp lệ).
+- **Không có việc dở.** Phiên trước (CC) đã commit + push xong `7bb73ff`:
+  Design System (docs/design-system.html + .md 22 mục), cơ chế cộng tác CC↔GA
+  (HANDOFF.md + AGENTS.md), hàng rào UI (scripts/check-ui.mjs + `npm run verify`).
+- Cây làm việc sạch (`git status` trống). Bắt việc mới thì cập nhật mục này.
 
 ## 🧭 Quyết định quan trọng gần đây
 - UI 2027: Badge = **pill chỉ đọc** (`rounded-full`), tách bạch với Chip (tương tác). Nguồn chuẩn
