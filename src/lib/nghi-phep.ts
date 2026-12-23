@@ -114,3 +114,18 @@ export function moTaKhoang(tu_ngay: string, den_ngay: string, buoi: Buoi): strin
   }
   return `${dmy(tu_ngay)} → ${dmy(den_ngay)} (${soNgay} ngày)`
 }
+
+/**
+ * Kiểm tra người đang đăng nhập có quyền duyệt / từ chối đơn nghỉ phép hay không.
+ * - `admin`: luôn được duyệt mọi đơn (kể cả đơn chưa phân công hoặc dự phòng khi tech_admin nghỉ).
+ * - Các role khác (`tech_admin`…): chỉ duyệt được khi `assignedApproverId === sessionId`.
+ */
+export function canApproveLeave(
+  sessionRole: string | null | undefined,
+  sessionId: string | null | undefined,
+  assignedApproverId: string | null | undefined,
+): boolean {
+  if (sessionRole === 'admin') return true
+  if (!sessionId || !assignedApproverId) return false
+  return sessionId === assignedApproverId
+}

@@ -6,6 +6,7 @@ import {
   moTaKhoang,
   isLeaveOverlapping,
   computeChamcongSyncSinceDate,
+  canApproveLeave,
 } from './nghi-phep'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -130,5 +131,27 @@ describe('moTaKhoang — mô tả khoảng nghỉ cho tin nhắn/hiển thị', 
   })
   it('khoảng nhiều ngày', () => {
     expect(moTaKhoang('2027-01-05', '2027-01-07', 'ca_ngay')).toBe('05/01/2027 → 07/01/2027 (3 ngày)')
+  })
+})
+
+describe('canApproveLeave — phân quyền duyệt nghỉ phép theo danh sách phân công', () => {
+  it('admin luôn được duyệt mọi đơn (đã gán mình, gán người khác, hoặc chưa gán)', () => {
+    expect(canApproveLeave('admin', 'u-admin', 'u-admin')).toBe(true)
+    expect(canApproveLeave('admin', 'u-admin', 'u-ta-1')).toBe(true)
+    expect(canApproveLeave('admin', 'u-admin', null)).toBe(true)
+    expect(canApproveLeave('admin', 'u-admin', undefined)).toBe(true)
+  })
+
+  it('tech_admin chỉ duyệt được nhân sự được phân công cho chính mình', () => {
+    expect(canApproveLeave('tech_admin', 'u-ta-1', 'u-ta-1')).toBe(true)
+    expect(canApproveLeave('tech_admin', 'u-ta-1', 'u-ta-2')).toBe(false)
+    expect(canApproveLeave('tech_admin', 'u-ta-1', 'u-admin')).toBe(false)
+    expect(canApproveLeave('tech_admin', 'u-ta-1', null)).toBe(false)
+  })
+
+  it('thiếu sessionId hoặc role khác chưa được phân công -> từ chối', () => {
+    expect(canApproveLeave('tech_admin', '', 'u-ta-1')).toBe(false)
+    expect(canApproveLeave('staff', 'u-staff', 'u-ta-1')).toBe(false)
+    expect(canApproveLeave('staff', 'u-staff', null)).toBe(false)
   })
 })

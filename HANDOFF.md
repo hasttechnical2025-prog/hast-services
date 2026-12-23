@@ -17,26 +17,28 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-23 · agent: GA · nhánh: `main` (đã commit + push origin/main)
+**Cập nhật lần cuối:** 2026-12-23 · agent: GA · nhánh: `main` · HEAD chuẩn bị commit Phân công duyệt nghỉ phép (mig 123 đã chạy)
 
 ## 🏗️ Đang làm dở (in-flight)
 - **Không có việc dở.** Phiên này (GA) đã hoàn tất và push lên `origin/main`:
-  - Dọn toàn bộ chuẩn UI trong `/qlkt` (trừ `DatHangTool.tsx`) + fix 2 lỗi full-width (`Bảo trì`, `Cài đặt`), cập nhật trạng thái Mig 120–122 (`8305cec`).
+  - **Phân công duyệt nghỉ phép đích danh (mig 123 — đã chạy trên Supabase):** thêm cột `soct_users.nguoi_duyet_phep_id`, helper `canApproveLeave` (+3 unit tests), API admin-only `/api/admin/nghi-phep/phan-cong`, chặn server 403 ở `PUT /api/admin/nghi-phep`, modal `PhanCongDuyetModal` và cập nhật `NghiPhepDuyet` (cả `/qlkt` và `/m`). Giữ nguyên chuông, Telegram và danh sách công khai.
+  - **Sổ theo dõi máy (In sổ loạt + In sổ đơn, `dab82a6`):** form đệm `SoTheoDoiBatchDialog` + ô `Ngày in sổ` cho cả in đơn & in loạt (đã test prod OK).
   - `Tài chính › Công nợ`: giữ bold số lượng phiếu, số phiếu để normal + badge cụm/BG/MF sang pill (`1cca8ea`).
-  - **Sổ theo dõi máy (In sổ loạt + In sổ đơn):** thêm form đệm dùng chung `SoTheoDoiBatchDialog` cho cả *Đối chiếu & In sổ* (`HdbtModals`) và *Đối chiếu tổng hợp năm* (`BaoTriTool`) để xác nhận Hình thức HĐ (`Theo từng máy / HĐBT / MF`), Thời hạn HĐ (`Giữ theo kỳ máy / Nhập kỳ chung + gợi ý +1 năm / Để trống ghi tay`) và `Ngày in sổ`; nâng cấp `SoTheoDoiPrintButton` (in đơn) thêm ô `Ngày in sổ` (`DateField`, sửa lùi quá khứ / tiến tương lai hoặc để trống).
-- Cây làm việc sạch (`git status` trống). Bắt việc mới thì cập nhật mục này.
+  - Dọn toàn bộ chuẩn UI trong `/qlkt` (trừ `DatHangTool.tsx`) + fix 2 lỗi full-width (`Bảo trì`, `Cài đặt`), cập nhật trạng thái Mig 120–122 (`8305cec`).
+- Cây làm việc sạch sau khi push. Bắt việc mới thì cập nhật mục này.
 
 ## 🧭 Quyết định quan trọng gần đây
+- **Phân công duyệt nghỉ phép (chốt với user):** KHÔNG đổi chuông, Telegram, hiển thị danh sách công khai; KHÔNG dùng mô hình phân khối `khoi_nghi_phep`. Dùng phân công đích danh 1-nhiều (`soct_users.nguoi_duyet_phep_id`): mỗi nhân sự `ktv` thuộc tối đa 1 người duyệt; chọn danh sách cho người B tự động loại trừ người đã thuộc người A; `admin` luôn là tầng duyệt tổng cho mọi đơn (kể cả đơn của chính mình / nhân sự mới chưa gán).
 - UI 2027: Badge = **pill chỉ đọc** (`rounded-full`), tách bạch với Chip (tương tác). Nguồn chuẩn
   UI = `docs/design-system.md` + `docs/design-system.html`.
 - Thuê/CPC: ô **Kỳ** nằm cùng hàng thanh tab (căn phải), bỏ Kỳ ở tab Chốt counter; state tab lấy
   local làm nguồn chân lý (click đổi ngay, URL `?tab=` đồng bộ phụ).
 - Bỏ hẳn nút `⋮` ẩn/hiện cột (`useColView`/`ColumnMenu`) khỏi `@/ui` và toàn bộ `/qlkt`.
+- In sổ loạt luôn đi qua form đệm dùng chung `SoTheoDoiBatchDialog` (chỉ áp cho bản in, không ghi đè DB); cả in đơn & in loạt đều chỉnh được `Ngày in sổ`.
 
 ## ✅ Việc cần làm tiếp
-- [ ] User kiểm tra hiển thị trên production sau deploy.
 - [ ] (Tùy chọn, chờ user quyết) Dọn UI cho phần còn lại ngoài đợt này: `DatHangTool.tsx` (Kho hàng › Đặt hàng), cụm Kinh doanh (`/lenh-xuat-hang`, `/kho-thue`), mobile (`/ktv`, `/m`).
 
 ## ⚠️ Cảnh báo / đang chờ
-- **Migration SQL:** `120` (`ot_rls`), `121` (`bao_hanh_rls`), `122` (`doi_ma_may`) đã chạy xong trên Supabase (xác nhận 2026-12-23).
+- **Migration SQL:** đã chạy đầy đủ tới `123` (`nguoi_duyet_phep`) trên Supabase (xác nhận 2026-12-23).
 - **Commit/push CHỈ khi user yêu cầu.** Push production có cổng duyệt (xem AGENTS.md › Cộng tác).

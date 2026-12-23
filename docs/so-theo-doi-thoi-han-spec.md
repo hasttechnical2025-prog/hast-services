@@ -1,6 +1,6 @@
 # Spec — Tính đúng "Thời hạn hợp đồng" khi in Sổ theo dõi máy
 
-**Trạng thái:** ĐANG CODE (11/11/2026). Không schema, không migration.
+**Trạng thái:** ĐÃ CODE & NÂNG CẤP (23/12/2026 — commit `dab82a6`). Không schema, không migration.
 
 ## 1. Sự cố
 Modal/in hàng loạt Sổ theo dõi máy điền `Thời hạn hợp đồng` = `[ngay_het_han_hdbt] → [ngay_het_han_hdbt + 1 năm]`. Lấy **ngày hết hạn làm ngày BẮT ĐẦU** → ra kỳ tương lai sai. Ví dụ máy 22954 hết hạn 30/09/2027, sổ in ra "30/09/2027 → 30/09/2028" (sai), đúng phải là **30/09/2026 → 30/09/2027**.
@@ -34,5 +34,14 @@ Tức `đến` = mốc kỷ niệm sắp tới tính từ hôm nay; `từ = đ�
 ## 5. Vùng xám (chấp nhận, KHÔNG thêm nút)
 Office in **sớm hẳn** trước mốc (vd in giữa tháng 8 cho kỳ bắt đầu 30/09) → helper trả kỳ đang kết thúc thay vì kỳ sắp bắt đầu. **Ô "Thời hạn" trong modal vẫn sửa tay được** → office tự chỉnh ca hiếm này. (Theo chốt: KHÔNG làm nút "Kỳ kế tiếp".) In hàng loạt không có ô sửa tay nhưng cũng hiếm khi in sớm hẳn.
 
-## 6. Không thuộc phạm vi
+## 6. Không thuộc phạm vi (đợt gốc)
 Không thêm cột ngày bắt đầu HĐ; không migration; không đụng logic khác của sổ (QR, 12 ô ghi tay). Liên quan [[so-theo-doi-may-print]], [[format-rules]].
+
+## 7. Cập nhật 2026-12-23 — Form đệm In sổ loạt & Ngày in sổ (`dab82a6`)
+Thực tế thường phải in sổ **trước khi hợp đồng mới được ký** (chưa đổi loại HĐ hoặc chưa có kỳ mới trên phần mềm), hoặc cần chỉnh **Ngày in sổ** lùi về quá khứ / tiến tới tương lai thay vì hardcode hôm nay.
+- **`SoTheoDoiBatchDialog`** (component dùng chung trong `src/components/SoTheoDoiPrint.tsx`, gắn vào cả modal **Đối chiếu & In sổ** trong `HdbtModals.tsx` lẫn **Đối chiếu tổng hợp năm** trong `BaoTriTool.tsx`): mở form đệm xác nhận trước khi in loạt gồm 3 mục:
+  1. **Hình thức hợp đồng:** `Theo từng máy` (mặc định) · `Ép tất cả: HĐBT` · `Ép tất cả: MF`.
+  2. **Thời hạn hợp đồng:** `Giữ nguyên theo kỳ HĐ của từng máy` · `Nhập thời hạn chung cho cả loạt` (2 `DateField` + gợi ý nhanh `+1 năm` qua `nextContractPeriod` & `Cả năm YYYY`) · `Để trống thời hạn HĐ (ghi tay sau)`.
+  3. **Ngày in sổ:** `DateField` mặc định hôm nay (`todayIsoVN()`), chỉnh tự do hoặc bấm nhanh `Hôm nay` / `Đầu kỳ` / `Để trống`.
+  - Chỉ áp dụng cho bản in, **không sửa** dữ liệu hợp đồng trong DB.
+- **`SoTheoDoiPrintButton` (In sổ đơn):** bổ sung ô `DateField` **Ngày in sổ** (xếp 2 cột cùng *Số serial*, mặc định hôm nay, sửa lùi/tiến hoặc xóa trống viết tay). `pagesFor()` dùng `man.ngayIn` thay cho `todayVN()` cứng.

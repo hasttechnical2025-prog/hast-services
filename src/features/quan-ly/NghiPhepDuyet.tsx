@@ -1,12 +1,13 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
-import { Check, X, CalendarClock, RefreshCw, UploadCloud, Trash2, PlugZap, ChevronUp, ChevronDown } from "lucide-react"
+import { Check, X, CalendarClock, RefreshCw, UploadCloud, Trash2, PlugZap, ChevronUp, ChevronDown, Users, Lock } from "lucide-react"
 import { useRealtimeRefetch } from "@/lib/useRealtime"
 import { LEAVE_TOPIC, LEAVE_EVENT } from "@/lib/realtime"
 import { LOAI_LABEL, moTaKhoang, type LoaiNghi, type Buoi } from "@/lib/nghi-phep"
 import { useConfirm } from "@/components/ConfirmDialog"
 import { SearchInput, ClearFilters, usePaged, Pagination, compareVi } from "@/ui"
+import { PhanCongDuyetModal } from "./PhanCongDuyetModal"
 
 type Don = {
   id: string
@@ -22,6 +23,8 @@ type Don = {
   decided_at?: string | null
   soct_users?: { full_name?: string } | null
   nguoi_duyet?: { full_name?: string } | null
+  can_approve?: boolean
+  nguoi_phu_trach?: { id: string; full_name: string } | null
 }
 
 type CheckRes = {
@@ -112,6 +115,7 @@ function PendingRow({
   onOpenReject: (d: Don) => void
   onOpenDelete: (d: Don) => void
 }) {
+  const canApprove = d.can_approve !== false
   return (
     <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
       <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap min-w-0 flex-1">
@@ -131,22 +135,38 @@ function PendingRow({
         )}
       </div>
       <div className="flex items-center gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={() => onApprove(d.id)}
-          disabled={busy}
-          className="flex-1 sm:flex-none h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-        >
-          <Check className="w-4 h-4" /> Duyệt
-        </button>
-        <button
-          type="button"
-          onClick={() => onOpenReject(d)}
-          disabled={busy}
-          className="flex-1 sm:flex-none h-9 px-3.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-sm font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-        >
-          <X className="w-4 h-4" /> Từ chối
-        </button>
+        {canApprove ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onApprove(d.id)}
+              disabled={busy}
+              className="flex-1 sm:flex-none h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              <Check className="w-4 h-4" /> Duyệt
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenReject(d)}
+              disabled={busy}
+              className="flex-1 sm:flex-none h-9 px-3.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-sm font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              <X className="w-4 h-4" /> Từ chối
+            </button>
+          </>
+        ) : (
+          <span
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-slate-200 bg-slate-50 text-slate-600"
+            title={
+              d.nguoi_phu_trach?.full_name
+                ? `Đơn này thuộc phạm vi duyệt của ${d.nguoi_phu_trach.full_name} (hoặc Admin)`
+                : 'Nhân sự chưa được phân công — chỉ Admin duyệt'
+            }
+          >
+            <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+            {d.nguoi_phu_trach?.full_name ? `Phụ trách: ${d.nguoi_phu_trach.full_name}` : 'Chỉ Admin duyệt'}
+          </span>
+        )}
         {isAdmin && (
           <button
             type="button"
@@ -245,6 +265,7 @@ export default function NghiPhepDuyet({
   const [syncing, setSyncing] = useState(false)
   const [checking, setChecking] = useState(false)
   const [checkRes, setCheckRes] = useState<CheckRes | null>(null)
+  const [assignOpen, setAssignOpen] = useState(false)
   const seqRef = useRef(0)
 
   const fetchData = useCallback(async () => {
@@ -461,6 +482,15 @@ export default function NghiPhepDuyet({
         <div className="flex items-center gap-1.5 flex-wrap">
           {isAdmin && (
             <>
+              <button
+                type="button"
+                onClick={() => setAssignOpen(true)}
+                className="h-9 px-2.5 gap-1.5 text-xs font-medium inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                title="Phân công người duyệt nghỉ phép cho từng nhân sự"
+              >
+                <Users className="w-4 h-4 text-blue-600" />
+                <span>Phân công duyệt</span>
+              </button>
               <button
                 type="button"
                 onClick={doCheck}
@@ -854,6 +884,15 @@ export default function NghiPhepDuyet({
             </div>
           </div>
         </div>
+      )}
+
+      {isAdmin && (
+        <PhanCongDuyetModal
+          open={assignOpen}
+          onClose={() => setAssignOpen(false)}
+          onSaved={() => void fetchData()}
+          notify={notify}
+        />
       )}
 
       {confirmNode}

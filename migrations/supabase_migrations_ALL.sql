@@ -1618,3 +1618,11 @@ ALTER TABLE public.soct_users
 UPDATE public.soct_users
   SET can_bbgd_thue = true
   WHERE role = 'ktv' AND can_tra_kho = true;
+
+-- Migration 123: Phân công duyệt nghỉ phép đích danh theo từng nhân sự
+ALTER TABLE public.soct_users
+  ADD COLUMN IF NOT EXISTS nguoi_duyet_phep_id UUID REFERENCES public.soct_users(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_users_nguoi_duyet_phep
+  ON public.soct_users(nguoi_duyet_phep_id)
+  WHERE nguoi_duyet_phep_id IS NOT NULL;

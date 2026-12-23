@@ -4,7 +4,7 @@ import { requireTab, requireRole } from '@/lib/session'
 import { sendTelegramMessage } from '@/lib/telegram'
 import { broadcastLeaveChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
-import { moTaKhoang, LOAI_LABEL, type Buoi, type LoaiNghi } from '@/lib/nghi-phep'
+import { moTaKhoang, LOAI_LABEL, canApproveLeave, type Buoi, type LoaiNghi } from '@/lib/nghi-phep'
 import { syncNghiPhepDuyet, unsyncNghiPhep, chamcongConfigured } from '@/lib/chamcong'
 import { todayIsoVN } from '@/lib/bao-tri'
 import { errMsg } from '@/lib/err-msg'
@@ -17,7 +17,13 @@ function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-type UserBrief = { full_name?: string | null; telegram_id?: string | null; ma_cham_cong?: string | null }
+type UserBrief = {
+  id?: string
+  full_name?: string | null
+  telegram_id?: string | null
+  ma_cham_cong?: string | null
+  nguoi_duyet_phep_id?: string | null
+}
 function oneUser(u: UserBrief | UserBrief[] | null | undefined): UserBrief | null {
   if (!u) return null
   return Array.isArray(u) ? (u[0] ?? null) : u
@@ -43,9 +49,25 @@ const SEL =
   'id, loai, tu_ngay, den_ngay, buoi, so_ngay, ly_do, trang_thai, ghi_chu_duyet, created_at, decided_at, ' +
   'soct_users!user_id ( full_name ), nguoi_duyet:soct_users!nguoi_duyet_id ( full_name )'
 
-function normalizeRow(r: NghiPhepSelectRow) {
+const SEL_WITH_ASSIGN =
+  'id, loai, tu_ngay, den_ngay, buoi, so_ngay, ly_do, trang_thai, ghi_chu_duyet, created_at, decided_at, ' +
+  'soct_users!user_id ( id, full_name, nguoi_duyet_phep_id ), nguoi_duyet:soct_users!nguoi_duyet_id ( full_name )'
+
+function normalizeRow(
+  r: NghiPhepSelectRow,
+  ctx?: { sessionRole: string; sessionId: string; approverNames: Map<string, string> },
+) {
   const user = oneUser(r.soct_users)
   const approver = oneUser(r.nguoi_duyet)
+  const assignedId = user?.nguoi_duyet_phep_id || null
+  const extra = ctx
+    ? {
+        can_approve: canApproveLeave(ctx.sessionRole, ctx.sessionId, assignedId),
+        nguoi_phu_trach: assignedId
+          ? { id: assignedId, full_name: ctx.approverNames.get(assignedId) || '' }
+          : null,
+      }
+    : {}
   return {
     id: r.id,
     loai: r.loai,
@@ -60,6 +82,7 @@ function normalizeRow(r: NghiPhepSelectRow) {
     decided_at: r.decided_at,
     soct_users: user ? { full_name: user.full_name || '' } : null,
     nguoi_duyet: approver ? { full_name: approver.full_name || '' } : null,
+    ...extra,
   }
 }
 
@@ -108,8 +131,8 @@ export async function GET(request: Request) {
           if (d.buoi === 'chieu') return isAfternoon
           return true
         })
-        .map(normalizeRow)
-      const pendingRows = ((pendingRes.data || []) as unknown as NghiPhepSelectRow[]).map(normalizeRow)
+        .map(r => normalizeRow(r))
+      const pendingRows = ((pendingRes.data || []) as unknown as NghiPhepSelectRow[]).map(r => normalizeRow(r))
       return NextResponse.json({ today: todayRows, pending: pendingRows })
     }
 
@@ -133,7 +156,7 @@ export async function GET(request: Request) {
           if (d.buoi === 'chieu') return isAfternoon
           return true
         })
-        .map(normalizeRow)
+        .map(r => normalizeRow(r))
       return NextResponse.json({ data: rows })
     }
 
@@ -141,13 +164,33 @@ export async function GET(request: Request) {
     const rawAll = (await selectAll<unknown>((from, to) =>
       supabaseAdmin
         .from('soct_nghi_phep')
-        .select(SEL)
+        .select(SEL_WITH_ASSIGN)
         .order('tu_ngay', { ascending: false })
         .order('created_at', { ascending: false })
         .range(from, to)
     )) as unknown as NghiPhepSelectRow[]
 
-    const all = rawAll.map(normalizeRow)
+    // Tra tên người phụ trách duyệt trong 1 query nhỏ (tránh PostgREST self-embed trên soct_users).
+    const approverIds = Array.from(
+      new Set(
+        rawAll
+          .map(r => oneUser(r.soct_users)?.nguoi_duyet_phep_id)
+          .filter((x): x is string => Boolean(x))
+      )
+    )
+    const approverNames = new Map<string, string>()
+    if (approverIds.length > 0) {
+      const { data: appUsers } = await supabaseAdmin
+        .from('soct_users')
+        .select('id, full_name')
+        .in('id', approverIds)
+      for (const au of (appUsers || []) as Array<{ id: string; full_name: string }>) {
+        approverNames.set(au.id, au.full_name || '')
+      }
+    }
+
+    const ctx = { sessionRole: session.role, sessionId: session.id, approverNames }
+    const all = rawAll.map(r => normalizeRow(r, ctx))
     const pending = all
       .filter(d => d.trang_thai === 'cho_duyet')
       .sort((a, b) => a.tu_ngay.localeCompare(b.tu_ngay) || a.created_at.localeCompare(b.created_at))
@@ -183,6 +226,26 @@ export async function PUT(request: Request) {
     if (!id) return NextResponse.json({ error: 'Thiếu id' }, { status: 400 })
     if (action !== 'duyet' && action !== 'tu_choi') {
       return NextResponse.json({ error: 'Hành động không hợp lệ' }, { status: 400 })
+    }
+
+    // Kiểm tra quyền duyệt đích danh (admin luôn được duyệt; tech_admin chỉ duyệt nhân sự thuộc danh sách mình phụ trách).
+    const { data: targetRow, error: targetErr } = await supabaseAdmin
+      .from('soct_nghi_phep')
+      .select('id, trang_thai, soct_users!user_id ( full_name, nguoi_duyet_phep_id )')
+      .eq('id', id)
+      .single()
+    if (targetErr) {
+      if (targetErr.code === 'PGRST116') {
+        return NextResponse.json({ error: 'Đơn không tồn tại' }, { status: 404 })
+      }
+      throw targetErr
+    }
+    const targetOwner = oneUser((targetRow as unknown as { soct_users: UserBrief | UserBrief[] | null }).soct_users)
+    if (!canApproveLeave(session.role, session.id, targetOwner?.nguoi_duyet_phep_id)) {
+      const msg = targetOwner?.nguoi_duyet_phep_id
+        ? 'Bạn không được phân công duyệt nghỉ phép cho nhân sự này.'
+        : 'Nhân sự này chưa được phân công người duyệt — chỉ Admin mới có quyền duyệt.'
+      return NextResponse.json({ error: msg }, { status: 403 })
     }
 
     const trang_thai = action === 'duyet' ? 'da_duyet' : 'tu_choi'
