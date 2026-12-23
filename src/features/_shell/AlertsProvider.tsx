@@ -6,6 +6,7 @@ import { useShared } from './SharedDataProvider'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
 import { JOBS_TOPIC, KHO_TOPIC, CSKH_TOPIC, THUECPC_TOPIC, DATHANG_TOPIC, CONGNO_TOPIC, LEAVE_TOPIC } from '@/lib/realtime'
 import { chotSoDate, counterStatus, defaultBillingMonthVN } from '@/lib/thue-cpc'
+import { splitAndGroupExpiringContracts, type ExpiringHdbtGroup, type ExpiringThueItem } from '@/lib/hd-status'
 
 // Gom DỮ LIỆU cho chuông cảnh báo xuyên-module (như /admin). Chỉ fetch + tính; render ở NotificationCenter.
 // Kiểu dòng cho từng loại cảnh báo — khai báo đủ field mà NotificationCenter đọc để render.
@@ -23,13 +24,24 @@ export type LeaveRow = { id: string; trang_thai: string; loai: string; tu_ngay: 
 export type AlertsData = {
   mucCanhBao: MucRow[]; mucSapHet: MucSapHetRow[]; canhBaoTonList: TonRow[]; unfinishedPastJobs: JobRow[]; futureJobs: JobRow[]
   henCskh: HenRow[]; kanban: { col1: number; col2: number; col1_phieu: number; col2_phieu: number; col2_chua_minv: number }
-  hdbtExpiring: any[]; counterDueList: CounterRow[]; leaveToday: LeaveRow[]; leavePending: LeaveRow[]; hdbtCanhBaoThang: number
+  hdbtGroups: ExpiringHdbtGroup[]; hdbtTotalMachines: number; hdbtExpiredCount: number
+  thueExpiring: ExpiringThueItem[]; thueExpiredCount: number
+  counterDueList: CounterRow[]; leaveToday: LeaveRow[]; leavePending: LeaveRow[]; hdbtCanhBaoThang: number
   modelsChuaMapMuc: string[]; vatTuChuaDinhLuong: VatTuRow[]; mayChuaViTri: MayRow[]; congNoChuaCum: CongNoCumRow[]
   refetch: () => void
+  refreshAll: () => void
+  refreshing: boolean
 }
 const Ctx = createContext<AlertsData | null>(null)
 export function useAlerts(): AlertsData {
-  return useContext(Ctx) || { mucCanhBao: [], mucSapHet: [], canhBaoTonList: [], unfinishedPastJobs: [], futureJobs: [], henCskh: [], kanban: { col1: 0, col2: 0, col1_phieu: 0, col2_phieu: 0, col2_chua_minv: 0 }, hdbtExpiring: [], counterDueList: [], leaveToday: [], leavePending: [], hdbtCanhBaoThang: 2, modelsChuaMapMuc: [], vatTuChuaDinhLuong: [], mayChuaViTri: [], congNoChuaCum: [], refetch: () => {} }
+  return useContext(Ctx) || {
+    mucCanhBao: [], mucSapHet: [], canhBaoTonList: [], unfinishedPastJobs: [], futureJobs: [], henCskh: [],
+    kanban: { col1: 0, col2: 0, col1_phieu: 0, col2_phieu: 0, col2_chua_minv: 0 },
+    hdbtGroups: [], hdbtTotalMachines: 0, hdbtExpiredCount: 0, thueExpiring: [], thueExpiredCount: 0,
+    counterDueList: [], leaveToday: [], leavePending: [], hdbtCanhBaoThang: 2,
+    modelsChuaMapMuc: [], vatTuChuaDinhLuong: [], mayChuaViTri: [], congNoChuaCum: [],
+    refetch: () => {}, refreshAll: () => {}, refreshing: false,
+  }
 }
 
 const getJson = (u: string, fb: any) => fetch(u).then(r => r.ok ? r.json() : fb).catch(() => fb)
@@ -37,10 +49,11 @@ const normModel = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/
 
 export function BellAlertsProvider({ children }: { children: React.ReactNode }) {
   const { user, config, subVisible, tabVisible } = useSession()
-  const { customers, inventory, users, committed, choVe } = useShared()
+  const { customers, inventory, users, committed, choVe, refetchCustomers, refetchInventory } = useShared()
   const hdbtCanhBaoThang = parseInt(config?.hdbt_canh_bao_thang || '2') || 2
   const counterBaoTruocNgay = parseInt(config?.counter_bao_truoc_ngay || '3') || 3
   const counterChuyenKyNgay = parseInt(config?.counter_chuyen_ky_ngay || '20') || 20
+  const [refreshing, setRefreshing] = useState(false)
 
   const [mucMap, setMucMap] = useState<any[]>([])
   const [mucSapHet, setMucSapHet] = useState<MucSapHetRow[]>([])
@@ -145,6 +158,16 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
     fetchLeaveAlerts()
   }, [fetchJobsAlerts, fetchKhoAlerts, fetchThueCpcAlerts, fetchCskhAlerts, fetchCongNoAlerts, fetchLeaveAlerts])
 
+  // Làm mới thủ công từ nút 🔄 trên chuông: kéo lại cả customers + inventory của SharedDataProvider
+  // để HĐBT/thuê sắp hết hạn và Mực hết cập nhật thật, kèm trạng thái xoay phản hồi.
+  const refreshAll = useCallback(() => {
+    setRefreshing(true)
+    refetch()
+    refetchCustomers()
+    refetchInventory()
+    setTimeout(() => setRefreshing(false), 700)
+  }, [refetch, refetchCustomers, refetchInventory])
+
   useEffect(() => { refetch() }, [refetch])
   useRealtimeRefetch(JOBS_TOPIC, 'changed', fetchJobsAlerts, !!user, 180000, undefined, 60000)
   useRealtimeRefetch([KHO_TOPIC, DATHANG_TOPIC], 'changed', fetchKhoAlerts, !!user, 300000, undefined, 60000)
@@ -171,13 +194,17 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
     return { unfinishedPastJobs: hydrate(rawUnfinished), futureJobs: hydrate(rawFuture) }
   }, [rawUnfinished, rawFuture, customers, users])
 
-  // HĐBT/thuê sắp hết hạn (từ danh sách khách)
-  const hdbtExpiring = useMemo(() => {
-    const today = new Date(); today.setHours(0, 0, 0, 0)
-    const limit = new Date(today); limit.setMonth(limit.getMonth() + hdbtCanhBaoThang)
-    return customers
-      .filter((c: any) => String(c.loai_hd || '').trim() && c.ngay_het_han_hdbt && new Date(c.ngay_het_han_hdbt) <= limit)
-      .sort((a: any, b: any) => new Date(a.ngay_het_han_hdbt).getTime() - new Date(b.ngay_het_han_hdbt).getTime())
+  // Tách riêng HĐBT/MF (gom theo Cụm + Loại HĐ + Ngày hết hạn) và Máy thuê/CPC (từng máy),
+  // tính theo chuẩn ngày VN (UTC+7) qua hdExpiryBucket để khớp 100% với bộ lọc trang Khách hàng.
+  const { hdbtGroups, hdbtTotalMachines, hdbtExpiredCount, thueExpiring, thueExpiredCount } = useMemo(() => {
+    const split = splitAndGroupExpiringContracts(customers, hdbtCanhBaoThang)
+    return {
+      hdbtGroups: split.hdbtGroups,
+      hdbtTotalMachines: split.hdbtTotalMachines,
+      hdbtExpiredCount: split.hdbtExpiredCount,
+      thueExpiring: split.thueItems,
+      thueExpiredCount: split.thueExpiredCount,
+    }
   }, [customers, hdbtCanhBaoThang])
 
   // Mực máy thuê đã HẾT (khả dụng ≤ 0) + còn máy thuê phụ thuộc model
@@ -233,7 +260,10 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
 
   const value: AlertsData = {
     mucCanhBao, mucSapHet, canhBaoTonList, unfinishedPastJobs, futureJobs, henCskh, kanban,
-    hdbtExpiring, counterDueList, leaveToday, leavePending, hdbtCanhBaoThang, modelsChuaMapMuc, vatTuChuaDinhLuong, mayChuaViTri, congNoChuaCum, refetch,
+    hdbtGroups, hdbtTotalMachines, hdbtExpiredCount, thueExpiring, thueExpiredCount,
+    counterDueList, leaveToday, leavePending, hdbtCanhBaoThang,
+    modelsChuaMapMuc, vatTuChuaDinhLuong, mayChuaViTri, congNoChuaCum,
+    refetch, refreshAll, refreshing,
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

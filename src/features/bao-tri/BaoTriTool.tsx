@@ -261,6 +261,26 @@ export function BaoTriTool({
     return () => clearTimeout(t)
   }, [searchParams, customers])
 
+  // Mở thẳng tab Danh sách › Hợp đồng & Đối chiếu khi đi từ Chuông (?tab=doi_chieu&status=sap_het_han)
+  const openedTabParamRef = useRef<string | null>(null)
+  useEffect(() => {
+    const tabParam = searchParams.get('tab')
+    const statusParam = searchParams.get('status')
+    if (tabParam !== 'doi_chieu') return
+    const key = `${tabParam}|${statusParam || ''}`
+    if (openedTabParamRef.current === key) return
+    openedTabParamRef.current = key
+    const validStatus = ['hieu_luc', 'sap_het_han', 'tam_hoan', 'ket_thuc', 'all'] as const
+    const t = setTimeout(() => {
+      setMainTab('ds')
+      setSubTab('doi_chieu')
+      if (statusParam && (validStatus as readonly string[]).includes(statusParam)) {
+        setHdStatusFilter(statusParam as typeof validStatus[number])
+      }
+    }, 0)
+    return () => clearTimeout(t)
+  }, [searchParams])
+
   // Mở thẳng Hợp đồng khi đi từ Form Điểm máy (?hdbt=<id>)
   const openedParamRef = useRef<string | null>(null)
   useEffect(() => {

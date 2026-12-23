@@ -17,11 +17,12 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-23 · agent: GA · nhánh: `main` · HEAD chuẩn bị commit Phân công duyệt nghỉ phép (mig 123 đã chạy)
+**Cập nhật lần cuối:** 2026-12-23 · agent: GA · nhánh: `main` · HEAD chuẩn bị commit Nâng cấp Chuông cảnh báo
 
 ## 🏗️ Đang làm dở (in-flight)
 - **Không có việc dở.** Phiên này (GA) đã hoàn tất và push lên `origin/main`:
-  - **Phân công duyệt nghỉ phép đích danh (mig 123 — đã chạy trên Supabase):** thêm cột `soct_users.nguoi_duyet_phep_id`, helper `canApproveLeave` (+3 unit tests), API admin-only `/api/admin/nghi-phep/phan-cong`, chặn server 403 ở `PUT /api/admin/nghi-phep`, modal `PhanCongDuyetModal` và cập nhật `NghiPhepDuyet` (cả `/qlkt` và `/m`). Giữ nguyên chuông, Telegram và danh sách công khai.
+  - **Nâng cấp Chuông cảnh báo (`NotificationCenter` + `AlertsProvider` + `hd-status.ts` + `BaoTriTool`):** tách riêng **HĐBT / MF sắp hết hạn** *(gom theo Cụm + Loại HĐ + Ngày hết hạn, mở thẳng Bảo trì › Hợp đồng & Đối chiếu lọc Sắp hết hạn)* và **Máy thuê / CPC sắp hết hạn** *(từng máy)*, tính hạn chuẩn giờ VN (`splitAndGroupExpiringContracts`, +2 unit tests), phân 3 nhóm (*Cần xử lý · Hợp đồng & Lịch · Chuẩn hóa dữ liệu*), fix nút làm mới 🔄 kéo kèm `customers` + `inventory`, nút "Xem thêm" mềm cho bảng dài và chuẩn hóa pill UI 2027. Giữ nguyên rule `canSee`/`canNav`.
+  - **Phân công duyệt nghỉ phép đích danh (`8131ad8`, mig 123 — đã chạy & test prod OK).**
   - **Sổ theo dõi máy (In sổ loạt + In sổ đơn, `dab82a6`):** form đệm `SoTheoDoiBatchDialog` + ô `Ngày in sổ` cho cả in đơn & in loạt (đã test prod OK).
   - `Tài chính › Công nợ`: giữ bold số lượng phiếu, số phiếu để normal + badge cụm/BG/MF sang pill (`1cca8ea`).
   - Dọn toàn bộ chuẩn UI trong `/qlkt` (trừ `DatHangTool.tsx`) + fix 2 lỗi full-width (`Bảo trì`, `Cài đặt`), cập nhật trạng thái Mig 120–122 (`8305cec`).

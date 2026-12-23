@@ -18,6 +18,7 @@ export type SharedCustomer = {
   ma_may?: string
   ma_khach_cum?: string
   ten_cum?: string
+  soct_khach_cum?: { ten_khach_hang?: string | null; ma_so_thue?: string | null; email_ke_toan?: string | null } | null
   model?: string
   dia_chi?: string
   serial?: string
