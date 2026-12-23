@@ -10,7 +10,6 @@ export interface CrMeData {
   user: CrSessionUser
   permissions: CrPermMap
   unresolvedAlerts: number
-  pendingSites: number
 }
 
 export interface CrPrinterRow {
@@ -55,7 +54,9 @@ export interface CrPrinterRow {
 
 export interface CrAgentRow {
   id: string
+  khachHangId: string | null
   customerCode: string
+  machineCode: string
   name: string
   address: string
   notes: string
@@ -91,9 +92,27 @@ export interface CrAlertRow {
   resolved: boolean
 }
 
+export interface CrSctMachine {
+  id: string
+  customerCode: string
+  customerName: string
+  diaChi: string
+  viTriDatMay: string
+  machineCode: string
+  serial: string
+  model: string
+  loaiHd: string
+  chotSoNgay: number | null
+  chotSoCuoiThang: boolean
+  counterOnline: boolean
+  hasAgent: boolean
+  hasPrinter: boolean
+}
+
 export interface CrDashboardData {
   summary: {
     month: string
+    allMachines: boolean
     totalPrinters: number
     onlinePrinters: number
     issuePrinters: number
@@ -101,13 +120,11 @@ export interface CrDashboardData {
     monthUsedColor: number
     monthUsedTotal: number
     unresolvedAlerts: number
-    pendingSites: number
   }
   printers: CrPrinterRow[]
   agents: CrAgentRow[]
   alerts: CrAlertRow[]
-  sctClusters: Array<{ code: string; name: string; address: string }>
-  sctMachines: Array<{ id: string; customerCode: string; customerName: string; machineCode: string; serial: string; model: string }>
+  sctMachines: CrSctMachine[]
 }
 
 export function fmtCrNum(n: number | null | undefined): string {

@@ -7,7 +7,7 @@ import { ArrowLeft, AlertTriangle, Printer as PrinterIcon, FileText, Palette, Sa
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { Badge, StatCard, StatRow, useToast } from '@/ui'
-import { CounterShell, useCrSession } from './CounterShell'
+import { useCrSession } from './CounterShell'
 import { fmtCrDate, fmtCrDateTime, fmtCrNum } from './types'
 
 interface DetailPayload {
@@ -320,9 +320,5 @@ function PrinterDetailContent({ serial }: { serial: string }) {
 }
 
 export function PrinterDetailView({ serial }: { serial: string }) {
-  return (
-    <CounterShell sectionLabel="Chốt counter" breadcrumb={`Serial ${serial}`}>
-      <PrinterDetailContent serial={serial} />
-    </CounterShell>
-  )
+  return <PrinterDetailContent serial={serial} />
 }

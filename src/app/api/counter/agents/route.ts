@@ -3,36 +3,44 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireCrAuth } from '@/lib/counter-reader-server'
 import { logAudit } from '@/lib/audit'
 import {
-  DEFAULT_CR_SCHEDULE,
   generateAgentKey,
   generatePairingCode,
   parseCrSchedule,
+  scheduleFromChotSo,
 } from '@/lib/counter-reader'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-// POST: tạo điểm khách hàng / Agent mới HOẶC thực hiện hành động (pairing / on_demand / approve)
+/**
+ * POST /api/counter/agents
+ * Nguồn chân lý duy nhất cho điểm khách hàng là `soct_khach_hang` (Điểm máy Sổ công tác).
+ * Actions:
+ *  - pairing: tạo mã OTP 6 số (10 phút) cho Trạm Agent đã có
+ *  - create_from_site_and_pairing: bật Trạm Agent neo vào Điểm máy `khachHangId` (hoặc tái dùng nếu đã có) + trả ngay OTP 6 số
+ *  - on_demand: gửi lệnh đọc đột xuất ngay
+ *  - create: tạo Trạm Agent neo bắt buộc vào Điểm máy `khachHangId` (tùy chọn `generateOtp`)
+ */
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>
     const action = String(body.action || 'create')
 
-    // 1. Sinh mã cài đặt 6 số dùng 1 lần (hạn 10 phút) cho điểm đã có
+    // 1. Sinh mã cài đặt 6 số dùng 1 lần (hạn 10 phút) cho Trạm Agent đã có
     if (action === 'pairing') {
       const auth = await requireCrAuth('downloadAgentConfig')
       if (!auth) return NextResponse.json({ error: 'Không có quyền tạo mã cài đặt' }, { status: 401 })
 
       const agentId = String(body.agentId || '').trim()
-      if (!agentId) return NextResponse.json({ error: 'Thiếu ID điểm khách hàng' }, { status: 400 })
+      if (!agentId) return NextResponse.json({ error: 'Thiếu ID Trạm Agent' }, { status: 400 })
 
       const { data: agent } = await supabaseAdmin
         .from('soct_cr_agents')
         .select('id, status, last_heartbeat_at, last_sync_at')
         .eq('id', agentId)
-        .neq('status', 'revoked')
+        .eq('status', 'active')
         .maybeSingle()
-      if (!agent) return NextResponse.json({ error: 'Điểm khách hàng không tồn tại hoặc đã thu hồi' }, { status: 404 })
+      if (!agent) return NextResponse.json({ error: 'Trạm Agent không tồn tại hoặc đã thu hồi' }, { status: 404 })
 
       const code = generatePairingCode()
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
@@ -51,65 +59,95 @@ export async function POST(request: Request) {
       return NextResponse.json({ data: { code, expiresAt, alreadyInstalled } })
     }
 
-    // 1b. KTV đã đăng nhập tạo điểm mới (chờ duyệt gán Mã KH) + sinh luôn mã OTP 6 số (thay thế luồng công khai!)
-    if (action === 'create_pending_pairing') {
+    // 2. KTV/Tech/Admin chọn Điểm máy Sổ công tác (chưa có Agent) → tự bật Trạm Agent + trả ngay OTP 6 số
+    if (action === 'create_from_site_and_pairing') {
       const auth = await requireCrAuth('downloadAgentConfig')
-      if (!auth) return NextResponse.json({ error: 'Không có quyền tạo mã cài đặt điểm mới' }, { status: 401 })
+      if (!auth) return NextResponse.json({ error: 'Không có quyền tạo mã cài đặt' }, { status: 401 })
 
-      const name = String(body.name || '').trim().slice(0, 160)
-      const address = String(body.address || '').trim().slice(0, 240)
-      if (name.length < 4) {
-        return NextResponse.json({ error: 'Vui lòng nhập Tên đơn vị khách hàng (≥ 4 ký tự).' }, { status: 400 })
-      }
+      const khachHangId = String(body.khachHangId || '').trim()
+      const label = String(body.label || '').trim().slice(0, 80)
+      if (!khachHangId) return NextResponse.json({ error: 'Vui lòng chọn Điểm máy từ Sổ công tác.' }, { status: 400 })
 
-      const key = generateAgentKey()
-      const { data: newAgent, error: agErr } = await supabaseAdmin
+      const { data: kh } = await supabaseAdmin
+        .from('soct_khach_hang')
+        .select('id, ma_may, ten_khach_hang, dia_chi, chot_so_ngay, chot_so_cuoi_thang')
+        .eq('id', khachHangId)
+        .maybeSingle()
+      if (!kh) return NextResponse.json({ error: 'Không tìm thấy Điểm máy trong Sổ công tác.' }, { status: 404 })
+
+      // Reuse active agent already bound to this khach_hang_id if present
+      const { data: existingAgent } = await supabaseAdmin
         .from('soct_cr_agents')
-        .insert({
-          ma_khach_hang: 'CHO-GAN',
-          ten_diem: name,
-          dia_chi: address,
-          agent_key_hash: key.hash,
-          agent_key_prefix: key.prefix,
-          schedule_json: DEFAULT_CR_SCHEDULE,
-          status: 'pending_approval',
-          consent_ktv: auth.session.full_name,
-          created_by: auth.session.id,
-        })
-        .select('id, ten_diem')
-        .single()
-      if (agErr) throw agErr
+        .select('id, ma_khach_hang, ten_diem, last_heartbeat_at, last_sync_at')
+        .eq('khach_hang_id', kh.id)
+        .eq('status', 'active')
+        .limit(1)
+        .maybeSingle()
+
+      let targetAgentId: string
+      let targetName: string
+      let targetCode: string
+      let alreadyInstalled = false
+
+      if (existingAgent) {
+        targetAgentId = existingAgent.id
+        targetName = existingAgent.ten_diem
+        targetCode = kh.ma_may || existingAgent.ma_khach_hang
+        alreadyInstalled = Boolean(existingAgent.last_heartbeat_at || existingAgent.last_sync_at)
+      } else {
+        const key = generateAgentKey()
+        const schedule = body.schedule
+          ? parseCrSchedule(body.schedule)
+          : scheduleFromChotSo(kh.chot_so_ngay, kh.chot_so_cuoi_thang)
+        const tenDiem = label ? `${kh.ten_khach_hang} (${label})` : kh.ten_khach_hang
+        const { data: created, error: cErr } = await supabaseAdmin
+          .from('soct_cr_agents')
+          .insert({
+            khach_hang_id: kh.id,
+            ma_khach_hang: kh.ma_may || 'CHUA-MA',
+            ten_diem: tenDiem,
+            dia_chi: kh.dia_chi || '',
+            ghi_chu: String(body.notes || '').trim(),
+            agent_key_hash: key.hash,
+            agent_key_prefix: key.prefix,
+            schedule_json: schedule,
+            status: 'active',
+            created_by: auth.session.id,
+          })
+          .select('id, ma_khach_hang, ten_diem')
+          .single()
+        if (cErr) throw cErr
+        targetAgentId = created.id
+        targetName = created.ten_diem
+        targetCode = created.ma_khach_hang
+        await logAudit(auth.session, 'Bật Trạm Agent cho Điểm máy', `${targetCode} · ${targetName}`)
+      }
 
       const code = generatePairingCode()
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
-      const { error: cErr } = await supabaseAdmin.from('soct_cr_install_codes').insert({
+      const { error: otpErr } = await supabaseAdmin.from('soct_cr_install_codes').insert({
         code,
-        agent_id: newAgent.id,
-        mode: 'new_site',
-        temp_site_name: name,
+        agent_id: targetAgentId,
+        mode: 'existing',
         created_by: auth.session.id,
         created_by_name: auth.session.full_name,
         expires_at: expiresAt,
       })
-      if (cErr) throw cErr
+      if (otpErr) throw otpErr
 
-      await logAudit(auth.session, 'Tạo điểm Counter Reader tạm + OTP', name)
-      return NextResponse.json(
-        {
-          data: {
-            agentId: newAgent.id,
-            name: newAgent.ten_diem,
-            customerCode: 'CHỜ GÁN MÃ',
-            code,
-            expiresAt,
-            alreadyInstalled: false,
-          },
+      return NextResponse.json({
+        data: {
+          agentId: targetAgentId,
+          customerCode: targetCode,
+          name: targetName,
+          code,
+          expiresAt,
+          alreadyInstalled,
         },
-        { status: 201 }
-      )
+      })
     }
 
-    // 2. Yêu cầu Agent đọc counter đột xuất ngay
+    // 3. Yêu cầu Agent đọc counter đột xuất ngay
     if (action === 'on_demand') {
       const auth = await requireCrAuth('downloadAgentConfig')
       if (!auth) return NextResponse.json({ error: 'Không có quyền gửi lệnh đọc đột xuất' }, { status: 401 })
@@ -127,55 +165,38 @@ export async function POST(request: Request) {
       return NextResponse.json({ data: { ok: true, requestedAt: nowIso } })
     }
 
-    // 3. Duyệt điểm mới KTV cài tại hiện trường & gán Mã KH Sổ công tác
-    if (action === 'approve') {
-      const auth = await requireCrAuth('manageCustomers')
-      if (!auth) return NextResponse.json({ error: 'Không có quyền duyệt điểm khách hàng' }, { status: 401 })
-
-      const agentId = String(body.agentId || '').trim()
-      const customerCode = String(body.customerCode || '').trim()
-      const name = body.name ? String(body.name).trim() : undefined
-      if (!agentId || !customerCode) {
-        return NextResponse.json({ error: 'Thiếu ID điểm hoặc Mã KH' }, { status: 400 })
-      }
-
-      const patch: Record<string, unknown> = {
-        ma_khach_hang: customerCode,
-        status: 'active',
-      }
-      if (name) patch.ten_diem = name
-
-      const { data, error } = await supabaseAdmin
-        .from('soct_cr_agents')
-        .update(patch)
-        .eq('id', agentId)
-        .select('*')
-        .single()
-      if (error) throw error
-
-      await logAudit(auth.session, 'Duyệt điểm Counter Reader mới', `${customerCode} · ${data.ten_diem}`)
-      return NextResponse.json({ data })
-    }
-
-    // 4. Tạo điểm khách hàng + Agent Key mới
+    // 4. Tạo Trạm Agent mới — BẮT BUỘC chọn từ Điểm máy Sổ công tác (soct_khach_hang)
     const auth = await requireCrAuth('manageCustomers')
-    if (!auth) return NextResponse.json({ error: 'Không có quyền thêm điểm khách hàng' }, { status: 401 })
+    if (!auth) return NextResponse.json({ error: 'Không có quyền bật Trạm Agent' }, { status: 401 })
 
-    const customerCode = String(body.customerCode || '').trim()
-    const name = String(body.name || '').trim()
-    if (!customerCode || !name) {
-      return NextResponse.json({ error: 'Vui lòng nhập Mã KH và Tên đơn vị' }, { status: 400 })
+    const khachHangId = String(body.khachHangId || '').trim()
+    const label = String(body.label || '').trim().slice(0, 80)
+    if (!khachHangId) {
+      return NextResponse.json({ error: 'Vui lòng chọn Điểm máy từ danh sách Sổ công tác.' }, { status: 400 })
     }
 
-    const schedule = body.schedule ? parseCrSchedule(body.schedule) : DEFAULT_CR_SCHEDULE
+    const { data: kh } = await supabaseAdmin
+      .from('soct_khach_hang')
+      .select('id, ma_may, ten_khach_hang, dia_chi, chot_so_ngay, chot_so_cuoi_thang')
+      .eq('id', khachHangId)
+      .maybeSingle()
+    if (!kh) {
+      return NextResponse.json({ error: 'Không tìm thấy Điểm máy trong Sổ công tác.' }, { status: 404 })
+    }
+
+    const schedule = body.schedule
+      ? parseCrSchedule(body.schedule)
+      : scheduleFromChotSo(kh.chot_so_ngay, kh.chot_so_cuoi_thang)
     const key = generateAgentKey()
+    const tenDiem = label ? `${kh.ten_khach_hang} (${label})` : kh.ten_khach_hang
 
     const { data, error } = await supabaseAdmin
       .from('soct_cr_agents')
       .insert({
-        ma_khach_hang: customerCode,
-        ten_diem: name,
-        dia_chi: String(body.address || '').trim(),
+        khach_hang_id: kh.id,
+        ma_khach_hang: kh.ma_may || 'CHUA-MA',
+        ten_diem: tenDiem,
+        dia_chi: kh.dia_chi || '',
         ghi_chu: String(body.notes || '').trim(),
         agent_key_hash: key.hash,
         agent_key_prefix: key.prefix,
@@ -187,31 +208,44 @@ export async function POST(request: Request) {
       .single()
     if (error) throw error
 
-    await logAudit(auth.session, 'Thêm điểm Counter Reader', `${customerCode} · ${name}`)
-    return NextResponse.json({ data }, { status: 201 })
+    let otp: { code: string; expiresAt: string } | undefined
+    if (body.generateOtp && auth.permissions.downloadAgentConfig) {
+      const code = generatePairingCode()
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+      const { error: otpErr } = await supabaseAdmin.from('soct_cr_install_codes').insert({
+        code,
+        agent_id: data.id,
+        mode: 'existing',
+        created_by: auth.session.id,
+        created_by_name: auth.session.full_name,
+        expires_at: expiresAt,
+      })
+      if (!otpErr) otp = { code, expiresAt }
+    }
+
+    await logAudit(auth.session, 'Bật Trạm Agent cho Điểm máy', `${kh.ma_may} · ${tenDiem}`)
+    return NextResponse.json({ data, otp }, { status: 201 })
   } catch (err: unknown) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Lỗi thao tác điểm khách hàng' },
+      { error: err instanceof Error ? err.message : 'Lỗi thao tác Trạm Agent' },
       { status: 500 }
     )
   }
 }
 
-// PUT: cập nhật thông tin điểm khách hàng hoặc lịch đọc counter
+// PUT: cập nhật lịch đọc counter / nhãn vị trí / ghi chú của Trạm Agent
 export async function PUT(request: Request) {
   try {
     const auth = await requireCrAuth('manageCustomers')
-    if (!auth) return NextResponse.json({ error: 'Không có quyền sửa điểm khách hàng' }, { status: 401 })
+    if (!auth) return NextResponse.json({ error: 'Không có quyền sửa Trạm Agent' }, { status: 401 })
 
     const body = (await request.json()) as Record<string, unknown>
     const id = String(body.id || '').trim()
-    if (!id) return NextResponse.json({ error: 'Thiếu ID điểm khách hàng' }, { status: 400 })
+    if (!id) return NextResponse.json({ error: 'Thiếu ID Trạm Agent' }, { status: 400 })
 
     const updates: Record<string, unknown> = {}
-    if (body.customerCode !== undefined) updates.ma_khach_hang = String(body.customerCode).trim()
-    if (body.name !== undefined) updates.ten_diem = String(body.name).trim()
-    if (body.address !== undefined) updates.dia_chi = String(body.address).trim()
-    if (body.notes !== undefined) updates.ghi_chu = String(body.notes).trim()
+    if (body.name !== undefined) updates.ten_diem = String(body.name).trim().slice(0, 160)
+    if (body.notes !== undefined) updates.ghi_chu = String(body.notes).trim().slice(0, 240)
     if (body.schedule !== undefined) updates.schedule_json = parseCrSchedule(body.schedule)
 
     const { data, error } = await supabaseAdmin
@@ -222,17 +256,17 @@ export async function PUT(request: Request) {
       .single()
     if (error) throw error
 
-    await logAudit(auth.session, 'Cập nhật lịch/thông tin Counter Reader', `${data.ma_khach_hang} · ${data.ten_diem}`)
+    await logAudit(auth.session, 'Cập nhật lịch/thông tin Trạm Agent', `${data.ma_khach_hang} · ${data.ten_diem}`)
     return NextResponse.json({ data })
   } catch (err: unknown) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Lỗi cập nhật điểm khách hàng' },
+      { error: err instanceof Error ? err.message : 'Lỗi cập nhật Trạm Agent' },
       { status: 500 }
     )
   }
 }
 
-// DELETE: thu hồi & xóa điểm Agent
+// DELETE: thu hồi Trạm Agent
 export async function DELETE(request: Request) {
   try {
     const auth = await requireCrAuth('deleteRecords')
@@ -250,7 +284,7 @@ export async function DELETE(request: Request) {
       .single()
     if (error) throw error
 
-    await logAudit(auth.session, 'Thu hồi Agent Counter Reader', `${data.ma_khach_hang} · ${data.ten_diem}`)
+    await logAudit(auth.session, 'Thu hồi Trạm Agent', `${data.ma_khach_hang} · ${data.ten_diem}`)
     return NextResponse.json({ ok: true })
   } catch (err: unknown) {
     return NextResponse.json(

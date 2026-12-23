@@ -5,7 +5,7 @@ import { Send, Save, ShieldAlert, MessageSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge, useToast } from '@/ui'
 import { DEFAULT_CR_TELEGRAM, type CrTelegramConfig } from '@/lib/counter-reader'
-import { CounterShell, useCrSession } from './CounterShell'
+import { useCrSession } from './CounterShell'
 
 function SystemTelegramContent() {
   const { me } = useCrSession()
@@ -203,9 +203,5 @@ function SystemTelegramContent() {
 }
 
 export function SystemTelegramView() {
-  return (
-    <CounterShell sectionLabel="Hệ thống" breadcrumb="Telegram & Cảnh báo">
-      <SystemTelegramContent />
-    </CounterShell>
-  )
+  return <SystemTelegramContent />
 }

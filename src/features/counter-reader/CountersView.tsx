@@ -21,8 +21,8 @@ import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
 import MonthField from '@/components/MonthField'
 import { Badge, SearchInput, StatCard, StatRow, normVi, useToast } from '@/ui'
-import { CounterShell, useCrSession } from './CounterShell'
-import { fmtCrDateTime, fmtCrNum, type CrDashboardData, type CrPrinterRow } from './types'
+import { useCrSession } from './CounterShell'
+import { fmtCrDateTime, fmtCrNum, type CrPrinterRow } from './types'
 
 type TabKey = 'all' | 'pending' | 'synced'
 type BrandFilter = 'all' | 'Konica Minolta' | 'Fujifilm' | 'Epson'
@@ -34,13 +34,13 @@ function getCurrentMonth() {
 }
 
 function CountersContent() {
-  const { me, refreshMe } = useCrSession()
+  const { me, refreshMe, dashboard, dashLoading, dashMonth, loadDashboard } = useCrSession()
   const { notify, toastNode } = useToast()
   const { confirm, confirmNode } = useConfirm()
 
-  const [month, setMonth] = useState(getCurrentMonth)
-  const [data, setData] = useState<CrDashboardData | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [month, setMonth] = useState(dashMonth || getCurrentMonth)
+  const data = dashboard
+  const loading = dashLoading && !data
 
   const [tab, setTab] = useState<TabKey>('all')
   const [search, setSearch] = useState('')
@@ -57,24 +57,17 @@ function CountersContent() {
 
   const loadData = useCallback(
     async (silent = false) => {
-      if (!silent) setLoading(true)
-      try {
-        const res = await fetch(`/api/counter/dashboard?month=${encodeURIComponent(month)}`, { cache: 'no-store' })
-        const json = await res.json()
-        if (!res.ok) throw new Error(json.error || 'Không tải được dữ liệu')
-        setData(json.data)
-      } catch (e: unknown) {
-        notify('error', e instanceof Error ? e.message : 'Lỗi tải dữ liệu')
-      } finally {
-        setLoading(false)
-      }
+      const res = await loadDashboard({ month, silent })
+      if (!res) notify('error', 'Không tải được dữ liệu Counter')
     },
-    [month, notify]
+    [month, loadDashboard, notify]
   )
 
   useEffect(() => {
-    loadData()
-  }, [loadData])
+    if (!dashboard || dashboard.summary.month !== month) {
+      loadDashboard({ month, silent: Boolean(dashboard) })
+    }
+  }, [month, dashboard, loadDashboard])
 
   const printers = data?.printers || []
   const pendingCount = useMemo(() => printers.filter((p) => p.closingStatus !== 'synced_sct').length, [printers])
@@ -673,9 +666,5 @@ function CountersContent() {
 }
 
 export function CountersView() {
-  return (
-    <CounterShell sectionLabel="Counter Reader" breadcrumb="Chốt counter">
-      <CountersContent />
-    </CounterShell>
-  )
+  return <CountersContent />
 }

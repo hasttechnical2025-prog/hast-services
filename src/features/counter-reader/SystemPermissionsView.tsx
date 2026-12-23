@@ -13,7 +13,7 @@ import {
   type CrPermKey,
   type CrPermMap,
 } from '@/lib/counter-reader'
-import { CounterShell, useCrSession } from './CounterShell'
+import { useCrSession } from './CounterShell'
 
 function SystemPermissionsContent() {
   const { me } = useCrSession()
@@ -171,9 +171,5 @@ function SystemPermissionsContent() {
 }
 
 export function SystemPermissionsView() {
-  return (
-    <CounterShell sectionLabel="Hệ thống" breadcrumb="Phân quyền">
-      <SystemPermissionsContent />
-    </CounterShell>
-  )
+  return <SystemPermissionsContent />
 }

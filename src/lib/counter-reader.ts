@@ -26,6 +26,36 @@ export const DEFAULT_CR_SCHEDULE: CrSchedule = {
   shiftWeekendToFriday: true,
 }
 
+/** Auto-suggest default Counter Reader schedule from soct_khach_hang.chot_so_ngay / chot_so_cuoi_thang */
+export function scheduleFromChotSo(
+  chotSoNgay?: number | null,
+  chotSoCuoiThang?: boolean | null
+): CrSchedule {
+  if (chotSoCuoiThang) {
+    return {
+      recurring: [{ day: 'last', time: '16:30' }],
+      specificDates: [],
+      catchUpMissed: true,
+      shiftWeekendToFriday: true,
+    }
+  }
+  const n = Number(chotSoNgay)
+  if (Number.isFinite(n) && n >= 1 && n <= 31) {
+    return {
+      recurring: [{ day: Math.trunc(n), time: '16:30' }],
+      specificDates: [],
+      catchUpMissed: true,
+      shiftWeekendToFriday: true,
+    }
+  }
+  return {
+    recurring: DEFAULT_CR_SCHEDULE.recurring.map((r) => ({ ...r })),
+    specificDates: [],
+    catchUpMissed: true,
+    shiftWeekendToFriday: true,
+  }
+}
+
 export type CrPermKey =
   | 'viewCounters'
   | 'closePeriod'

@@ -7,6 +7,7 @@ import {
   isScheduleDueNow,
   isValidPrinterSerial,
   resolveCrPermissions,
+  scheduleFromChotSo,
   shortenModelName,
   type CrSchedule,
 } from './counter-reader'
@@ -84,5 +85,11 @@ describe('counter-reader helpers', () => {
   it('computes next month first date cleanly including year rollover', () => {
     expect(getNextMonthFirstDate('2026-04')).toBe('2026-05-01')
     expect(getNextMonthFirstDate('2026-12')).toBe('2027-01-01')
+  })
+
+  it('derives default counter schedule from soct_khach_hang chot_so fields', () => {
+    expect(scheduleFromChotSo(15, false).recurring).toEqual([{ day: 15, time: '16:30' }])
+    expect(scheduleFromChotSo(25, true).recurring).toEqual([{ day: 'last', time: '16:30' }])
+    expect(scheduleFromChotSo(null, false).recurring).toEqual([{ day: 25, time: '16:30' }])
   })
 })

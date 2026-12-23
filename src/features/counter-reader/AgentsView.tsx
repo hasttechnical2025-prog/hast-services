@@ -1,41 +1,246 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
-import { KeyRound, Play, ExternalLink, ShieldCheck, CheckCheck, CheckCircle2, WifiOff, X, Copy } from 'lucide-react'
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import {
+  KeyRound,
+  Play,
+  ShieldCheck,
+  CheckCircle2,
+  Wifi,
+  WifiOff,
+  CalendarClock,
+  Trash2,
+  X,
+  Copy,
+  MapPin,
+  Plus,
+  Cpu,
+  ArrowUpDown,
+  RefreshCw,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge, useToast } from '@/ui'
-import { CounterShell, useCrSession } from './CounterShell'
-import { fmtCrDate, fmtCrDateTime, type CrAgentRow, type CrDashboardData } from './types'
+import { useConfirm } from '@/components/ConfirmDialog'
+import { Badge, SearchInput, StatCard, StatRow, normVi, useToast } from '@/ui'
+import { scheduleFromChotSo, type CrSchedule } from '@/lib/counter-reader'
+import { useCrSession } from './CounterShell'
+import { ScheduleEditor } from './ScheduleEditor'
+import { fmtCrDate, fmtCrDateTime, type CrAgentRow, type CrSctMachine } from './types'
 
-function AgentsContent() {
-  const { me, refreshMe } = useCrSession()
+type SubTab = 'active' | 'unconfigured'
+type ActiveSort = 'code' | 'name' | 'status' | 'printers' | 'lastBeat'
+type UnconfSort = 'code' | 'name' | 'loai' | 'chotSo'
+
+const INSTALL_URL = 'https://services.hasttech.app/counter/install'
+
+function fmtChotSo(m: CrSctMachine): string {
+  if (m.chotSoCuoiThang) return 'Cuối tháng'
+  if (m.chotSoNgay) return `Ngày ${m.chotSoNgay}`
+  return '—'
+}
+
+export function AgentsView() {
+  const { me, refreshMe, dashboard, dashLoading, dashAllMachines, loadDashboard } = useCrSession()
   const { notify, toastNode } = useToast()
+  const { confirm, confirmNode } = useConfirm()
 
-  const [data, setData] = useState<CrDashboardData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<'active' | 'pending'>('active')
-  const [approving, setApproving] = useState<CrAgentRow | null>(null)
-  const [assignCode, setAssignCode] = useState('')
-  const [otpModal, setOtpModal] = useState<{ code: string; name: string; customerCode: string; alreadyInstalled?: boolean } | null>(null)
+  const [tab, setTab] = useState<SubTab>('active')
+  const [search, setSearch] = useState('')
+  const deferredSearch = useDeferredValue(search)
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await fetch('/api/counter/dashboard', { cache: 'no-store' })
-      const json = await res.json()
-      if (res.ok) setData(json.data)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const [activeSort, setActiveSort] = useState<ActiveSort>('code')
+  const [activeAsc, setActiveAsc] = useState(true)
+  const [unconfSort, setUnconfSort] = useState<UnconfSort>('code')
+  const [unconfAsc, setUnconfAsc] = useState(true)
+
+  // Modal: Bật Trạm Agent cho Điểm máy Sổ công tác
+  const [enableTarget, setEnableTarget] = useState<CrSctMachine | null>(null)
+  const [enableLabel, setEnableLabel] = useState('')
+  const [enableNotes, setEnableNotes] = useState('')
+  const [enableSchedule, setEnableSchedule] = useState<CrSchedule>(() => scheduleFromChotSo())
+  const [saving, setSaving] = useState(false)
+
+  // Modal: Sửa lịch / thông tin Trạm Agent
+  const [schedTarget, setSchedTarget] = useState<CrAgentRow | null>(null)
+  const [schedName, setSchedName] = useState('')
+  const [schedNotes, setSchedNotes] = useState('')
+  const [schedDraft, setSchedDraft] = useState<CrSchedule>(() => scheduleFromChotSo())
+
+  // Modal: OTP 6 số (10 phút)
+  const [otpModal, setOtpModal] = useState<{
+    code: string
+    name: string
+    customerCode: string
+    alreadyInstalled?: boolean
+  } | null>(null)
 
   useEffect(() => {
-    loadData()
-  }, [loadData])
+    loadDashboard({ silent: Boolean(dashboard) })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const activeAgents = (data?.agents || []).filter((a) => a.status === 'active')
-  const pendingAgents = (data?.agents || []).filter((a) => a.status === 'pending_approval')
+  const perms = me?.permissions
+  const loading = dashLoading && !dashboard
+  const allAgents = dashboard?.agents || []
+  const sctMachines = dashboard?.sctMachines || []
+
+  const activeAgents = useMemo(() => allAgents.filter((a) => a.status === 'active'), [allAgents])
+
+  // Điểm máy Sổ công tác chưa được gắn Trạm Agent và chưa có máy photo nào quét về
+  const unconfiguredMachines = useMemo(
+    () => sctMachines.filter((m) => !m.hasAgent && !m.hasPrinter),
+    [sctMachines]
+  )
+
+  const q = normVi(deferredSearch)
+
+  const filteredActive = useMemo(() => {
+    const list = q
+      ? activeAgents.filter((a) =>
+          normVi(`${a.customerCode} ${a.machineCode} ${a.name} ${a.address} ${a.scheduleLabel} ${a.lastHost || ''}`).includes(q)
+        )
+      : activeAgents
+    const arr = [...list]
+    const mul = activeAsc ? 1 : -1
+    arr.sort((a, b) => {
+      switch (activeSort) {
+        case 'code':
+          return mul * a.customerCode.localeCompare(b.customerCode)
+        case 'name':
+          return mul * a.name.localeCompare(b.name, 'vi')
+        case 'status':
+          return mul * a.agentStatus.localeCompare(b.agentStatus)
+        case 'printers':
+          return mul * (a.printerCount - b.printerCount)
+        case 'lastBeat':
+          return mul * String(a.lastHeartbeatAt || '').localeCompare(String(b.lastHeartbeatAt || ''))
+      }
+    })
+    return arr
+  }, [activeAgents, q, activeSort, activeAsc])
+
+  const filteredUnconfigured = useMemo(() => {
+    const list = q
+      ? unconfiguredMachines.filter((m) =>
+          normVi(`${m.machineCode} ${m.customerName} ${m.diaChi} ${m.model} ${m.serial} ${m.loaiHd}`).includes(q)
+        )
+      : unconfiguredMachines
+    const arr = [...list]
+    const mul = unconfAsc ? 1 : -1
+    arr.sort((a, b) => {
+      switch (unconfSort) {
+        case 'code':
+          return mul * a.machineCode.localeCompare(b.machineCode)
+        case 'name':
+          return mul * a.customerName.localeCompare(b.customerName, 'vi')
+        case 'loai':
+          return mul * a.loaiHd.localeCompare(b.loaiHd, 'vi')
+        case 'chotSo': {
+          const av = a.chotSoCuoiThang ? 32 : a.chotSoNgay || 99
+          const bv = b.chotSoCuoiThang ? 32 : b.chotSoNgay || 99
+          return mul * (av - bv)
+        }
+      }
+    })
+    return arr
+  }, [unconfiguredMachines, q, unconfSort, unconfAsc])
+
+  const toggleActiveSort = (col: ActiveSort) => {
+    if (activeSort === col) setActiveAsc((v) => !v)
+    else {
+      setActiveSort(col)
+      setActiveAsc(true)
+    }
+  }
+
+  const toggleUnconfSort = (col: UnconfSort) => {
+    if (unconfSort === col) setUnconfAsc((v) => !v)
+    else {
+      setUnconfSort(col)
+      setUnconfAsc(true)
+    }
+  }
+
+  const openEnableModal = (m: CrSctMachine) => {
+    setEnableTarget(m)
+    setEnableLabel('')
+    setEnableNotes('')
+    setEnableSchedule(scheduleFromChotSo(m.chotSoNgay, m.chotSoCuoiThang))
+  }
+
+  const handleEnableSubmit = async (generateOtp: boolean) => {
+    if (!enableTarget || saving) return
+    setSaving(true)
+    try {
+      const res = await fetch('/api/counter/agents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          khachHangId: enableTarget.id,
+          label: enableLabel.trim(),
+          notes: enableNotes.trim(),
+          schedule: enableSchedule,
+          generateOtp,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Không bật được Trạm Agent')
+
+      const targetName = enableLabel.trim()
+        ? `${enableTarget.customerName} (${enableLabel.trim()})`
+        : enableTarget.customerName
+      const targetCode = enableTarget.machineCode || '—'
+      setEnableTarget(null)
+      notify('success', `Đã bật Trạm Agent cho điểm máy ${targetCode}.`)
+
+      if (generateOtp && json.otp?.code) {
+        setOtpModal({
+          code: json.otp.code,
+          name: targetName,
+          customerCode: targetCode,
+          alreadyInstalled: false,
+        })
+      }
+      await loadDashboard({ silent: true })
+      await refreshMe()
+    } catch (e: unknown) {
+      notify('error', e instanceof Error ? e.message : 'Lỗi bật Trạm Agent')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const openScheduleModal = (a: CrAgentRow) => {
+    setSchedTarget(a)
+    setSchedName(a.name)
+    setSchedNotes(a.notes)
+    setSchedDraft(a.schedule)
+  }
+
+  const handleSaveSchedule = async () => {
+    if (!schedTarget || saving) return
+    setSaving(true)
+    try {
+      const res = await fetch('/api/counter/agents', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: schedTarget.id,
+          name: schedName.trim() || schedTarget.name,
+          notes: schedNotes.trim(),
+          schedule: schedDraft,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Không cập nhật được lịch đọc')
+      notify('success', `Đã lưu lịch đọc cho ${schedTarget.customerCode}.`)
+      setSchedTarget(null)
+      await loadDashboard({ silent: true })
+    } catch (e: unknown) {
+      notify('error', e instanceof Error ? e.message : 'Lỗi lưu lịch đọc')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const handleOnDemand = async (a: CrAgentRow) => {
     try {
@@ -46,8 +251,8 @@ function AgentsContent() {
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi gửi lệnh đọc ngay')
-      notify('success', `Đã gửi lệnh đọc đột xuất tới Agent ${a.lastHost || a.customerCode}.`)
-      await loadData()
+      notify('success', `Đã gửi lệnh đọc đột xuất tới ${a.lastHost || a.customerCode}.`)
+      await loadDashboard({ silent: true })
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi gửi lệnh')
     }
@@ -61,7 +266,7 @@ function AgentsContent() {
         body: JSON.stringify({ action: 'pairing', agentId: a.id }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Lỗi tạo mã')
+      if (!res.ok) throw new Error(json.error || 'Lỗi tạo mã 6 số')
       setOtpModal({
         code: json.data.code,
         name: a.name,
@@ -73,162 +278,277 @@ function AgentsContent() {
     }
   }
 
-  const handleApprove = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!approving || !assignCode.trim()) return
+  const handleRevoke = async (a: CrAgentRow) => {
+    const ok = await confirm(
+      `Thu hồi Trạm Agent "${a.customerCode} — ${a.name}"?\n\nAgent trên máy tính khách sẽ ngừng gửi dữ liệu ngay lập tức. Điểm máy trong Sổ công tác KHÔNG bị xóa.`,
+      { confirmLabel: 'Thu hồi', danger: true }
+    )
+    if (!ok) return
     try {
-      const res = await fetch('/api/counter/agents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'approve', agentId: approving.id, customerCode: assignCode.trim() }),
-      })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Lỗi duyệt điểm')
-      notify('success', `Đã duyệt & gán mã ${assignCode.trim()} cho "${approving.name}".`)
-      setApproving(null)
-      setAssignCode('')
-      await loadData()
+      const res = await fetch(`/api/counter/agents?id=${encodeURIComponent(a.id)}`, { method: 'DELETE' })
+      if (!res.ok) throw new Error('Không thể thu hồi Trạm Agent')
+      notify('success', `Đã thu hồi Trạm Agent ${a.customerCode}.`)
+      await loadDashboard({ silent: true })
       await refreshMe()
     } catch (e: unknown) {
-      notify('error', e instanceof Error ? e.message : 'Lỗi duyệt điểm')
+      notify('error', e instanceof Error ? e.message : 'Lỗi thu hồi')
     }
   }
 
-  const perms = me?.permissions
+  const onlineCount = activeAgents.filter((a) => a.agentStatus === 'online').length
+  const offlineCount = activeAgents.filter((a) => a.agentStatus === 'offline').length
 
   return (
     <>
       {toastNode}
+      {confirmNode}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/80">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setTab('active')}
-            className={[
-              'px-3 py-1.5 text-[12px] border-b-2 cursor-pointer',
-              tab === 'active'
-                ? 'border-blue-600 text-blue-700 font-semibold'
-                : 'border-transparent text-slate-600 font-medium hover:text-slate-900',
-            ].join(' ')}
-          >
-            Danh sách Agent ({activeAgents.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('pending')}
-            className={[
-              'px-3 py-1.5 text-[12px] border-b-2 cursor-pointer inline-flex items-center gap-1.5',
-              tab === 'pending'
-                ? 'border-blue-600 text-blue-700 font-semibold'
-                : 'border-transparent text-slate-600 font-medium hover:text-slate-900',
-            ].join(' ')}
-          >
-            <span>Điểm mới chờ gán mã KH</span>
-            {pendingAgents.length > 0 && (
-              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold">
-                {pendingAgents.length}
-              </span>
-            )}
-          </button>
-        </div>
+      {/* KPI Strip */}
+      <StatRow>
+        <StatCard
+          label="Trạm Agent đang theo dõi"
+          value={activeAgents.length}
+          sub={`${onlineCount} Online · ${offlineCount} Offline`}
+          tone="blue"
+          icon={Cpu}
+        />
+        <StatCard
+          label="Agent Online"
+          value={onlineCount}
+          sub="Heartbeat ổn định"
+          tone="emerald"
+          icon={Wifi}
+        />
+        <StatCard
+          label="Điểm máy chưa cài Agent"
+          value={unconfiguredMachines.length}
+          sub={dashAllMachines ? 'Trên toàn bộ điểm máy' : 'Trong nhóm Máy thuê / CPC'}
+          tone="amber"
+          icon={MapPin}
+        />
+      </StatRow>
 
-        <div className="pb-1">
-          <Link href="/counter/install" target="_blank" rel="noopener noreferrer">
-            <Button variant="outline" size="sm">
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Mở cổng cài KTV (/counter/install)</span>
+      {/* Main Card with 2 Sub-Tabs */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="px-3 pt-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setTab('active')}
+              className={[
+                'px-3 py-1.5 text-xs border-b-2 cursor-pointer transition-colors',
+                tab === 'active'
+                  ? 'border-blue-600 text-blue-700 font-semibold'
+                  : 'border-transparent text-slate-600 font-medium hover:text-slate-900',
+              ].join(' ')}
+            >
+              Đang theo dõi ({activeAgents.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('unconfigured')}
+              className={[
+                'px-3 py-1.5 text-xs border-b-2 cursor-pointer transition-colors',
+                tab === 'unconfigured'
+                  ? 'border-blue-600 text-blue-700 font-semibold'
+                  : 'border-transparent text-slate-600 font-medium hover:text-slate-900',
+              ].join(' ')}
+            >
+              Điểm máy chưa cài Agent ({unconfiguredMachines.length})
+            </button>
+          </div>
+
+          <div className="pb-1.5 flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => loadDashboard({ silent: false })}
+              disabled={dashLoading}
+              title="Làm mới dữ liệu"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${dashLoading ? 'animate-spin' : ''}`} />
+              <span>Làm mới</span>
             </Button>
-          </Link>
+          </div>
         </div>
-      </div>
 
-      {tab === 'active' ? (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        {/* Toolbar */}
+        <div className="p-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder={
+                  tab === 'active'
+                    ? 'Tìm mã máy, tên điểm máy, địa chỉ, lịch đọc…'
+                    : 'Tìm mã máy, tên khách, model, serial, địa chỉ…'
+                }
+                className="w-72"
+              />
+              {tab === 'unconfigured' && (
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none px-2 py-1 rounded-md hover:bg-slate-50">
+                  <input
+                    type="checkbox"
+                    checked={dashAllMachines}
+                    onChange={(e) => loadDashboard({ allMachines: e.target.checked, silent: false })}
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                  <span>Hiện cả điểm máy khác (HĐBT/MF…)</span>
+                </label>
+              )}
+            </div>
+
+            <div className="t2 text-slate-500">
+              Nguồn danh sách: <strong>Điểm máy Sổ công tác</strong> · 1 Trạm Agent có thể quét nhiều máy trong cùng mạng LAN
+            </div>
+          </div>
+
+        {/* TAB 1: Active Agent Stations */}
+        {tab === 'active' && (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Mã KH</th>
-                  <th className="px-3 py-2 text-left font-semibold">Khách hàng</th>
-                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Máy tính Agent</th>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
+                    <button type="button" onClick={() => toggleActiveSort('code')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                      Mã máy <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2 text-left font-semibold">
+                    <button type="button" onClick={() => toggleActiveSort('name')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                      Điểm máy &amp; Địa chỉ <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
                   <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Lịch đọc</th>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
+                    <button type="button" onClick={() => toggleActiveSort('status')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                      Trạng thái Agent <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">
+                    <button type="button" onClick={() => toggleActiveSort('printers')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                      Máy LAN <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
                   <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Xác nhận KH</th>
-                  <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Số máy</th>
-                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Đồng bộ cuối</th>
-                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Trạng thái</th>
                   <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 t1">
                 {loading ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-10 text-center text-sm text-slate-400">
-                      Đang tải…
+                    <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-400">
+                      Đang tải danh sách Trạm Agent…
                     </td>
                   </tr>
-                ) : activeAgents.length === 0 ? (
+                ) : filteredActive.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-10 text-center text-sm text-slate-400">
-                      Chưa có Agent nào được tạo.
+                    <td colSpan={7} className="px-4 py-10 text-center space-y-2">
+                      <div className="text-sm text-slate-500">Chưa có Trạm Agent nào đang theo dõi.</div>
+                      <Button size="sm" variant="outline" onClick={() => setTab('unconfigured')}>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Chọn từ Điểm máy chưa cài Agent ({unconfiguredMachines.length})</span>
+                      </Button>
                     </td>
                   </tr>
                 ) : (
-                  activeAgents.map((a) => (
+                  filteredActive.map((a) => (
                     <tr key={a.id} className="hover:bg-slate-50/80">
-                      <td className="px-3 py-2 font-medium text-slate-700 whitespace-nowrap">{a.customerCode}</td>
-                      <td className="px-3 py-2 font-medium text-slate-900">{a.name}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        <div className="text-slate-700">{a.lastHost || '—'}</div>
-                        <div className="t3 text-slate-400">{a.agentVersion || 'Chưa cài'}</div>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <Badge tone="slate">{a.customerCode}</Badge>
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        <Badge tone="sky">{a.scheduleLabel}</Badge>
+                      <td className="px-3 py-2.5">
+                        <div className="font-medium text-slate-900">{a.name}</div>
+                        {a.address && <div className="t2 text-slate-500">{a.address}</div>}
+                        {a.notes && <div className="t3 text-slate-400 mt-0.5">Ghi chú: {a.notes}</div>}
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        {a.consentSigned ? (
-                          <div>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <div className="text-slate-800 font-medium">{a.scheduleLabel}</div>
+                        <div className="t3 text-slate-400">
+                          {a.schedule.catchUpMissed ? 'Tự quét bù' : 'Đúng hẹn'}
+                          {a.schedule.shiftWeekendToFriday ? ' · Tránh T7/CN' : ''}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        {a.agentStatus === 'online' ? (
+                          <div className="space-y-0.5">
                             <Badge tone="emerald">
-                              <ShieldCheck className="w-3 h-3 mr-1" />
-                              Đã đồng ý
+                              <CheckCircle2 className="w-3 h-3 mr-1" />
+                              Online
                             </Badge>
-                            <div className="t3 text-slate-400 mt-0.5">{fmtCrDate(a.consentAt)}</div>
+                            <div className="t3 text-slate-400">
+                              {a.lastHost || 'PC'} · {fmtCrDateTime(a.lastHeartbeatAt || a.lastSyncAt)}
+                            </div>
+                          </div>
+                        ) : a.agentStatus === 'offline' ? (
+                          <div className="space-y-0.5">
+                            <Badge tone="rose">
+                              <WifiOff className="w-3 h-3 mr-1" />
+                              Offline
+                            </Badge>
+                            <div className="t3 text-slate-400">Lần cuối: {fmtCrDateTime(a.lastHeartbeatAt || a.lastSyncAt)}</div>
                           </div>
                         ) : (
-                          <Badge tone="amber">Chờ xác nhận</Badge>
+                          <Badge tone="slate">Chưa cài trên máy khách</Badge>
                         )}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums font-medium">{a.printerCount}</td>
-                      <td className="px-3 py-2 whitespace-nowrap t2 text-slate-600">
-                        {fmtCrDateTime(a.lastSyncAt || a.lastHeartbeatAt)}
+                      <td className="px-3 py-2.5 text-right tabular-nums font-medium text-slate-700 whitespace-nowrap">
+                        {a.printerCount}
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        {a.agentStatus === 'online' ? (
-                          <Badge tone="emerald">
-                            <CheckCircle2 className="w-3 h-3 mr-1" />
-                            Online
-                          </Badge>
-                        ) : a.agentStatus === 'offline' ? (
-                          <Badge tone="rose">
-                            <WifiOff className="w-3 h-3 mr-1" />
-                            Mất kết nối
-                          </Badge>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        {a.consentSigned ? (
+                          <div className="space-y-0.5">
+                            <Badge tone="emerald">
+                              <ShieldCheck className="w-3 h-3 mr-1" />
+                              {a.consentDepartment || 'Đã xác nhận'}
+                            </Badge>
+                            <div className="t3 text-slate-400">
+                              {fmtCrDate(a.consentAt)} · {a.consentKtv || 'KTV'}
+                            </div>
+                          </div>
                         ) : (
-                          <Badge tone="slate">Chưa cài</Badge>
+                          <span className="t2 text-slate-400">Chưa ký xác nhận</span>
                         )}
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {perms?.manageCustomers && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openScheduleModal(a)}
+                              title="Chỉnh lịch đọc / ghi chú"
+                            >
+                              <CalendarClock className="w-3.5 h-3.5" />
+                              <span>Lịch</span>
+                            </Button>
+                          )}
                           {perms?.downloadAgentConfig && a.agentStatus === 'online' && (
-                            <Button variant="outline" size="sm" onClick={() => handleOnDemand(a)}>
-                              <Play className="w-3 h-3" />
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleOnDemand(a)}
+                              title="Yêu cầu Agent quét ngay (trong vòng 15 phút)"
+                            >
+                              <Play className="w-3.5 h-3.5" />
                               <span>Đọc ngay</span>
                             </Button>
                           )}
                           {perms?.downloadAgentConfig && (
-                            <Button variant="outline" size="sm" onClick={() => handlePairing(a)}>
-                              <KeyRound className="w-3 h-3" />
+                            <Button size="sm" onClick={() => handlePairing(a)}>
+                              <KeyRound className="w-3.5 h-3.5" />
                               <span>Mã 6 số</span>
+                            </Button>
+                          )}
+                          {perms?.deleteRecords && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleRevoke(a)}
+                              title="Thu hồi Agent Key"
+                              className="text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </Button>
                           )}
                         </div>
@@ -239,96 +559,223 @@ function AgentsContent() {
               </tbody>
             </table>
           </div>
-        </div>
-      ) : (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden divide-y divide-slate-100">
-          {pendingAgents.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-400">Không có điểm mới nào đang chờ gán mã KH.</div>
-          ) : (
-            pendingAgents.map((a) => (
-              <div key={a.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Badge tone="amber">Chờ gán mã KH</Badge>
-                    <span className="text-sm font-semibold text-slate-900">{a.name}</span>
-                    {a.consentSigned && <Badge tone="emerald">Khách đã đồng ý ({a.consentDepartment})</Badge>}
-                  </div>
-                  <div className="t2 text-slate-500">
-                    KTV: {a.consentKtv || '—'} · Máy: {a.lastHost || 'Chưa kết nối'} · Số máy: {a.printerCount} · {fmtCrDateTime(a.createdAt)}
-                  </div>
-                </div>
-                {perms?.manageCustomers && (
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setApproving(a)
-                      setAssignCode('')
-                    }}
-                  >
-                    <CheckCheck className="w-3.5 h-3.5" />
-                    <span>Duyệt &amp; Gán mã KH</span>
-                  </Button>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      )}
+        )}
 
-      {approving && (
+        {/* TAB 2: Sổ công tác Điểm máy chưa cài Agent */}
+        {tab === 'unconfigured' && (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse">
+              <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
+                    <button type="button" onClick={() => toggleUnconfSort('code')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                      Mã máy <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
+                    <button type="button" onClick={() => toggleUnconfSort('loai')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                      Loại HĐ <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2 text-left font-semibold">
+                    <button type="button" onClick={() => toggleUnconfSort('name')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                      Điểm máy &amp; Địa chỉ (Sổ công tác) <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Model / Serial</th>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
+                    <button type="button" onClick={() => toggleUnconfSort('chotSo')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
+                      Ngày chốt (Thuê/CPC) <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 t1">
+                {loading ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">
+                      Đang tải Điểm máy từ Sổ công tác…
+                    </td>
+                  </tr>
+                ) : filteredUnconfigured.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">
+                      Không có điểm máy nào khớp bộ lọc.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUnconfigured.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50/80">
+                      <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-800">{m.machineCode || '—'}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <Badge tone={m.loaiHd === 'Máy CPC' ? 'violet' : m.loaiHd === 'Máy thuê' ? 'blue' : 'slate'}>
+                          {m.loaiHd || 'Khác'}
+                        </Badge>
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium text-slate-900">{m.customerName}</div>
+                        <div className="t2 text-slate-500">
+                          {m.diaChi || '—'}
+                          {m.viTriDatMay ? ` · ${m.viTriDatMay}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <div className="text-slate-800">{m.model || '—'}</div>
+                        <div className="t3 font-mono text-slate-400">{m.serial || 'Chưa có serial'}</div>
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <div className="text-slate-700">{fmtChotSo(m)}</div>
+                        {m.counterOnline && <Badge tone="teal">Lấy online</Badge>}
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        {perms?.manageCustomers && (
+                          <Button size="sm" variant="outline" onClick={() => openEnableModal(m)}>
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Bật Agent</span>
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Modal: Bật Trạm Agent cho Điểm máy Sổ công tác (never close on backdrop click) */}
+      {enableTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
-            <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">Gán Mã KH Sổ công tác</h3>
-              <button type="button" onClick={() => setApproving(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Bật Trạm Agent đọc Counter</h3>
+                <p className="t2 text-slate-500">Neo trực tiếp vào Điểm máy Sổ công tác (không tạo bản sao khách hàng)</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEnableTarget(null)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleApprove} className="p-5 space-y-3">
-              <div className="t1 font-medium text-slate-800">{approving.name}</div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Chọn Khách cụm từ Sổ công tác</label>
-                <select
-                  value={assignCode}
-                  onChange={(e) => setAssignCode(e.target.value)}
-                  className="h-9 w-full px-2.5 rounded-md border border-slate-300 bg-white text-xs outline-none focus:border-blue-500"
-                >
-                  <option value="">-- Chọn hoặc nhập mã bên dưới --</option>
-                  {(data?.sctClusters || []).map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.code} — {c.name}
-                    </option>
-                  ))}
-                </select>
+
+            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* Read-only Điểm máy info from Sổ công tác */}
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge tone="blue">{enableTarget.machineCode || 'Chưa mã'}</Badge>
+                  <Badge tone="slate">{enableTarget.loaiHd || 'Điểm máy'}</Badge>
+                  <span className="text-xs font-semibold text-slate-900">{enableTarget.customerName}</span>
+                </div>
+                <div className="t2 text-slate-600">{enableTarget.diaChi || 'Chưa có địa chỉ'}</div>
+                <div className="t3 text-slate-500">
+                  Model: <strong>{enableTarget.model || '—'}</strong> · Serial:{' '}
+                  <code className="font-mono">{enableTarget.serial || 'Chưa khai'}</code> · Chốt số Thuê/CPC:{' '}
+                  <strong>{fmtChotSo(enableTarget)}</strong>
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Hoặc nhập Mã KH *</label>
-                <input
-                  required
-                  value={assignCode}
-                  onChange={(e) => setAssignCode(e.target.value)}
-                  placeholder="VD: KH36050"
-                  className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
-                />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Nhãn vị trí / LAN chung (tùy chọn)
+                  </label>
+                  <input
+                    value={enableLabel}
+                    onChange={(e) => setEnableLabel(e.target.value)}
+                    placeholder="VD: Tầng 3 - LAN chung 4 máy"
+                    className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Ghi chú kỹ thuật (tùy chọn)</label>
+                  <input
+                    value={enableNotes}
+                    onChange={(e) => setEnableNotes(e.target.value)}
+                    placeholder="VD: Cài trên máy PC hành chính"
+                    className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
               </div>
-              <div className="pt-2 flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setApproving(null)}>
-                  Hủy
+
+              <ScheduleEditor value={enableSchedule} onChange={setEnableSchedule} />
+            </div>
+
+            <div className="bg-slate-50 px-5 py-3 border-t border-slate-100 flex flex-wrap justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setEnableTarget(null)}>
+                Hủy
+              </Button>
+              <Button variant="outline" size="sm" disabled={saving} onClick={() => handleEnableSubmit(false)}>
+                Lưu trạm Agent
+              </Button>
+              {perms?.downloadAgentConfig && (
+                <Button size="sm" disabled={saving} onClick={() => handleEnableSubmit(true)}>
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>{saving ? 'Đang lưu…' : 'Lưu & Lấy mã 6 số'}</span>
                 </Button>
-                <Button type="submit">Xác nhận gán mã</Button>
-              </div>
-            </form>
+              )}
+            </div>
           </div>
         </div>
       )}
 
+      {/* Modal: Sửa lịch đọc / ghi chú Trạm Agent (never close on backdrop click) */}
+      {schedTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Lịch đọc Counter — {schedTarget.customerCode}</h3>
+                <p className="t2 text-slate-500">{schedTarget.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSchedTarget(null)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 max-h-[75vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Tên hiển thị trạm</label>
+                  <input
+                    value={schedName}
+                    onChange={(e) => setSchedName(e.target.value)}
+                    className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Ghi chú kỹ thuật</label>
+                  <input
+                    value={schedNotes}
+                    onChange={(e) => setSchedNotes(e.target.value)}
+                    className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+              <ScheduleEditor value={schedDraft} onChange={setSchedDraft} />
+            </div>
+            <div className="bg-slate-50 px-5 py-3 border-t border-slate-100 flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setSchedTarget(null)}>
+                Hủy
+              </Button>
+              <Button size="sm" disabled={saving} onClick={handleSaveSchedule}>
+                {saving ? 'Đang lưu…' : 'Lưu lịch đọc'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: 1-Time 6-Digit Pairing Code (10 min expiry) */}
       {otpModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setOtpModal(null)
-          }}
-        >
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-sm p-5 text-center space-y-3">
             <Badge tone="blue">Mã cài đặt 1 lần · Hạn 10 phút</Badge>
             <div className="text-sm font-semibold text-slate-900">
@@ -339,10 +786,26 @@ function AgentsContent() {
                 <b>Lưu ý:</b> Điểm này đang có Agent chạy. Tải bộ cài mới sẽ thay thế khóa cũ (Agent cũ ngừng gửi).
               </div>
             )}
-            <div className="py-3 px-4 rounded-xl bg-blue-50 border border-blue-200 text-3xl font-bold tracking-[0.25em] text-blue-700 tabular-nums">
+            <div className="py-3 px-4 rounded-xl bg-blue-50 border border-blue-200 text-3xl font-semibold tracking-[0.25em] text-blue-700 tabular-nums">
               {otpModal.code}
             </div>
-            <div className="flex justify-center gap-2">
+            <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-left space-y-1">
+              <div className="t3 text-slate-500">Mở link này trên máy tính khách hàng (ưu tiên Ẩn danh):</div>
+              <div className="flex items-center justify-between gap-2">
+                <code className="font-mono text-[11px] text-blue-700 truncate">services.hasttech.app/counter/install</code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(INSTALL_URL)
+                    notify('success', 'Đã copy link cài đặt.')
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-medium text-slate-700 hover:text-blue-700 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> Copy link
+                </button>
+              </div>
+            </div>
+            <div className="flex justify-center gap-2 pt-1">
               <Button
                 variant="outline"
                 size="sm"
@@ -362,13 +825,5 @@ function AgentsContent() {
         </div>
       )}
     </>
-  )
-}
-
-export function AgentsView() {
-  return (
-    <CounterShell sectionLabel="Counter Reader" breadcrumb="Agent từ xa">
-      <AgentsContent />
-    </CounterShell>
   )
 }

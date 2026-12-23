@@ -207,7 +207,7 @@ export default function CounterInstallPortalPage() {
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    Điểm khách hàng mới chưa có mã? KTV tạo điểm mới &amp; lấy mã 6 số trực tiếp trên điện thoại (<code className="font-mono">/counter/m</code>).
+                    KTV lấy mã 6 số trên điện thoại (<code className="font-mono">/counter/m</code>) theo đúng Mã máy trên phiếu công tác.
                   </p>
                 </div>
 

@@ -1,34 +1,24 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, CheckCircle2, Eye } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge, useToast } from '@/ui'
-import { CounterShell, useCrSession } from './CounterShell'
-import { fmtCrDateTime, type CrAlertRow } from './types'
+import { useCrSession } from './CounterShell'
+import { fmtCrDateTime } from './types'
 
 function AlertsContent() {
-  const { me, refreshMe } = useCrSession()
+  const { me, refreshMe, dashboard, dashLoading, loadDashboard } = useCrSession()
   const { notify, toastNode } = useToast()
-  const [alerts, setAlerts] = useState<CrAlertRow[]>([])
-  const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'open' | 'all'>('open')
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await fetch('/api/counter/dashboard', { cache: 'no-store' })
-      const json = await res.json()
-      if (res.ok) setAlerts(json.data.alerts || [])
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const alerts = dashboard?.alerts || []
+  const loading = dashLoading && !dashboard
 
   useEffect(() => {
-    loadData()
-  }, [loadData])
+    loadDashboard({ silent: Boolean(dashboard) })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleResolve = async (id: string) => {
     try {
@@ -40,7 +30,7 @@ function AlertsContent() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi xử lý cảnh báo')
       notify('success', 'Đã xác nhận xử lý cảnh báo.')
-      await loadData()
+      await loadDashboard({ silent: true })
       await refreshMe()
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi xử lý cảnh báo')
@@ -160,9 +150,5 @@ function AlertsContent() {
 }
 
 export function AlertsView() {
-  return (
-    <CounterShell sectionLabel="Counter Reader" breadcrumb="Cảnh báo">
-      <AlertsContent />
-    </CounterShell>
-  )
+  return <AlertsContent />
 }

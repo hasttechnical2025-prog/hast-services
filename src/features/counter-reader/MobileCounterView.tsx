@@ -16,7 +16,6 @@ import {
   Building2,
   Copy,
   RefreshCw,
-  Plus,
   X,
   HelpCircle,
 } from 'lucide-react'
@@ -45,12 +44,7 @@ export function MobileCounterView() {
   const deferredSearch = useDeferredValue(search)
 
   const [otpModal, setOtpModal] = useState<{ code: string; name: string; customerCode: string; alreadyInstalled?: boolean } | null>(null)
-  const [newSiteOpen, setNewSiteOpen] = useState(false)
-  const [newSiteName, setNewSiteName] = useState('')
-  const [newSiteAddress, setNewSiteAddress] = useState('')
-  const [creatingSite, setCreatingSite] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
-  const [approveInput, setApproveInput] = useState<Record<string, string>>({})
 
   const loadAll = useCallback(async () => {
     setLoading(true)
@@ -96,7 +90,14 @@ export function MobileCounterView() {
     return list.filter((a) => normVi(`${a.customerCode} ${a.name} ${a.address}`).includes(q))
   }, [data?.agents, q])
 
-  const pendingAgents = useMemo(() => (data?.agents || []).filter((a) => a.status === 'pending_approval'), [data?.agents])
+  const unconfiguredSites = useMemo(() => {
+    const list = (data?.sctMachines || []).filter((m) => !m.hasAgent && !m.hasPrinter)
+    if (!q) return list.slice(0, 15)
+    return list
+      .filter((m) => normVi(`${m.machineCode} ${m.customerName} ${m.diaChi} ${m.model} ${m.serial}`).includes(q))
+      .slice(0, 20)
+  }, [data?.sctMachines, q])
+
   const openAlerts = useMemo(() => (data?.alerts || []).filter((a) => !a.resolved), [data?.alerts])
 
   const handleOtp = async (a: CrAgentRow) => {
@@ -119,36 +120,24 @@ export function MobileCounterView() {
     }
   }
 
-  const handleCreatePendingAndOtp = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (newSiteName.trim().length < 4 || creatingSite) return
-    setCreatingSite(true)
+  const handleOtpFromSite = async (khachHangId: string) => {
     try {
       const res = await fetch('/api/counter/agents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'create_pending_pairing',
-          name: newSiteName.trim(),
-          address: newSiteAddress.trim(),
-        }),
+        body: JSON.stringify({ action: 'create_from_site_and_pairing', khachHangId }),
       })
       const j = await res.json()
-      if (!res.ok) throw new Error(j.error || 'Không tạo được điểm mới')
-      setNewSiteOpen(false)
-      setNewSiteName('')
-      setNewSiteAddress('')
+      if (!res.ok) throw new Error(j.error || 'Lỗi tạo mã 6 số')
       setOtpModal({
         code: j.data.code,
         name: j.data.name,
-        customerCode: j.data.customerCode || 'CHỜ GÁN MÃ',
-        alreadyInstalled: false,
+        customerCode: j.data.customerCode,
+        alreadyInstalled: Boolean(j.data.alreadyInstalled),
       })
       loadAll()
-    } catch (err: unknown) {
-      notify('error', err instanceof Error ? err.message : 'Lỗi tạo điểm mới')
-    } finally {
-      setCreatingSite(false)
+    } catch (e: unknown) {
+      notify('error', e instanceof Error ? e.message : 'Lỗi tạo mã 6 số')
     }
   }
 
@@ -169,23 +158,6 @@ export function MobileCounterView() {
     })
     if (res.ok) {
       notify('success', 'Đã xác nhận xử lý cảnh báo.')
-      loadAll()
-    }
-  }
-
-  const handleApproveSite = async (a: CrAgentRow) => {
-    const code = (approveInput[a.id] || '').trim()
-    if (!code) {
-      notify('error', 'Nhập Mã KH trước khi duyệt.')
-      return
-    }
-    const res = await fetch('/api/counter/agents', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'approve', agentId: a.id, customerCode: code }),
-    })
-    if (res.ok) {
-      notify('success', `Đã duyệt & gán mã ${code}.`)
       loadAll()
     }
   }
@@ -265,59 +237,75 @@ export function MobileCounterView() {
         ]
       : [
           { k: 'primary' as MobileTab, label: 'Tổng quan', icon: PrinterIcon, badge: 0 },
-          { k: 'second' as MobileTab, label: 'Cần duyệt', icon: Bell, badge: openAlerts.length + pendingAgents.length },
-          { k: 'third' as MobileTab, label: 'Khách & Agent', icon: Building2, badge: 0 },
+          { k: 'second' as MobileTab, label: 'Cảnh báo', icon: Bell, badge: openAlerts.length },
+          { k: 'third' as MobileTab, label: 'Trạm Agent', icon: Building2, badge: 0 },
         ]
 
   const renderAgentsCards = (showOtp: boolean, showOnDemand: boolean) => (
     <div className="space-y-2">
-      <SearchInput value={search} onChange={setSearch} placeholder="Tìm Mã KH, tên đơn vị…" />
-      {showOtp && perms?.downloadAgentConfig && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full bg-white border-dashed border-blue-300 text-blue-700"
-          onClick={() => setNewSiteOpen(true)}
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Khách mới chưa có mã · Tạo &amp; lấy OTP 6 số</span>
-        </Button>
-      )}
-      {activeAgents.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-400">
-          Chưa có điểm khách hàng nào.
-        </div>
-      ) : (
-        activeAgents.map((a) => (
-          <div key={a.id} className="bg-white rounded-xl border border-slate-200 shadow-xs p-3 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <Badge tone="slate">{a.customerCode}</Badge>
-                  <Badge tone={a.agentStatus === 'online' ? 'emerald' : a.agentStatus === 'offline' ? 'rose' : 'slate'}>
-                    {a.agentStatus === 'online' ? 'Online' : a.agentStatus === 'offline' ? 'Offline' : 'Chưa cài'}
-                  </Badge>
+      <SearchInput value={search} onChange={setSearch} placeholder="Tìm mã máy, tên đơn vị, serial…" />
+      {activeAgents.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-xs font-semibold text-slate-700 px-1">Trạm Agent đang theo dõi ({activeAgents.length})</div>
+          {activeAgents.map((a) => (
+            <div key={a.id} className="bg-white rounded-xl border border-slate-200 shadow-xs p-3 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Badge tone="slate">{a.customerCode}</Badge>
+                    <Badge tone={a.agentStatus === 'online' ? 'emerald' : a.agentStatus === 'offline' ? 'rose' : 'slate'}>
+                      {a.agentStatus === 'online' ? 'Online' : a.agentStatus === 'offline' ? 'Offline' : 'Chưa cài'}
+                    </Badge>
+                  </div>
+                  <div className="text-sm font-semibold text-slate-900 mt-1">{a.name}</div>
+                  <div className="t2 text-slate-500">Lịch: {a.scheduleLabel} · {a.printerCount} máy</div>
                 </div>
-                <div className="text-sm font-semibold text-slate-900 mt-1">{a.name}</div>
-                <div className="t2 text-slate-500">Lịch: {a.scheduleLabel} · {a.printerCount} máy</div>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                {showOtp && perms?.downloadAgentConfig && (
+                  <Button size="sm" className="flex-1" onClick={() => handleOtp(a)}>
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Lấy mã 6 số</span>
+                  </Button>
+                )}
+                {showOnDemand && perms?.downloadAgentConfig && a.agentStatus === 'online' && (
+                  <Button variant="outline" size="sm" className="flex-1" onClick={() => handleOnDemand(a)}>
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Đọc ngay</span>
+                  </Button>
+                )}
               </div>
             </div>
-            <div className="flex items-center gap-2 pt-1">
-              {showOtp && perms?.downloadAgentConfig && (
-                <Button size="sm" className="flex-1" onClick={() => handleOtp(a)}>
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>Lấy mã 6 số</span>
-                </Button>
-              )}
-              {showOnDemand && perms?.downloadAgentConfig && a.agentStatus === 'online' && (
-                <Button variant="outline" size="sm" className="flex-1" onClick={() => handleOnDemand(a)}>
-                  <Play className="w-3.5 h-3.5" />
-                  <span>Đọc ngay</span>
-                </Button>
-              )}
-            </div>
+          ))}
+        </div>
+      )}
+
+      {showOtp && perms?.downloadAgentConfig && unconfiguredSites.length > 0 && (
+        <div className="space-y-2 pt-1">
+          <div className="text-xs font-semibold text-slate-700 px-1">
+            Điểm máy Sổ công tác chưa cài Agent ({unconfiguredSites.length})
           </div>
-        ))
+          {unconfiguredSites.map((m) => (
+            <div key={m.id} className="bg-white rounded-xl border border-slate-200 shadow-xs p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Badge tone="blue">{m.machineCode || 'Chưa mã'}</Badge>
+                <Badge tone="slate">{m.loaiHd || 'Thuê/CPC'}</Badge>
+              </div>
+              <div className="text-sm font-semibold text-slate-900">{m.customerName}</div>
+              <div className="t2 text-slate-500 truncate">{m.model || '—'} · {m.diaChi || '—'}</div>
+              <Button size="sm" variant="outline" className="w-full" onClick={() => handleOtpFromSite(m.id)}>
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Bật Agent &amp; Lấy mã 6 số</span>
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {activeAgents.length === 0 && (!showOtp || unconfiguredSites.length === 0) && (
+        <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-400">
+          Không tìm thấy Điểm máy phù hợp.
+        </div>
       )}
     </div>
   )
@@ -378,34 +366,8 @@ export function MobileCounterView() {
     </div>
   )
 
-  const renderAlertsList = (includePendingApprovals: boolean) => (
+  const renderAlertsList = () => (
     <div className="space-y-2.5">
-      {includePendingApprovals && pendingAgents.length > 0 && (
-        <div className="space-y-2">
-          <div className="text-xs font-semibold text-slate-700 px-1">Điểm mới KTV cài chờ gán Mã KH ({pendingAgents.length})</div>
-          {pendingAgents.map((a) => (
-            <div key={a.id} className="bg-white rounded-xl border border-amber-200 p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-slate-900">{a.name}</span>
-                <Badge tone="amber">Chờ duyệt</Badge>
-              </div>
-              <div className="t2 text-slate-500">KTV: {a.consentKtv || '—'} · {a.printerCount} máy</div>
-              {perms?.manageCustomers && (
-                <div className="flex gap-1.5">
-                  <input
-                    value={approveInput[a.id] || ''}
-                    onChange={(e) => setApproveInput((prev) => ({ ...prev, [a.id]: e.target.value }))}
-                    placeholder="Nhập Mã KH (vd KH36301)…"
-                    className="h-8 flex-1 px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
-                  />
-                  <Button size="sm" onClick={() => handleApproveSite(a)}>Duyệt</Button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
       <div className="text-xs font-semibold text-slate-700 px-1">Cảnh báo máy ({openAlerts.length})</div>
       {openAlerts.length === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-400">
@@ -514,19 +476,19 @@ export function MobileCounterView() {
           {isKtv ? (
             <>
               {tab === 'primary' && renderAgentsCards(true, false)}
-              {tab === 'second' && renderAlertsList(false)}
+              {tab === 'second' && renderAlertsList()}
               {tab === 'third' && renderPrintersCards(false)}
             </>
           ) : isStaff ? (
             <>
               {tab === 'primary' && renderPrintersCards(true)}
               {tab === 'second' && renderAgentsCards(false, true)}
-              {tab === 'third' && renderAlertsList(false)}
+              {tab === 'third' && renderAlertsList()}
             </>
           ) : (
             <>
               {tab === 'primary' && renderPrintersCards(true)}
-              {tab === 'second' && renderAlertsList(true)}
+              {tab === 'second' && renderAlertsList()}
               {tab === 'third' && renderAgentsCards(true, true)}
             </>
           )}
@@ -598,10 +560,10 @@ export function MobileCounterView() {
 
               {/* Section A */}
               <div className="space-y-1.5">
-                <div className="font-semibold text-slate-900">A. Khách ĐÃ CÓ trong danh sách (6 bước)</div>
+                <div className="font-semibold text-slate-900">A. Quy trình cài đặt tại khách hàng (6 bước)</div>
                 <ol className="list-decimal pl-4 space-y-1.5">
                   <li>
-                    <strong>Trên điện thoại KTV:</strong> mở tab <strong>Cài Agent</strong> → tìm đúng khách → bấm <strong>Lấy mã 6 số</strong> <span className="text-slate-500">(dùng 1 lần, hạn 10 phút)</span>.
+                    <strong>Trên điện thoại KTV:</strong> mở tab <strong>Cài Agent</strong> → gõ <strong>Mã máy</strong> trên phiếu công tác (hoặc tên khách) → bấm <strong>Lấy mã 6 số</strong> <span className="text-slate-500">(dùng 1 lần, hạn 10 phút)</span>.
                   </li>
                   <li>
                     <strong>Trên máy tính khách:</strong> mở trình duyệt <span className="text-slate-500">(ưu tiên Ẩn danh / Incognito)</span> → vào địa chỉ:
@@ -642,20 +604,7 @@ export function MobileCounterView() {
 
               {/* Section B */}
               <div className="space-y-1.5 pt-1 border-t border-slate-100">
-                <div className="font-semibold text-slate-900">B. Khách MỚI chưa có trong danh sách</div>
-                <ol className="list-decimal pl-4 space-y-1">
-                  <li>
-                    <strong>Trên điện thoại KTV:</strong> trong tab <strong>Cài Agent</strong>, bấm nút <strong>+ Khách mới chưa có mã · Tạo &amp; lấy OTP 6 số</strong> → nhập <strong>Tên đơn vị + địa chỉ (tương đối)</strong> → nhận ngay <strong>mã 6 số</strong>.
-                  </li>
-                  <li>
-                    Làm tiếp từ <strong>Bước 2 → Bước 6</strong> ở mục A <span className="text-slate-500">(điểm mới tự gửi về Văn phòng duyệt &amp; gán Mã KH sau)</span>.
-                  </li>
-                </ol>
-              </div>
-
-              {/* Section C */}
-              <div className="space-y-1.5 pt-1 border-t border-slate-100">
-                <div className="font-semibold text-slate-900">C. Xử lý nhanh khi gặp cảnh báo / gỡ bỏ</div>
+                <div className="font-semibold text-slate-900">B. Xử lý nhanh khi gặp cảnh báo / gỡ bỏ</div>
                 <ul className="list-disc pl-4 space-y-1">
                   <li>
                     <strong>Báo Offline:</strong> kiểm tra máy tính cài Agent có tắt nguồn, mất mạng, hay bị phần mềm diệt virus chặn <code className="font-mono bg-slate-100 px-1 rounded">C:\PhotocopyCounterAgent\PhotocopyAgent.exe</code>. Nếu chuyển sang máy tính khác → lấy mã 6 số mới cài lại <span className="text-slate-500">(sẽ tự thay thế khóa máy cũ)</span>.
@@ -671,63 +620,10 @@ export function MobileCounterView() {
             </div>
 
             <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 shrink-0">
-              <Button size="sm" className="w-full" onClick={() => setGuideOpen(false)}>
-                Đã hiểu · Đóng hướng dẫn
+              <Button className="w-full h-10 text-sm font-medium" onClick={() => setGuideOpen(false)}>
+                Đã hiểu
               </Button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Create new pending site + OTP modal (authenticated KTV/Tech/Admin only — never close on backdrop click) */}
-      {newSiteOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-900">Tạo điểm khách mới &amp; lấy mã 6 số</h3>
-              <button
-                type="button"
-                onClick={() => setNewSiteOpen(false)}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="t2 text-slate-500">
-              Điểm tạm sẽ gửi về hàng chờ để Văn phòng duyệt &amp; gán Mã KH. KTV dùng ngay mã 6 số để cài tại máy khách.
-            </p>
-            <form onSubmit={handleCreatePendingAndOtp} className="space-y-2.5">
-              <div>
-                <label className="text-xs font-medium text-slate-700 block mb-1">
-                  Tên đơn vị / Điểm đặt máy <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  required
-                  minLength={4}
-                  value={newSiteName}
-                  onChange={(e) => setNewSiteName(e.target.value)}
-                  placeholder="VD: Công ty TNHH ABC — Cầu Giấy"
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-xs outline-none focus:border-blue-500"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700 block mb-1">Địa chỉ tương đối (tùy chọn)</label>
-                <input
-                  value={newSiteAddress}
-                  onChange={(e) => setNewSiteAddress(e.target.value)}
-                  placeholder="VD: Cầu Giấy, Hà Nội hoặc tầng/tòa nhà…"
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-xs outline-none focus:border-blue-500"
-                />
-              </div>
-              <div className="flex gap-2 pt-1">
-                <Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => setNewSiteOpen(false)}>
-                  Hủy
-                </Button>
-                <Button type="submit" size="sm" className="flex-1" disabled={creatingSite || newSiteName.trim().length < 4}>
-                  {creatingSite ? 'Đang tạo…' : 'Tạo & Lấy OTP'}
-                </Button>
-              </div>
-            </form>
           </div>
         </div>
       )}
@@ -756,7 +652,7 @@ export function MobileCounterView() {
               {otpModal.code}
             </div>
             <p className="t2 text-slate-500">
-              Gõ 6 số này vào <strong>/counter/install</strong> trên máy tính khách hàng.
+              Gõ 6 số này vào <strong>services.hasttech.app/counter/install</strong> trên máy tính khách hàng.
             </p>
             <div className="flex gap-2 pt-1">
               <Button

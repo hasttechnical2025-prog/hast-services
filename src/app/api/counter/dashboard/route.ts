@@ -20,19 +20,31 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const monthParam = searchParams.get('month') || ''
     const month = /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : getVietnamMonthKey()
+    const allMachines = searchParams.get('allMachines') === '1'
     const teleCfg = await getCrTelegramConfig()
     const offlineThresholdMs = Math.max(6, teleCfg.alertOfflineHours || 48) * 3600 * 1000
     const nowMs = Date.now()
 
-    const canSeeClusters = auth.permissions.manageCustomers
-    const canSeeMachines = auth.permissions.manageCustomers || auth.permissions.editMachineMeta
+    const canSeeMachines =
+      auth.permissions.manageCustomers ||
+      auth.permissions.editMachineMeta ||
+      auth.permissions.downloadAgentConfig
 
-    const [agents, printers, readings, alerts, sctMachines, sctCounters, sctClusters] = await Promise.all([
+    const [agents, printers, readings, alerts, sctMachines, sctCounters] = await Promise.all([
       selectAll<Record<string, unknown>>((from, to) =>
-        supabaseAdmin.from('soct_cr_agents').select('*').neq('status', 'revoked').order('created_at', { ascending: false }).range(from, to)
+        supabaseAdmin
+          .from('soct_cr_agents')
+          .select('*')
+          .eq('status', 'active')
+          .order('created_at', { ascending: false })
+          .range(from, to)
       ),
       selectAll<Record<string, unknown>>((from, to) =>
-        supabaseAdmin.from('soct_cr_printers').select('*').order('last_seen_at', { ascending: false }).range(from, to)
+        supabaseAdmin
+          .from('soct_cr_printers')
+          .select('*')
+          .order('last_seen_at', { ascending: false })
+          .range(from, to)
       ),
       selectAll<Record<string, unknown>>((from, to) =>
         supabaseAdmin
@@ -42,16 +54,23 @@ export async function GET(request: Request) {
           .range(from, to)
       ),
       selectAll<Record<string, unknown>>((from, to) =>
-        supabaseAdmin.from('soct_cr_alerts').select('*').order('created_at', { ascending: false }).range(from, to)
-      ),
-      selectAll<Record<string, unknown>>((from, to) =>
         supabaseAdmin
-          .from('soct_khach_hang')
-          .select('id, ma_khach_cum, ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, hang, loai_hd, may_mau')
-          .in('loai_hd', ['Máy thuê', 'Máy CPC'])
-          .order('ten_khach_hang')
+          .from('soct_cr_alerts')
+          .select('*')
+          .order('created_at', { ascending: false })
           .range(from, to)
       ),
+      selectAll<Record<string, unknown>>((from, to) => {
+        let q = supabaseAdmin
+          .from('soct_khach_hang')
+          .select(
+            'id, ma_khach_cum, ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, hang, loai_hd, may_mau, chot_so_ngay, chot_so_cuoi_thang, counter_online'
+          )
+        if (!allMachines) {
+          q = q.in('loai_hd', ['Máy thuê', 'Máy CPC'])
+        }
+        return q.order('ten_khach_hang').range(from, to)
+      }),
       selectAll<Record<string, unknown>>((from, to) =>
         supabaseAdmin
           .from('soct_thue_cpc_counter')
@@ -59,15 +78,14 @@ export async function GET(request: Request) {
           .eq('thang_nam', month)
           .range(from, to)
       ),
-      canSeeClusters
-        ? selectAll<Record<string, unknown>>((from, to) =>
-            supabaseAdmin.from('soct_khach_cum').select('ma_khach_hang, ten_khach_hang, dia_chi').order('ten_khach_hang').range(from, to)
-          )
-        : Promise.resolve([]),
     ])
 
     const agentMap = new Map<string, Record<string, unknown>>()
-    for (const a of agents) agentMap.set(String(a.id), a)
+    const agentKhSet = new Set<string>()
+    for (const a of agents) {
+      agentMap.set(String(a.id), a)
+      if (a.khach_hang_id && a.status === 'active') agentKhSet.add(String(a.khach_hang_id))
+    }
 
     const sctMachineMap = new Map<string, Record<string, unknown>>()
     for (const m of sctMachines) sctMachineMap.set(String(m.id), m)
@@ -88,10 +106,12 @@ export async function GET(request: Request) {
       })
     }
 
+    const printerKhSet = new Set<string>()
     const enrichedPrinters = printers.map((p) => {
       const pid = String(p.id)
       const agent = p.agent_id ? agentMap.get(String(p.agent_id)) : undefined
       const kh = p.khach_hang_id ? sctMachineMap.get(String(p.khach_hang_id)) : undefined
+      if (p.khach_hang_id) printerKhSet.add(String(p.khach_hang_id))
       const lastMs = p.last_seen_at ? new Date(String(p.last_seen_at)).getTime() : 0
       const online = lastMs > 0 && nowMs - lastMs <= offlineThresholdMs
       const usage = computeMonthUsage(readingsByPrinter.get(pid) || [], month)
@@ -104,8 +124,8 @@ export async function GET(request: Request) {
         serial: String(p.serial),
         agentId: p.agent_id ? String(p.agent_id) : null,
         khachHangId: p.khach_hang_id ? String(p.khach_hang_id) : null,
-        customerCode: String(kh?.ma_khach_cum || agent?.ma_khach_hang || 'CHUA-GAN'),
-        customerName: String(kh?.ten_khach_hang || agent?.ten_diem || 'Chưa gán khách hàng'),
+        customerCode: String(kh?.ma_may || kh?.ma_khach_cum || agent?.ma_khach_hang || 'CHUA-GAN'),
+        customerName: String(kh?.ten_khach_hang || agent?.ten_diem || 'Chưa gán điểm máy'),
         machineCode: String(p.ma_may_override || kh?.ma_may || '—'),
         brand: String(p.brand || 'Other'),
         model: String(p.model || 'Unknown'),
@@ -132,6 +152,8 @@ export async function GET(request: Request) {
 
     const enrichedAgents = agents.map((a) => {
       const id = String(a.id)
+      const khId = a.khach_hang_id ? String(a.khach_hang_id) : null
+      const linkedKh = khId ? sctMachineMap.get(khId) : undefined
       const schedule = parseCrSchedule(a.schedule_json)
       const lastBeatMs = Math.max(
         a.last_heartbeat_at ? new Date(String(a.last_heartbeat_at)).getTime() : 0,
@@ -142,9 +164,11 @@ export async function GET(request: Request) {
 
       return {
         id,
-        customerCode: String(a.ma_khach_hang),
-        name: String(a.ten_diem),
-        address: String(a.dia_chi || ''),
+        khachHangId: khId,
+        customerCode: String(linkedKh?.ma_may || a.ma_khach_hang),
+        machineCode: String(linkedKh?.ma_may || a.ma_khach_hang),
+        name: String(a.ten_diem || linkedKh?.ten_khach_hang || ''),
+        address: String(linkedKh?.dia_chi || a.dia_chi || ''),
         notes: String(a.ghi_chu || ''),
         schedule,
         scheduleLabel: formatScheduleSummary(schedule),
@@ -186,6 +210,7 @@ export async function GET(request: Request) {
 
     const summary = {
       month,
+      allMachines,
       totalPrinters: enrichedPrinters.length,
       onlinePrinters: enrichedPrinters.filter((p) => p.online).length,
       issuePrinters: enrichedPrinters.filter((p) => !p.online || Boolean(p.anomalyNote)).length,
@@ -193,7 +218,6 @@ export async function GET(request: Request) {
       monthUsedColor: enrichedPrinters.reduce((s, p) => s + p.monthUsage.usedColor, 0),
       monthUsedTotal: enrichedPrinters.reduce((s, p) => s + p.monthUsage.usedTotal, 0),
       unresolvedAlerts: enrichedAlerts.filter((a) => !a.resolved).length,
-      pendingSites: enrichedAgents.filter((a) => a.status === 'pending_approval').length,
     }
 
     return NextResponse.json({
@@ -202,22 +226,26 @@ export async function GET(request: Request) {
         printers: enrichedPrinters,
         agents: enrichedAgents,
         alerts: enrichedAlerts,
-        sctClusters: canSeeClusters
-          ? sctClusters.map((c) => ({
-              code: String(c.ma_khach_hang),
-              name: String(c.ten_khach_hang),
-              address: String(c.dia_chi || ''),
-            }))
-          : [],
         sctMachines: canSeeMachines
-          ? sctMachines.map((m) => ({
-              id: String(m.id),
-              customerCode: String(m.ma_khach_cum || ''),
-              customerName: String(m.ten_khach_hang || ''),
-              machineCode: String(m.ma_may || ''),
-              serial: String(m.serial || ''),
-              model: String(m.model || ''),
-            }))
+          ? sctMachines.map((m) => {
+              const id = String(m.id)
+              return {
+                id,
+                customerCode: String(m.ma_khach_cum || ''),
+                customerName: String(m.ten_khach_hang || ''),
+                diaChi: String(m.dia_chi || ''),
+                viTriDatMay: String(m.vi_tri_dat_may || ''),
+                machineCode: String(m.ma_may || ''),
+                serial: String(m.serial || ''),
+                model: String(m.model || ''),
+                loaiHd: String(m.loai_hd || ''),
+                chotSoNgay: m.chot_so_ngay != null ? Number(m.chot_so_ngay) : null,
+                chotSoCuoiThang: Boolean(m.chot_so_cuoi_thang),
+                counterOnline: Boolean(m.counter_online),
+                hasAgent: agentKhSet.has(id),
+                hasPrinter: printerKhSet.has(id),
+              }
+            })
           : [],
       },
     })
