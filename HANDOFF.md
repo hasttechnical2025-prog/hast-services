@@ -20,11 +20,10 @@
 **Cập nhật lần cuối:** 2026-12-23 · agent: GA · nhánh: `main` (đã commit + push origin/main)
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Không có việc dở.** Phiên này (GA) đã dọn toàn bộ chuẩn UI trong `/qlkt` (ngoại trừ `Kho hàng › Đặt hàng` — `DatHangTool.tsx`) + fix 2 lỗi không full-width (`Bảo trì` tab Tra cứu & Nhập liệu, `Hệ thống › Cài đặt` tab Chung), cập nhật trạng thái Mig 120–122 và push lên `origin/main`:
-  - Gỡ bỏ `useColView`/`ColumnMenu` (nút `⋮` cột) ở `BaoTriTool`, `AuditLogsTool`, `UserManagementTool` và xóa khỏi `src/ui/table-helpers.tsx` + `src/ui/index.ts`.
-  - Chuẩn hóa toàn bộ badge inline vuông + pill lệch cỡ chữ trong `/qlkt` (ngoại trừ `DatHangTool.tsx`) sang pill `rounded-full text-[11px] font-medium`.
-  - Giảm lạm dụng `font-bold` trong `/qlkt` (toàn bộ tiêu đề `<h1–h4>` → `font-semibold`, ô bảng `<td>` / `<th>` active → `font-medium`/`font-semibold`).
-  - Gỡ `onKeyDown` Enter chết (`AliasTool`, `DanhMucTool`), đổi ô tìm sang `SearchInput` (`AuditLogsTool`, `UserManagementTool`, `AliasTool`, `DanhMucTool`, `TroLyLogTool`) và bổ sung sort cột cho `AuditLogsTool`, `UserManagementTool`, `AliasTool`, `DanhMucTool`, `TroLyLogTool`, `NghiPhepDuyet`, `BaoCaoKtvTool`.
+- **Không có việc dở.** Phiên này (GA) đã hoàn tất và push lên `origin/main`:
+  - Dọn toàn bộ chuẩn UI trong `/qlkt` (trừ `DatHangTool.tsx`) + fix 2 lỗi full-width (`Bảo trì`, `Cài đặt`), cập nhật trạng thái Mig 120–122 (`8305cec`).
+  - `Tài chính › Công nợ`: giữ bold số lượng phiếu, số phiếu để normal + badge cụm/BG/MF sang pill (`1cca8ea`).
+  - **Sổ theo dõi máy (In sổ loạt + In sổ đơn):** thêm form đệm dùng chung `SoTheoDoiBatchDialog` cho cả *Đối chiếu & In sổ* (`HdbtModals`) và *Đối chiếu tổng hợp năm* (`BaoTriTool`) để xác nhận Hình thức HĐ (`Theo từng máy / HĐBT / MF`), Thời hạn HĐ (`Giữ theo kỳ máy / Nhập kỳ chung + gợi ý +1 năm / Để trống ghi tay`) và `Ngày in sổ`; nâng cấp `SoTheoDoiPrintButton` (in đơn) thêm ô `Ngày in sổ` (`DateField`, sửa lùi quá khứ / tiến tương lai hoặc để trống).
 - Cây làm việc sạch (`git status` trống). Bắt việc mới thì cập nhật mục này.
 
 ## 🧭 Quyết định quan trọng gần đây

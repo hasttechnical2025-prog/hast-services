@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
 import MonthField from '@/components/MonthField'
 import { ClusterCombobox } from '@/components/ClusterCombobox'
-import { printSoTheoDoiBatch, type MayInfo } from '@/components/SoTheoDoiPrint'
+import { printSoTheoDoiBatch, SoTheoDoiBatchDialog, type MayInfo, type SoTheoDoiBatchOverride } from '@/components/SoTheoDoiPrint'
 import { exportRowsToExcel } from '@/lib/excel'
 import {
   CELL_CHUA_CO, CELL_CHUA_TOI, CELL_DA_LAM, CELL_NGUNG, CELL_THIEU,
@@ -66,6 +66,7 @@ export function HdbtDoiChieuModal({
   const [records, setRecords] = useState<BaoTriRecord[]>([])
   const [loading, setLoading] = useState(() => months.length > 0)
   const [printing, setPrinting] = useState(false)
+  const [printDlgOpen, setPrintDlgOpen] = useState(false)
   const [loaiFilter, setLoaiFilter] = useState<'all' | 'HĐBT' | 'MF'>('all')
   const [sortField, setSortField] = useState<'ma_may' | 'loai_hd' | 'ky' | 'model' | 'lich' | 'theo_hd' | 'da_lam' | 'thieu'>('ma_may')
   const [sortAsc, setSortAsc] = useState(true)
@@ -234,30 +235,37 @@ export function HdbtDoiChieuModal({
     await exportRowsToExcel(`doi-chieu-${safeHd}-${months[0] || ''}`, headers, dataRows)
   }
 
-  const inSoLoat = async () => {
-    const mays: MayInfo[] = rows.map(r => ({
-      ma_may: r.it.ma_may,
-      model: r.kh?.model || '',
-      loai_hd: r.hd.loai_hd,
-      serial: r.kh?.serial || '',
-      ngay_bat_dau: r.hd.ngay_bat_dau,
-      ngay_het_han_hdbt: r.hd.ngay_ket_thuc,
-      ten_khach_hang: r.kh?.ten_khach_hang || tenKhach,
-      dia_chi: r.kh?.dia_chi || cumObj?.dia_chi || '',
-      vi_tri_dat_may: r.kh?.vi_tri_dat_may || '',
-      soct_khach_cum: cumObj ? { ten_khach_hang: cumObj.ten_khach_hang, dia_chi: cumObj.dia_chi } : null,
-    }))
-    if (!mays.length) return
+  const batchMays: MayInfo[] = rows.map(r => ({
+    ma_may: r.it.ma_may,
+    model: r.kh?.model || '',
+    loai_hd: r.hd.loai_hd,
+    serial: r.kh?.serial || '',
+    ngay_bat_dau: r.hd.ngay_bat_dau,
+    ngay_het_han_hdbt: r.hd.ngay_ket_thuc,
+    ten_khach_hang: r.kh?.ten_khach_hang || tenKhach,
+    dia_chi: r.kh?.dia_chi || cumObj?.dia_chi || '',
+    vi_tri_dat_may: r.kh?.vi_tri_dat_may || '',
+    soct_khach_cum: cumObj ? { ten_khach_hang: cumObj.ten_khach_hang, dia_chi: cumObj.dia_chi } : null,
+  }))
+
+  const inSoLoat = async (override: SoTheoDoiBatchOverride) => {
+    if (!batchMays.length) return
     setPrinting(true)
     try {
-      // Không truyền override để mỗi máy in ĐÚNG thời hạn hợp đồng của chính nó (kể cả khi cụm có nhiều kỳ)
-      const res = await printSoTheoDoiBatch(mays, window.location.origin)
+      const res = await printSoTheoDoiBatch(batchMays, window.location.origin, override)
       if (!res.ok) showNotification('error', res.err || 'Không in được sổ')
       else {
-        const periodNote = hasMultiplePeriods
-          ? `theo đúng kỳ HĐ từng máy (${uniquePeriods.length} kỳ)`
-          : `kỳ ${fmtDate(primary.ngay_bat_dau)} → ${fmtDate(primary.ngay_ket_thuc)}`
-        showNotification('success', `Đã dựng ${res.n} sổ ${periodNote}.`)
+        setPrintDlgOpen(false)
+        const periodNote =
+          override.periodMode === 'blank'
+            ? '(để trống thời hạn HĐ)'
+            : override.periodMode === 'custom' && (override.hdTu || override.hdDen)
+              ? `kỳ ${fmtDate(override.hdTu || '')} → ${fmtDate(override.hdDen || '')}`
+              : hasMultiplePeriods
+                ? `theo đúng kỳ HĐ từng máy (${uniquePeriods.length} kỳ)`
+                : `kỳ ${fmtDate(primary.ngay_bat_dau)} → ${fmtDate(primary.ngay_ket_thuc)}`
+        const htNote = override.hinhThuc && override.hinhThuc !== 'auto' ? ` · ${override.hinhThuc}` : ''
+        showNotification('success', `Đã dựng ${res.n} sổ ${periodNote}${htNote}.`)
       }
     } finally {
       setPrinting(false)
@@ -341,7 +349,7 @@ export function HdbtDoiChieuModal({
               <Button variant="outline" onClick={exportExcel} disabled={loading || rows.length === 0} className="h-8 px-3 text-xs gap-1.5">
                 <Download className="w-3.5 h-3.5" /> Xuất Excel kỳ này
               </Button>
-              <Button onClick={inSoLoat} disabled={loading || printing || rows.length === 0} className="h-8 px-3 text-xs gap-1.5">
+              <Button onClick={() => setPrintDlgOpen(true)} disabled={loading || printing || rows.length === 0} className="h-8 px-3 text-xs gap-1.5">
                 <Printer className="w-3.5 h-3.5" /> {printing ? 'Đang dựng…' : `In sổ loạt (${rows.length})`}
               </Button>
             </div>
@@ -468,6 +476,21 @@ export function HdbtDoiChieuModal({
           <Button variant="outline" onClick={onClose} className="h-8 px-4 text-xs">Đóng</Button>
         </div>
       </div>
+
+      <SoTheoDoiBatchDialog
+        open={printDlgOpen}
+        title={`Xác nhận thông tin In sổ loạt (${batchMays.length} máy)`}
+        subtitle={
+          hasMultiplePeriods
+            ? `${tenKhach} · ${uniquePeriods.length} kỳ HĐ khác nhau`
+            : `${tenKhach} · Kỳ HĐ hiện lưu: ${fmtDate(primary.ngay_bat_dau)} → ${fmtDate(primary.ngay_ket_thuc)}`
+        }
+        mays={batchMays}
+        defaultPeriod={{ tu: primary.ngay_bat_dau, den: primary.ngay_ket_thuc }}
+        busy={printing}
+        onClose={() => setPrintDlgOpen(false)}
+        onConfirm={inSoLoat}
+      />
     </div>
   )
 }
