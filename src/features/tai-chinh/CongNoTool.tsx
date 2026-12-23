@@ -918,7 +918,7 @@ export function CongNoTool({
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-sm font-semibold text-slate-600">Chọn khách hàng (chọn 1 khách)</label>
-          <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-semibold">
+          <span className="text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 rounded-full">
             {selCust ? 1 : 0} chọn · {selTickets.length} phiếu
           </span>
 
@@ -988,7 +988,7 @@ export function CongNoTool({
                     <div>
                       <span className="t1 font-medium text-slate-800 leading-snug">{c.ten}</span>
                       {c.isCum && (
-                        <span className="ml-1.5 px-1.5 py-[1px] t3 font-semibold bg-violet-50 text-violet-700 border border-violet-200 rounded whitespace-nowrap">
+                        <span className="ml-1.5 px-2 py-0.5 text-[11px] font-medium bg-violet-50 text-violet-700 border border-violet-200 rounded-full whitespace-nowrap">
                           cụm · {new Set(c.tickets.map(t => t.id_khach_hang)).size} máy
                         </span>
                       )}
@@ -1001,25 +1001,25 @@ export function CongNoTool({
                     </div>
                   </div>
                   <div className="flex-1 min-w-0 t2 text-slate-400 leading-relaxed">
-                    <span className="font-semibold text-slate-600">{c.tickets.length} phiếu</span>
+                    <span className="font-bold text-slate-700">{c.tickets.length} phiếu</span>
                     <span className="text-slate-300"> · </span>
                     {c.tickets.map((t, idx) => (
                       <span key={t.id} className="whitespace-nowrap">
-                        {idx > 0 && <span className="text-slate-300">, </span>}
+                        {idx > 0 && <span className="text-slate-400">, </span>}
                         <span
-                          className={`font-mono font-bold ${
-                            t.trang_thai_hd === 'Đã báo giá' ? 'text-blue-700' : 'text-slate-700'
+                          className={`font-mono font-normal ${
+                            t.trang_thai_hd === 'Đã báo giá' ? 'text-blue-700' : 'text-slate-600'
                           }`}
                         >
                           {t.report}
                         </span>
                         {t.trang_thai_hd === 'Đã báo giá' && (
-                          <span className="ml-1 px-1 py-[1px] text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200 rounded relative -top-0.5">
+                          <span className="ml-1 px-1.5 py-[1px] text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200 rounded-full relative -top-0.5">
                             Đã BG
                           </span>
                         )}
                         {t.mien_phi && (
-                          <span className="ml-1 px-1 py-[1px] text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded relative -top-0.5">
+                          <span className="ml-1 px-1.5 py-[1px] text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full relative -top-0.5">
                             MF
                           </span>
                         )}
@@ -1045,7 +1045,7 @@ export function CongNoTool({
           <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 space-y-2.5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-800">{selCust.ten}</div>
+                <div className="text-sm font-semibold text-slate-800">{selCust.ten}</div>
                 {selCust.dia_chi && <div className="text-xs text-slate-500 mt-0.5">{selCust.dia_chi}</div>}
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
