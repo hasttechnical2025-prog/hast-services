@@ -245,7 +245,7 @@ export default function NghiPhepDangKy({ notify }: { notify: (type: 'success' | 
               <div key={d.id} className="bg-white rounded-xl border border-slate-200 p-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-sm font-semibold text-slate-800">{LOAI_LABEL[d.loai]}</div>
-                  <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border shrink-0 ${ttBadge(d.trang_thai)}`}>
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${ttBadge(d.trang_thai)}`}>
                     {TRANG_THAI_LABEL[d.trang_thai]}
                   </span>
                 </div>

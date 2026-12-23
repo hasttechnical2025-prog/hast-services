@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Download, RefreshCw, Search, X, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import DateField from '@/components/DateField'
 import { usePaged, ListFrame, useColView, ColumnMenu, TableLoading, type ColDef } from '@/ui'
 import { ROLE_LABELS, roleLabel } from '@/lib/users-validate'
 import type { Role } from '@/lib/session'
@@ -185,27 +186,9 @@ export function AuditLogsTool({
                 ))}
 
                 <div className="flex items-center gap-1.5 ml-1">
-                  <input
-                    type="date"
-                    value={fromDate}
-                    onChange={(e) => {
-                      setFromDate(e.target.value)
-                      setPreset('custom')
-                    }}
-                    aria-label="Từ ngày"
-                    className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
-                  />
+                  <DateField value={fromDate} onChange={(v) => { setFromDate(v); setPreset('custom') }} className="w-32" />
                   <span className="text-xs text-slate-400">→</span>
-                  <input
-                    type="date"
-                    value={toDate}
-                    onChange={(e) => {
-                      setToDate(e.target.value)
-                      setPreset('custom')
-                    }}
-                    aria-label="Đến ngày"
-                    className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
-                  />
+                  <DateField value={toDate} onChange={(v) => { setToDate(v); setPreset('custom') }} className="w-32" />
                 </div>
               </div>
 

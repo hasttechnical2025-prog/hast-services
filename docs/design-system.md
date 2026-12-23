@@ -193,10 +193,66 @@ Nguyên tắc: cần nhãn/ô lọc/nút/bảng → **dùng component sẵn có*
 
 ---
 
-## 16. ⚠️ Điểm lệch chuẩn đã phát hiện (việc cần dọn)
+## 16. Spacing · Bo góc · Shadow
 
-- [x] **Badge dùng chung sang pill:** `src/ui/Badge.tsx` đã đổi `rounded-full px-2.5`. Còn lại: rà các badge gắn **inline** ở từng màn chưa qua `<Badge>` để theo đúng mẫu pill (đã sửa Nghỉ phép, Thuê/CPC; các màn khác cần soi).
-- [ ] **`useColView`/`ColumnMenu` (nút ⋮ cột):** đã gỡ ở màn Khách hàng. Rà xem còn màn nào dùng nút ẩn/hiện cột không — nếu bỏ hẳn thì xóa khỏi `table-helpers`.
+- **Spacing hay dùng:** padding thẻ `p-3` (12) / `p-4` (16); gap hàng `gap-2`/`gap-2.5`; giữa khối `space-y-4`; toolbar cao `h-9`.
+- **Bo góc:** thẻ/modal = `rounded-xl` (12) · nút/ô nhập = `rounded-md`/`rounded-lg` (6/8) · badge/chip = `rounded-full`.
+- **Shadow:** thẻ = viền + `shadow-xs`; dropdown/menu = `shadow-md`; modal = `shadow-xl`. Không đổ bóng nặng.
+
+---
+
+## 17. Icon · Motion
+
+- **Icon:** bộ **lucide-react**, nét mảnh. Cỡ `w-3.5 h-3.5` (trong nút/badge), `w-4 h-4` (độc lập). Màu theo ngữ cảnh (`slate-400` meta, accent cho hành động).
+- **Motion:** nút nhún nhẹ khi bấm (`scale:0.96`, ~60ms); transition màu/viền mềm. Tôn trọng `prefers-reduced-motion`. Tránh hiệu ứng rườm rà.
+
+---
+
+## 18. Checkbox · Radio · Toggle
+
+- Checkbox/radio: `accent-blue-600`, cỡ ~14px, nhãn `text-xs text-slate-600` đi kèm.
+- Toggle (switch): bật = nền `blue-600`, núm trắng; dùng cho bật/tắt tức thì (vd "Lấy counter online"). Không dùng toggle cho hành động cần xác nhận.
+
+---
+
+## 19. Empty state · Loading · Number badge
+
+- **Empty state:** chữ `text-slate-400 text-sm` căn giữa trong thẻ (vd "Không có đơn nào khớp bộ lọc.").
+- **Loading:** spinner xanh + "Đang tải…", hoặc skeleton `TableLoading`/`BoxLoading`.
+- **Number badge (đếm cảnh báo):** pill đỏ `bg-red-500 text-white` cỡ nhỏ (`min-w-[18px] h-[18px] text-[10px] font-bold rounded-full`), gắn trên chuông/tab; **chỉ hiện khi > 0**.
+
+---
+
+## 20. Patterns (mẫu lặp)
+
+- **Toolbar:** lọc/tìm bên TRÁI · nút hành động bên PHẢI (`ml-auto`).
+- **Async feedback:** nút import/xuất/lưu/đồng bộ → đổi chữ "Đang…" + spinner + chặn click (Mục 13).
+- **Bulk import:** xem trước DIFF trong modal giữa màn, chặn mẻ lỗi (Mục 14).
+- **Export:** nút phụ; chỉ xuất dữ liệu đang lọc; CSV ghi BOM UTF-8.
+- **Responsive:** `/qlkt` = desktop; `/m` & `/ktv` là surface mobile riêng (không ép desktop co lại).
+
+---
+
+## 21. Quản trị (Governance)
+
+- **Đồng nhất toàn app:** đổi qua component/token dùng chung, KHÔNG vá lẻ. Sửa 1 chỗ = áp mọi nơi.
+- **Thêm component mới:** bổ sung vào `src/ui/*` (hoặc `src/components/*`), ghi vào trang này + `docs/design-system.html`, rồi mọi màn dùng chung.
+- **Checklist review UI** mỗi màn mới/sửa: Button 3 cấp đúng · Badge pill (không nhầm Chip) · `SearchInput` cho ô lọc · `DateField` cho ngày · `fmtMoney` cho tiền · sort cột · modal form đóng đúng cách · không phím tắt · toolbar lọc-trái/nút-phải · async feedback.
+- Khi code lệch tài liệu → tin code (nguồn chân lý), rồi cập nhật lại trang.
+
+> **Trang trực quan đi kèm:** `docs/design-system.html` — render thật mọi component (mở bằng trình duyệt để soi tận mắt). Markdown này là bản tra cứu chữ; hai file cập nhật cùng nhau.
+
+---
+
+## 22. ⚠️ Điểm lệch chuẩn đã phát hiện (việc cần dọn)
+
+> 🔒 **Hàng rào tự động:** `npm run check:ui` (`scripts/check-ui.mjs`, gộp trong `npm run verify`) đã CHẶN
+> ở tầng kỹ thuật: `type="date"` trần, `window.confirm`, badge vuông (`rounded` thay vì pill). Ngoại lệ
+> hợp lệ dùng `ui-check-ignore`. ⇒ 3 lỗi này không drift lại được nữa.
+
+- [x] **Badge dùng chung sang pill:** `src/ui/Badge.tsx` đã `rounded-full px-2.5`. Badge inline mẫu chuẩn (px-2 py-0.5 border text-[11px]) **đã được script chặn**; đã sửa `m/page.tsx`, `NghiPhepDangKy`. (Còn vài biến thể px-1.5/py-0.2 như `GiamDinhTool:890` script chưa bắt — soi tay khi tiện.)
+- [x] **`type="date"` trần:** đã đổi `AuditLogsTool`, `TroLyLogTool` → `DateField`; `ktv/page.tsx` giữ (native chỉ là trigger, có `ui-check-ignore`). Script chặn ca mới.
+- [ ] **`useColView`/`ColumnMenu` (nút ⋮ cột):** đã gỡ ở màn Khách hàng. Rà màn còn dùng (`AuditLogsTool`, `UserManagementTool`, `BaoTriTool`) — nếu bỏ hẳn thì xóa khỏi `table-helpers`.
 - [ ] Rà `font-bold` còn lạm dụng ở tiêu đề mục / tên hàng bảng → đổi `font-semibold`/`font-medium`.
 
-> Khi soi UI: dò theo thứ tự Mục 3→14. Ô nào trong app KHÔNG khớp quy ước ở đây = ứng viên lệch chuẩn. Thêm vào checklist Mục 16 để xử lý theo cơ chế dùng chung.
+> Khi soi UI: dò theo thứ tự Mục 3→20. Ô nào trong app KHÔNG khớp quy ước ở đây = ứng viên lệch chuẩn. Thêm vào checklist Mục 22 để xử lý theo cơ chế dùng chung. Muốn siết thêm luật mới (vd ⋮cột, font-bold) → bổ sung vào `scripts/check-ui.mjs`.

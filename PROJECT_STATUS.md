@@ -134,4 +134,4 @@
 - **Backup DB** (memory `backup-local`): Free plan → `pg_dump` tuần về `./backups` (gitignore), script + README ở `scripts/`; KHÔNG dùng Supabase Storage.
 
 ## Khi bắt đầu một phiên mới
-Đọc: file này → `AGENTS.md` → `MEMORY.md` + file memory liên quan → `src/lib/v2-nav.ts`/`tabs.ts` (IA + quyền) → `migrations/` (migration mới nhất) → soi code hiện tại của phần định làm. Không cần khảo sát lại toàn bộ. Thêm màn/tab mới: xem GOTCHAS 10. Deploy: `tsc --noEmit` sạch → commit (tiếng Việt, `Co-Authored-By: Claude ...`) → push `feat/ui-2027` → merge `--ff-only` vào `main` → push `main`.
+Đọc: file này → `HANDOFF.md` (việc đang dở + `git status`/`git diff`) → `AGENTS.md` → `MEMORY.md` + file memory liên quan (CHỈ Claude Code — GA không có) → `src/lib/v2-nav.ts`/`tabs.ts` (IA + quyền) → `migrations/` (migration mới nhất) → soi code hiện tại của phần định làm. Không cần khảo sát lại toàn bộ. **Dừng phiên:** cập nhật `HANDOFF.md`. Thêm màn/tab mới: xem GOTCHAS 10. Deploy: `tsc --noEmit` sạch → commit (tiếng Việt, `Co-Authored-By: Claude ...`) → push `feat/ui-2027` → merge `--ff-only` vào `main` → push `main`.

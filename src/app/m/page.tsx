@@ -400,7 +400,7 @@ function ViecHomNay({ isAdmin, notify, customers, technicians, loaiOptions }: {
                 <button key={j.id} onClick={() => setDetail(j)} className="w-full text-left bg-white rounded-xl border border-slate-200 p-3 active:bg-slate-50">
                   <div className="flex items-start justify-between gap-2">
                     <div className="font-semibold text-slate-800 text-sm leading-snug">{j.soct_khach_hang?.ten_khach_hang || '(Không rõ khách)'}</div>
-                    <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border shrink-0 ${statusBadge(s)}`}>{s}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${statusBadge(s)}`}>{s}</span>
                   </div>
                   {(j.soct_khach_hang?.vi_tri_dat_may || j.soct_khach_hang?.dia_chi) && (
                     <div className="flex items-start gap-1 text-[11px] text-slate-400 mt-1">

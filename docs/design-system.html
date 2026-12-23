@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Design System — App Sổ công tác (UI 2027)</title>
+<style>
+  :root{
+    --canvas:#f8fafc; --card:#fff; --ink:#0f172a; --ink2:#475569; --ink3:#64748b; --mute:#94a3b8;
+    --line:#e2e8f0; --line-in:#cbd5e1; --accent:#2563eb; --accent-d:#1d4ed8;
+  }
+  *{box-sizing:border-box}
+  html{font-size:14px}
+  body{margin:0;background:var(--canvas);color:var(--ink);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;line-height:1.45}
+  a{color:inherit;text-decoration:none}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:11px;color:#334155;font-family:inherit}
+  .t1{font-size:12.25px} .t2{font-size:10.5px} .t3{font-size:10px}
+
+  /* layout */
+  .head{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:12px 24px}
+  .head-in{max-width:1100px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .h1{font-size:16px;font-weight:600;margin:0}
+  .wrap{max-width:1100px;margin:0 auto;display:flex;gap:24px;padding:24px}
+  .nav{width:208px;flex:0 0 auto;position:sticky;top:76px;align-self:flex-start;max-height:calc(100vh - 6rem);overflow:auto}
+  @media(max-width:860px){.nav{display:none}}
+  .nav a{display:block;padding:3px 10px;border-radius:6px;font-size:12px;color:var(--ink2)}
+  .nav a:hover{background:#f1f5f9;color:var(--ink)}
+  .navh{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:14px 0 6px}
+  main{flex:1;min-width:0}
+  section{scroll-margin-top:80px;margin-bottom:34px}
+  h2{font-size:14px;font-weight:600;color:var(--ink);margin:0 0 4px}
+  .spec{font-size:11.5px;color:var(--ink3);line-height:1.6;margin:4px 0}
+  .lbl{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:0 0 8px}
+  .demo{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .col{display:flex;flex-direction:column;gap:10px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+  @media(max-width:700px){.grid2,.grid3{grid-template-columns:1fr}}
+  .hr{height:1px;background:#f1f5f9;border:0;margin:12px 0}
+  .do{color:var(--ink2);font-size:11.5px} .do::before{content:"✓ ";color:#047857;font-weight:700}
+  .dont{color:var(--ink2);font-size:11.5px} .dont::before{content:"✗ ";color:#be123c;font-weight:700}
+
+  /* atoms */
+  .pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:9999px;font-size:11px;font-weight:500;border:1px solid;white-space:nowrap}
+  .sq{border-radius:4px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:8px;font-weight:500;border:1px solid transparent;cursor:pointer;font-family:inherit}
+  .btn.lg{height:36px;padding:0 16px;font-size:14px}
+  .btn.md{height:32px;padding:0 12px;font-size:12px;border-radius:6px}
+  .btn.sm{height:28px;padding:0 10px;font-size:11px;border-radius:6px}
+  .btn-primary{background:var(--accent);color:#fff}
+  .btn-outline{background:#fff;border-color:var(--line-in);color:var(--ink2)}
+  .btn-danger{background:#ef4444;color:#fff}
+  .btn-secondary{background:#f1f5f9;color:#1e293b}
+  .btn-ghost{background:transparent;color:var(--ink2)}
+  .btn[disabled],.is-disabled{opacity:.5;pointer-events:none}
+  .inp{height:36px;padding:0 10px;border-radius:6px;border:1px solid var(--line-in);background:#fff;font-size:12px;font-family:inherit;outline:none;width:100%}
+  .inp:focus{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .sw{width:50px;height:30px;background:#fff;border:1px solid var(--line);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:11px}
+  .spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+  .spinner.blue{border-color:#bfdbfe;border-top-color:var(--accent)}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes pulse{50%{opacity:.4}}
+  .skel{height:12px;background:#f1f5f9;border-radius:4px;animation:pulse 1.2s ease-in-out infinite}
+  table{width:100%;border-collapse:collapse}
+  .verchip{display:inline-flex;align-items:center;padding:2px 10px;border-radius:9999px;font-size:11px;font-weight:500;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8}
+</style>
+</head>
+<body>
+
+<header class="head">
+  <div class="head-in">
+    <div>
+      <p class="h1">Design System — App Sổ công tác</p>
+      <p class="t2" style="color:var(--mute);margin:2px 0 0">UI 2027 (<code>.v2-shell</code> · /qlkt) — bộ chuẩn toàn diện. Nguồn chân lý: <code>src/ui/*</code>, <code>src/components/*</code>, <code>globals.css</code>.</p>
+    </div>
+    <span class="verchip">v1 · 2026-12-23</span>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="nav">
+    <p class="navh">Nền tảng</p>
+    <a href="#mau">Màu</a><a href="#type">Typography</a><a href="#spacing">Spacing · Radius · Shadow</a><a href="#icon">Icon · Motion</a>
+    <p class="navh">Component</p>
+    <a href="#button">Button</a><a href="#badge">Badge (chỉ đọc)</a><a href="#chip">Chip (tương tác)</a><a href="#input">Input · Textarea</a>
+    <a href="#select">Select · Combobox</a><a href="#search">SearchInput</a><a href="#date">Ngày · Tiền</a><a href="#toggle">Checkbox · Radio · Toggle</a>
+    <a href="#tabs">Tabs</a><a href="#table">Table · List</a><a href="#stat">StatCard (KPI)</a><a href="#card">Card · Panel</a>
+    <a href="#modal">Modal · Confirm</a><a href="#toast">Toast · Alert</a><a href="#menu">Dropdown · Tooltip</a><a href="#empty">Empty · Loading</a><a href="#numbadge">Number badge</a>
+    <p class="navh">Pattern & Quản trị</p>
+    <a href="#patterns">Patterns</a><a href="#gov">Quản trị</a>
+  </nav>
+
+  <main>
+
+    <!-- MÀU -->
+    <section id="mau">
+      <h2>Màu</h2>
+      <p class="spec">Accent xanh <code>blue-600</code> cho hành động. Màu khác CHỈ dùng theo nghĩa trạng thái. Chỉ Light mode.</p>
+      <div class="demo">
+        <p class="lbl">Nền tảng</p>
+        <div class="row" style="gap:14px;margin-bottom:16px">
+          <div style="text-align:center"><div style="width:64px;height:40px;border-radius:6px;border:1px solid var(--line);background:#f8fafc"></div><span class="t3" style="color:var(--ink3)">canvas #f8fafc</span></div>
+          <div style="text-align:center"><div style="width:64px;height:40px;border-radius:6px;border:1px solid var(--line);background:#fff"></div><span class="t3" style="color:var(--ink3)">thẻ white</span></div>
+          <div style="text-align:center"><div style="width:64px;height:40px;border-radius:6px;background:#0f172a"></div><span class="t3" style="color:var(--ink3)">chữ slate-900</span></div>
+          <div style="text-align:center"><div style="width:64px;height:40px;border-radius:6px;background:#64748b"></div><span class="t3" style="color:var(--ink3)">phụ slate-500</span></div>
+          <div style="text-align:center"><div style="width:64px;height:40px;border-radius:6px;background:#e2e8f0"></div><span class="t3" style="color:var(--ink3)">viền thẻ 200</span></div>
+          <div style="text-align:center"><div style="width:64px;height:40px;border-radius:6px;background:#cbd5e1"></div><span class="t3" style="color:var(--ink3)">viền ô 300</span></div>
+          <div style="text-align:center"><div style="width:64px;height:40px;border-radius:6px;background:#2563eb"></div><span class="t3" style="color:var(--ink3)">accent 600</span></div>
+        </div>
+        <p class="lbl">9 tone semantic (nền-50 / chữ-700 / viền-200)</p>
+        <div class="row">
+          <span class="pill" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">slate</span>
+          <span class="pill" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe">blue</span>
+          <span class="pill" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe">indigo</span>
+          <span class="pill" style="background:#f5f3ff;color:#6d28d9;border-color:#ddd6fe">violet</span>
+          <span class="pill" style="background:#f0fdfa;color:#0f766e;border-color:#99f6e4">teal</span>
+          <span class="pill" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0">emerald</span>
+          <span class="pill" style="background:#fffbeb;color:#b45309;border-color:#fde68a">amber</span>
+          <span class="pill" style="background:#fff1f2;color:#be123c;border-color:#fecdd3">rose</span>
+          <span class="pill" style="background:#f0f9ff;color:#0369a1;border-color:#bae6fd">sky</span>
+        </div>
+        <p class="spec" style="margin-top:12px"><b>Map trạng thái phiếu:</b> Chờ nhận=slate · Đã nhận=amber · Đang làm=indigo · Hoàn thành=emerald · Chưa hoàn thành=rose.</p>
+      </div>
+    </section>
+
+    <!-- TYPE -->
+    <section id="type">
+      <h2>Typography</h2>
+      <p class="spec">Font Arial/Helvetica, root 14px. Token theo VAI TRÒ dữ liệu (đổi 1 chỗ ở <code>globals.css</code> = đổi toàn app).</p>
+      <div class="demo col">
+        <div class="row" style="gap:12px"><span class="pill" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">t1 · 12.25px</span><span class="t1" style="color:var(--ink)">Nhấn/chính: tên, model, loại việc, tiền</span></div>
+        <div class="row" style="gap:12px"><span class="pill" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">t2 · 10.5px</span><span class="t2" style="color:var(--ink2)">Phụ: mã máy, địa chỉ, km, thời gian</span></div>
+        <div class="row" style="gap:12px"><span class="pill" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">t3 · 10px</span><span class="t3" style="color:var(--mute)">Nền/meta + badge thời gian</span></div>
+        <hr class="hr">
+        <div style="font-size:14px;font-weight:600">Tiêu đề mục — <code>text-sm font-semibold</code> (KHÔNG font-bold)</div>
+        <div style="font-size:14px;color:var(--ink2)">Nội dung thường — <code>text-sm</code></div>
+        <div style="font-size:12px;color:var(--ink3)">Nhãn/điều khiển — <code>text-xs</code></div>
+        <p class="spec"><b>Luật đậm (tiết chế bold):</b> tiêu đề mục = <code>font-semibold</code>; tên trong hàng bảng = <code>font-medium</code>; badge/nhãn = <code>font-medium</code>. <code>font-bold</code> chỉ cho số KPI lớn.</p>
+      </div>
+    </section>
+
+    <!-- SPACING -->
+    <section id="spacing">
+      <h2>Spacing · Radius · Shadow</h2>
+      <div class="demo grid3">
+        <div>
+          <p class="lbl">Spacing hay dùng</p>
+          <p class="spec">Padding thẻ <code>p-3</code>(12)/<code>p-4</code>(16). Gap hàng <code>gap-2</code>/<code>2.5</code>. Giữa khối <code>space-y-4</code>. Toolbar cao <code>h-9</code>.</p>
+        </div>
+        <div>
+          <p class="lbl">Bo góc</p>
+          <div class="row">
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:56px;height:30px;background:#f1f5f9;border:1px solid var(--line);border-radius:6px;font-size:11px">md 6</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:56px;height:30px;background:#f1f5f9;border:1px solid var(--line);border-radius:8px;font-size:11px">lg 8</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:56px;height:30px;background:#f1f5f9;border:1px solid var(--line);border-radius:12px;font-size:11px">xl 12</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:64px;height:30px;background:#f1f5f9;border:1px solid var(--line);border-radius:9999px;font-size:11px">full</span>
+          </div>
+          <p class="spec">Thẻ/modal=<code>rounded-xl</code> · nút/ô=<code>rounded-md/lg</code> · badge/chip=<code>rounded-full</code>.</p>
+        </div>
+        <div>
+          <p class="lbl">Shadow</p>
+          <div class="row">
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:56px;height:30px;background:#fff;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.05);font-size:11px">xs</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:56px;height:30px;background:#fff;border-radius:6px;box-shadow:0 4px 10px rgba(0,0,0,.08);font-size:11px">md</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:56px;height:30px;background:#fff;border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,.14);font-size:11px">xl</span>
+          </div>
+          <p class="spec">Thẻ: viền + <code>shadow-xs</code>. Modal: <code>shadow-xl</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ICON -->
+    <section id="icon">
+      <h2>Icon · Motion</h2>
+      <div class="demo grid2">
+        <div><p class="lbl">Icon</p><p class="spec">Bộ <b>lucide-react</b>, nét mảnh. Cỡ: <code>w-3.5 h-3.5</code> (trong nút/badge), <code>w-4 h-4</code> (độc lập). Màu theo ngữ cảnh (slate-400 meta, accent cho hành động).</p></div>
+        <div><p class="lbl">Motion</p><p class="spec">Nút nhún nhẹ khi bấm (<code>scale 0.96</code>, 60ms). Transition màu/viền mềm. Tôn trọng <code>prefers-reduced-motion</code>. Không hiệu ứng rườm rà.</p></div>
+      </div>
+    </section>
+
+    <!-- BUTTON -->
+    <section id="button">
+      <h2>Button — hệ 3 cấp</h2>
+      <p class="spec"><code>src/components/ui/button.tsx</code>. Toolbar: lọc TRÁI · nút PHẢI. Xuất/Tải = LUÔN nút phụ.</p>
+      <div class="demo col" style="gap:16px">
+        <div class="row">
+          <button class="btn lg btn-primary">Chính (default)</button>
+          <button class="btn lg btn-outline">Phụ (outline)</button>
+          <button class="btn lg btn-danger">Cảnh báo (destructive)</button>
+          <button class="btn lg btn-secondary">secondary</button>
+          <button class="btn lg btn-ghost">ghost</button>
+          <a href="#button" style="color:var(--accent);font-size:14px;text-decoration:underline;text-underline-offset:4px">link</a>
+        </div>
+        <div class="row">
+          <button class="btn sm btn-primary">sm · h-7</button>
+          <button class="btn md btn-primary">default · h-8</button>
+          <button class="btn lg btn-primary">lg · h-9</button>
+          <button class="btn md btn-primary" style="width:32px;padding:0">▦</button>
+          <button class="btn lg btn-primary is-disabled">disabled</button>
+          <button class="btn lg btn-primary"><span class="spinner"></span>Đang lưu…</button>
+        </div>
+        <hr class="hr">
+        <div class="grid2">
+          <p class="do">Nút Lưu/Thêm mới = chính (xanh). Xuất/Tải = phụ. Xóa = cảnh báo.</p>
+          <p class="dont">Nhiều nút xanh cạnh nhau (mất trọng tâm). Nút xanh cho hành động phụ.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- BADGE -->
+    <section id="badge">
+      <h2>Badge — nhãn CHỈ ĐỌC</h2>
+      <p class="spec"><code>&lt;Badge tone&gt;</code> (<code>src/ui/Badge.tsx</code>). Pill nhạt, KHÔNG bấm được. Báo trạng thái / phân loại.</p>
+      <div class="demo col">
+        <div class="row">
+          <span class="pill" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">Chờ nhận</span>
+          <span class="pill" style="background:#fffbeb;color:#b45309;border-color:#fde68a">Đã nhận</span>
+          <span class="pill" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe">Đang làm</span>
+          <span class="pill" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0">Hoàn thành</span>
+          <span class="pill" style="background:#fff1f2;color:#be123c;border-color:#fecdd3">Chưa hoàn thành</span>
+          <span class="pill" style="background:#f5f3ff;color:#6d28d9;border-color:#ddd6fe">Gộp</span>
+        </div>
+        <p class="spec">Style: <code>inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border {tone}</code></p>
+        <hr class="hr">
+        <div class="row" style="gap:24px">
+          <div><p class="t3" style="color:#be123c;margin:0 0 6px">✗ SAI (vuông "bánh chưng")</p><span class="pill sq" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0">Hoàn thành</span></div>
+          <div><p class="t3" style="color:#047857;margin:0 0 6px">✓ ĐÚNG (pill)</p><span class="pill" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0">Hoàn thành</span></div>
+        </div>
+        <hr class="hr">
+        <div class="grid2">
+          <p class="do">Trạng thái/loại/nhãn chỉ đọc. Màu lấy từ 9 tone semantic.</p>
+          <p class="dont">Gắn onClick (bấm được → đó là Chip). Bo vuông. Tự chế màu ngoài 9 tone.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHIP -->
+    <section id="chip">
+      <h2>Chip — phần tử TƯƠNG TÁC</h2>
+      <p class="spec">Bấm/chọn/xóa được, có hover + trạng thái active. Để lọc, chọn, tag gỡ được. KHÁC Badge (chỉ đọc).</p>
+      <div class="demo col" style="gap:16px">
+        <div>
+          <p class="lbl">Filter chip (chọn 1 — segmented)</p>
+          <div style="display:inline-flex;gap:4px;background:#f1f5f9;padding:4px;border-radius:8px">
+            <button class="btn" style="height:26px;padding:0 10px;font-size:12px;font-weight:600;background:#fff;color:#047857;box-shadow:0 1px 2px rgba(0,0,0,.05);border:1px solid #6ee7b7">Tất cả</button>
+            <button class="btn" style="height:26px;padding:0 10px;font-size:12px;color:var(--ink3)">Chờ duyệt</button>
+            <button class="btn" style="height:26px;padding:0 10px;font-size:12px;color:var(--ink3)">Đã duyệt</button>
+          </div>
+        </div>
+        <div>
+          <p class="lbl">Tag chip (xóa được)</p>
+          <div class="row">
+            <span style="display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 12px;border-radius:9999px;font-size:12px;font-weight:500;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;cursor:pointer">Canon <span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:9999px;background:rgba(37,99,235,.18);font-size:10px">✕</span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 12px;border-radius:9999px;font-size:12px;font-weight:500;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;cursor:pointer">Ricoh <span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:9999px;background:rgba(37,99,235,.18);font-size:10px">✕</span></span>
+          </div>
+        </div>
+        <hr class="hr">
+        <div class="grid2">
+          <p class="do">Con trỏ 👆, hover, active rõ. Filter nhiều lựa chọn / tag gỡ được.</p>
+          <p class="dont">Dùng Chip để hiện trạng thái chỉ đọc (đó là Badge). Chip không có phản hồi bấm.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- INPUT -->
+    <section id="input">
+      <h2>Input · Textarea</h2>
+      <div class="demo grid2">
+        <div class="col">
+          <label style="font-size:12px;font-weight:500;color:var(--ink3)">Nhãn ô</label>
+          <input class="inp" placeholder="Nhập…">
+          <input class="inp" style="border-color:#fb7185" placeholder="Lỗi (viền rose-400)">
+          <input class="inp is-disabled" style="background:#f8fafc" placeholder="disabled">
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:500;color:var(--ink3)">Textarea</label>
+          <textarea rows="3" class="inp" style="height:auto;padding:8px 10px;margin-top:4px" placeholder="Enter = xuống dòng (ngoại lệ hợp lệ)"></textarea>
+          <p class="spec">Viền ô nhập <code>slate-300</code>. Focus <code>ring-1 ring-blue-500</code>. Cao <code>h-9</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SELECT -->
+    <section id="select">
+      <h2>Select · Combobox (có tìm kiếm)</h2>
+      <div class="demo grid2">
+        <div><p class="lbl">Select (danh sách ngắn)</p><select class="inp"><option>Riêng (1 máy)</option><option>Gộp (HĐ khung)</option></select></div>
+        <div>
+          <p class="lbl">Combobox search (danh sách lớn ~900)</p>
+          <div style="position:relative"><input class="inp" style="padding-right:30px" value="Cụm KT Hà Nội…" readonly><span style="position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--mute)">▾</span></div>
+          <p class="spec">Bàn phím: <code>useComboboxKeys</code> — ↓/↑, Tab chọn, <b>KHÔNG Enter</b>. List lớn phải <code>ClusterCombobox</code>, không dùng <code>&lt;select&gt;</code> dài.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SEARCH -->
+    <section id="search">
+      <h2>SearchInput (ô lọc)</h2>
+      <div class="demo">
+        <div style="position:relative;max-width:260px">
+          <span style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--mute)">🔍</span>
+          <input class="inp" style="padding-left:32px;padding-right:28px" placeholder="Tìm tên / mã…">
+          <span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);color:var(--mute);cursor:pointer">✕</span>
+        </div>
+        <p class="spec" style="margin-top:12px">LUÔN dùng <code>SearchInput</code> cho ô lọc (ref-guard chống "trôi chữ" + debounce 200ms). Khớp không dấu <code>normVi</code>. List lớn kèm <code>useDeferredValue</code>. <b>KHÔNG</b> nối state lọc thẳng vào <code>&lt;input&gt;</code>.</p>
+      </div>
+    </section>
+
+    <!-- DATE -->
+    <section id="date">
+      <h2>Ngày · Tiền</h2>
+      <div class="demo grid2">
+        <div>
+          <p class="lbl">Ngày — luôn DD/MM/YYYY</p>
+          <div style="display:flex;align-items:center;gap:8px;height:36px;width:160px;border-radius:6px;border:1px solid var(--line-in);background:#fff;padding:0 10px;font-size:12px;color:var(--ink2)">23/12/2026 <span style="margin-left:auto;color:var(--mute)">📅</span></div>
+          <p class="spec">Ô chọn <code>DateField</code> · khoảng <code>DateRangeField</code> · tháng <code>MonthField</code>. Read-only <code>fmtDate</code>. <b>KHÔNG</b> <code>&lt;input type="date"&gt;</code> trần (hiện mm/dd theo locale).</p>
+        </div>
+        <div>
+          <p class="lbl">Tiền — phân tách nghìn dấu chấm</p>
+          <div style="font-size:14px;color:var(--ink);font-weight:500">2.340.000 <span style="color:var(--mute);font-weight:400">đ</span> · VAT 8%</div>
+          <div style="font-size:14px;color:var(--ink2)">Đơn giá lẻ: 2.166.666,67 đ</div>
+          <p class="spec"><code>fmtMoney</code> (#.###) / <code>fmtMoneyDec</code> (thập phân ","). <b>KHÔNG</b> chấm cho Số phiếu/mã máy/mã hàng/số HĐ.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TOGGLE -->
+    <section id="toggle">
+      <h2>Checkbox · Radio · Toggle</h2>
+      <div class="demo">
+        <div class="row" style="gap:24px">
+          <label class="row" style="gap:6px;font-size:12px;color:var(--ink2)"><input type="checkbox" checked style="accent-color:var(--accent);width:14px;height:14px">Chữ ký Word</label>
+          <label class="row" style="gap:6px;font-size:12px;color:var(--ink2)"><input type="radio" name="r" checked style="accent-color:var(--accent)">Riêng</label>
+          <label class="row" style="gap:6px;font-size:12px;color:var(--ink2)"><input type="radio" name="r" style="accent-color:var(--accent)">Gộp</label>
+          <span class="row" style="gap:8px;font-size:12px;color:var(--ink2)">Online <span style="position:relative;display:inline-block;width:36px;height:20px;border-radius:9999px;background:var(--accent)"><span style="position:absolute;top:2px;right:2px;width:16px;height:16px;border-radius:9999px;background:#fff"></span></span></span>
+        </div>
+        <p class="spec" style="margin-top:12px"><code>accent-blue-600</code> cho checkbox/radio. Toggle cho bật/tắt tức thì.</p>
+      </div>
+    </section>
+
+    <!-- TABS -->
+    <section id="tabs">
+      <h2>Tabs</h2>
+      <div class="demo col" style="gap:20px">
+        <div>
+          <p class="lbl">Tab module (underline) — điều khiển kèm (Kỳ) căn phải cùng hàng</p>
+          <div style="display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)">
+            <div style="display:flex;gap:4px">
+              <button class="btn" style="border-radius:0;height:auto;padding:8px 16px;font-size:14px;font-weight:600;color:#1d4ed8;border-bottom:2px solid var(--accent)">Chốt counter</button>
+              <button class="btn" style="border-radius:0;height:auto;padding:8px 16px;font-size:14px;color:var(--ink3);border-bottom:2px solid transparent">Bảng kê &amp; Đẩy HĐ</button>
+              <button class="btn" style="border-radius:0;height:auto;padding:8px 16px;font-size:14px;color:var(--ink3);border-bottom:2px solid transparent">Danh sách máy</button>
+            </div>
+            <label class="row" style="margin-left:auto;gap:6px;font-size:12px;font-weight:500;color:var(--ink2);padding-bottom:6px"><span>Kỳ</span><span style="height:32px;padding:0 10px;display:inline-flex;align-items:center;border-radius:6px;border:1px solid var(--line-in);background:#fff;font-size:12px">Tháng 12 / 2026 ▾</span></label>
+          </div>
+        </div>
+        <div>
+          <p class="lbl">Tab cháu "Kiểu A" — thanh trên nền xám, nội dung thẻ trắng</p>
+          <div style="display:inline-flex;gap:4px;background:#f1f5f9;padding:4px;border-radius:8px 8px 0 0">
+            <button class="btn" style="height:28px;padding:0 12px;font-size:12px;font-weight:600;background:#fff;color:#1d4ed8;box-shadow:0 1px 2px rgba(0,0,0,.05)">Máy thuê</button>
+            <button class="btn" style="height:28px;padding:0 12px;font-size:12px;color:var(--ink3)">Vật tư tiêu hao</button>
+            <button class="btn" style="height:28px;padding:0 12px;font-size:12px;color:var(--ink3)">Cảnh báo vật tư</button>
+          </div>
+        </div>
+        <p class="spec">State tab lấy local làm nguồn chân lý (click đổi ngay); URL <code>?tab=</code> đồng bộ phụ.</p>
+      </div>
+    </section>
+
+    <!-- TABLE -->
+    <section id="table">
+      <h2>Table · List</h2>
+      <p class="spec">Khung <code>ListFrame</code> (1 thẻ trắng bọc toolbar + nội dung). <b>Sort cột BẮT BUỘC</b> (bấm tiêu đề). Phân trang <code>usePaged</code>.</p>
+      <div class="demo" style="padding:0;overflow:hidden">
+        <div class="row" style="padding:12px">
+          <div style="position:relative;width:220px"><span style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--mute)">🔍</span><input class="inp" style="padding-left:32px" placeholder="Tìm…"></div>
+          <select class="inp" style="width:auto"><option>Trạng thái: Tất cả</option></select>
+          <button class="btn md btn-outline" style="margin-left:auto;width:36px;height:36px;padding:0">⟳</button>
+        </div>
+        <table style="border-top:1px solid #f1f5f9">
+          <thead style="background:#f8fafc;border-bottom:1px solid var(--line)">
+            <tr style="text-align:left;color:var(--ink3);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em">
+              <th style="padding:10px 12px;cursor:pointer">Đối tượng ↕</th><th style="padding:10px 12px">Loại</th><th style="padding:10px 12px;text-align:right">Sau VAT</th><th style="padding:10px 12px">Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody style="font-size:12.25px">
+            <tr style="border-top:1px solid #f1f5f9"><td style="padding:10px 12px;font-weight:500">Công ty TNHH Ánh Sao<div style="color:var(--mute);font-size:10.5px">36050</div></td><td style="padding:10px 12px"><span class="pill" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">Riêng</span></td><td style="padding:10px 12px;text-align:right;font-weight:500">5.440.284</td><td style="padding:10px 12px"><span class="pill" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0">Đã lên HĐ</span></td></tr>
+            <tr style="border-top:1px solid #f1f5f9"><td style="padding:10px 12px;font-weight:500">CQ Australia<div style="color:var(--mute);font-size:10.5px">35984</div></td><td style="padding:10px 12px"><span class="pill" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">Riêng</span></td><td style="padding:10px 12px;text-align:right;font-weight:500">2.165.184</td><td style="padding:10px 12px"><span class="pill" style="background:#fffbeb;color:#b45309;border-color:#fde68a">Đang xử lý</span></td></tr>
+          </tbody>
+        </table>
+        <div style="padding:8px 12px;border-top:1px solid #f1f5f9;background:rgba(248,250,252,.4);color:var(--ink3);font-size:11px">2 / 2 bảng kê · ‹ 1 ›</div>
+      </div>
+    </section>
+
+    <!-- STAT -->
+    <section id="stat">
+      <h2>StatCard (KPI)</h2>
+      <p class="spec">Dải KPI ngang gọn (~42px), đặt NGOÀI ListFrame, phía trên. <code>StatRow</code> + <code>StatCard</code>.</p>
+      <div class="demo" style="padding:0">
+        <div style="background:#fff;border-radius:8px;border:1px solid var(--line);display:flex;flex-wrap:wrap;overflow:hidden">
+          <div style="flex:1;min-width:165px;padding:8px 12px;display:flex;align-items:center;gap:10px;border-right:1px solid var(--line)"><div style="width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:#eff6ff;color:#2563eb">▦</div><div><div style="color:var(--ink3);font-size:10.5px;text-transform:uppercase">Tổng phiếu</div><div style="font-size:16px;font-weight:700;color:#2563eb;line-height:1">1.284</div></div></div>
+          <div style="flex:1;min-width:165px;padding:8px 12px;display:flex;align-items:center;gap:10px;border-right:1px solid var(--line)"><div style="width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:#fffbeb;color:#d97706">⧗</div><div><div style="color:var(--ink3);font-size:10.5px;text-transform:uppercase">Chờ xử lý</div><div style="font-size:16px;font-weight:700;color:#d97706;line-height:1">37</div></div></div>
+          <div style="flex:1;min-width:165px;padding:8px 12px;display:flex;align-items:center;gap:10px"><div style="width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:#ecfdf5;color:#059669">✓</div><div><div style="color:var(--ink3);font-size:10.5px;text-transform:uppercase">Hoàn thành</div><div style="font-size:16px;font-weight:700;color:#047857;line-height:1">1.247</div></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CARD -->
+    <section id="card">
+      <h2>Card · Panel</h2>
+      <div class="demo grid2">
+        <div style="background:#fff;border-radius:12px;border:1px solid var(--line);padding:16px"><div style="font-size:14px;font-weight:600;margin-bottom:4px">Tiêu đề thẻ</div><p class="spec">Thẻ chuẩn: <code>bg-white rounded-xl border-slate-200 p-4</code>. Khối rời cách <code>space-y-4</code>.</p></div>
+        <div style="background:rgba(248,250,252,.6);border-radius:8px;border:1px solid var(--line);padding:12px"><div style="font-size:12px;font-weight:500;color:var(--ink2);margin-bottom:4px">Panel phụ (nền nhạt)</div><p class="spec">Panel lồng/nhấn nhẹ: nền <code>slate-50/40</code>, <code>rounded-lg</code>.</p></div>
+      </div>
+    </section>
+
+    <!-- MODAL -->
+    <section id="modal">
+      <h2>Modal · Confirm</h2>
+      <p class="spec">Form nhập liệu: đóng CHỈ bằng ✕/Hủy (overlay KHÔNG đóng). Confirm/detail: đóng nền được. <b>KHÔNG</b> <code>window.confirm</code> → dùng <code>useConfirm</code>.</p>
+      <div class="demo row" style="gap:20px;background:#e2e8f0;align-items:flex-start">
+        <div style="background:#fff;border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,.14);width:280px;overflow:hidden">
+          <div style="padding:12px 20px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between"><span style="font-size:14px;font-weight:600">Form nhập liệu</span><span style="color:var(--mute);cursor:pointer">✕</span></div>
+          <div style="padding:20px"><input class="inp" placeholder="Trường…"></div>
+          <div style="background:#f8fafc;padding:16px;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid #f1f5f9"><button class="btn lg btn-outline">Hủy</button><button class="btn lg btn-primary">Lưu</button></div>
+        </div>
+        <div style="background:#fff;border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,.14);width:280px;overflow:hidden">
+          <div style="padding:20px"><div style="font-size:16px;font-weight:600;color:#e11d48;display:flex;align-items:center;gap:8px">🗑 Xóa đơn</div><p style="font-size:14px;color:var(--ink2);margin:8px 0 0">Hành động không hoàn tác.</p></div>
+          <div style="background:#f8fafc;padding:16px;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid #f1f5f9"><button class="btn lg btn-outline">Đóng</button><button class="btn lg btn-danger">Xác nhận xóa</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TOAST -->
+    <section id="toast">
+      <h2>Toast · Alert / Banner</h2>
+      <div class="demo col">
+        <p class="lbl">Toast (useToast)</p>
+        <div class="row">
+          <span style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:500;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0">✓ Đã lưu dữ liệu.</span>
+          <span style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:500;background:#fff1f2;color:#9f1239;border:1px solid #fecdd3">✕ Lỗi kết nối!</span>
+        </div>
+        <p class="lbl" style="margin-top:8px">Alert/Banner inline</p>
+        <div style="border-radius:12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;padding:12px;font-size:12px">⚠ 10 máy cần lấy counter kỳ này — 3 sắp đến hạn.</div>
+      </div>
+    </section>
+
+    <!-- MENU -->
+    <section id="menu">
+      <h2>Dropdown · Tooltip</h2>
+      <div class="demo row" style="gap:32px;align-items:flex-start">
+        <div>
+          <p class="lbl">Dropdown menu</p>
+          <div style="width:176px;background:#fff;border-radius:8px;border:1px solid var(--line);box-shadow:0 4px 10px rgba(0,0,0,.08);padding:4px 0;font-size:14px;color:var(--ink2)">
+            <div style="padding:6px 12px;cursor:pointer">Xem chi tiết</div>
+            <div style="padding:6px 12px;cursor:pointer">Tải Word</div>
+            <div style="padding:6px 12px;cursor:pointer;color:#e11d48">Xóa</div>
+          </div>
+          <p class="spec">Trong bảng/modal có <code>overflow</code>: LUÔN <code>position:fixed</code> bám rect (tránh bị cắt).</p>
+        </div>
+        <div><p class="lbl">Tooltip</p><span style="display:inline-block;background:#1e293b;color:#fff;font-size:11px;padding:4px 8px;border-radius:6px">Đồng bộ từ Kanban</span></div>
+      </div>
+    </section>
+
+    <!-- EMPTY -->
+    <section id="empty">
+      <h2>Empty state · Loading</h2>
+      <div class="demo grid3">
+        <div style="border-radius:12px;border:1px solid var(--line);padding:20px;text-align:center;font-size:14px;color:var(--mute)">Không có đơn nào khớp bộ lọc.</div>
+        <div style="border-radius:12px;border:1px solid var(--line);padding:20px;text-align:center;font-size:14px;color:var(--mute)"><span class="spinner blue" style="width:20px;height:20px;margin-bottom:6px"></span><div>Đang tải…</div></div>
+        <div style="border-radius:12px;border:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:8px"><div class="skel"></div><div class="skel" style="width:66%"></div><div class="skel" style="width:50%"></div></div>
+      </div>
+      <p class="spec">Empty: chữ <code>slate-400</code> giữa thẻ. Loading: spinner xanh + "Đang tải…" (hoặc <code>TableLoading</code>/<code>BoxLoading</code>).</p>
+    </section>
+
+    <!-- NUMBER BADGE -->
+    <section id="numbadge">
+      <h2>Number badge (chuông / tab)</h2>
+      <div class="demo row" style="gap:28px">
+        <span style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:#fff">🔔<span style="position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;border-radius:9999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">140</span></span>
+        <span class="row" style="gap:6px;font-size:14px;color:var(--ink2)">Chốt counter <span style="min-width:18px;height:18px;padding:0 4px;border-radius:9999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">10</span></span>
+      </div>
+      <p class="spec">Đếm cảnh báo: pill đỏ <code>bg-red-500 text-white</code>, nhỏ, trên chuông/tab. Chỉ hiện khi &gt; 0.</p>
+    </section>
+
+    <!-- PATTERNS -->
+    <section id="patterns">
+      <h2>Patterns</h2>
+      <div class="demo grid2" style="gap:6px 32px">
+        <p class="spec"><b>Toolbar:</b> lọc/tìm bên TRÁI · nút hành động bên PHẢI (<code>ml-auto</code>).</p>
+        <p class="spec"><b>Async feedback:</b> nút import/xuất/lưu/đồng bộ → đổi chữ "Đang…" + spinner + chặn click.</p>
+        <p class="spec"><b>Bulk import:</b> xem trước DIFF (TẠO MỚI/CẬP NHẬT/KHÔNG ĐỔI/LỖI) trong modal giữa màn, chặn mẻ lỗi.</p>
+        <p class="spec"><b>Export:</b> nút phụ; chỉ xuất dữ liệu ĐANG lọc; CSV ghi BOM UTF-8 (<code>\uFEFF</code>).</p>
+        <p class="spec"><b>Bàn phím:</b> KHÔNG Enter/Esc (<code>NoKeyShortcuts</code>). Ngoại lệ: textarea, gõ tiếng Việt, <code>data-allow-enter</code> (chat AI, đăng nhập).</p>
+        <p class="spec"><b>Responsive:</b> <code>/qlkt</code> desktop; <code>/m</code> &amp; <code>/ktv</code> là surface mobile riêng.</p>
+      </div>
+    </section>
+
+    <!-- GOV -->
+    <section id="gov">
+      <h2>Quản trị (Governance)</h2>
+      <div class="demo col" style="gap:6px">
+        <p class="spec">• <b>Đồng nhất toàn app:</b> đổi qua component/token dùng chung, KHÔNG vá lẻ. Sửa 1 chỗ = áp mọi nơi.</p>
+        <p class="spec">• <b>Thêm component mới:</b> bổ sung vào <code>src/ui/*</code> (hoặc <code>src/components/*</code>), ghi vào trang này, rồi mọi màn dùng chung.</p>
+        <p class="spec">• <b>Checklist review UI</b> mỗi màn mới/sửa: Button 3 cấp đúng · Badge pill (không nhầm Chip) · SearchInput cho ô lọc · DateField cho ngày · fmtMoney cho tiền · sort cột · modal form đóng đúng cách · không phím tắt · toolbar lọc-trái/nút-phải · async feedback.</p>
+        <p class="spec">• Khi code lệch trang này → tin code (nguồn chân lý), rồi cập nhật lại trang.</p>
+      </div>
+    </section>
+
+    <p class="t2" style="color:var(--mute);text-align:center;padding:16px 0">Design System App Sổ công tác — cập nhật cùng codebase. Mở file này để đối chiếu khi soi/sửa UI.</p>
+  </main>
+</div>
+</body>
+</html>

@@ -999,6 +999,7 @@ export default function KtvMobileWeb() {
                           <button type="button" className="h-9 px-3 rounded-lg border border-slate-200 text-slate-600 text-xs font-medium flex items-center gap-1.5 hover:bg-slate-50">
                             <Calendar className="w-4 h-4" /> Chọn ngày
                           </button>
+                          {/* ui-check-ignore: native date chỉ là trigger opacity-0 (không lộ locale); hiển thị dùng formatDate DD/MM/YYYY */}
                           <input
                             type="date"
                             max={vnTodayStr}
