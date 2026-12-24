@@ -8,6 +8,7 @@ import {
   generateAgentKey,
   generatePairingCode,
   parseCrExcludedMachines,
+  parseCrOnDemandLimits,
   parseCrSchedule,
   scheduleFromChotSo,
 } from '@/lib/counter-reader'
@@ -228,8 +229,10 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Trạm Agent không tồn tại hoặc đã bị thu hồi.' }, { status: 404 })
       }
 
-      const ON_DEMAND_COOLDOWN_MS = 30 * 60 * 1000
-      const ON_DEMAND_KTV_DAILY_LIMIT = 10
+      const cfg = await getCauHinh()
+      const limits = parseCrOnDemandLimits(cfg.cr_on_demand_limits)
+      const cooldownMs = limits.cooldownMinutes * 60 * 1000
+      const ktvDailyLimit = limits.ktvDailyLimit
       const ON_DEMAND_AUDIT_ACTION = 'Gửi lệnh Đọc counter ngay'
       const nowMs = Date.now()
       const nowIso = new Date(nowMs).toISOString()
@@ -246,12 +249,12 @@ export async function POST(request: Request) {
           }
         }
 
-        // (b) Cooldown 30 phút sau lần đồng bộ gần nhất của trạm
-        if (agent.last_sync_at) {
+        // (b) Cooldown theo cấu hình sau lần đồng bộ gần nhất của trạm (0 = tắt)
+        if (cooldownMs > 0 && agent.last_sync_at) {
           const syncMs = new Date(String(agent.last_sync_at)).getTime()
           const diff = nowMs - syncMs
-          if (Number.isFinite(syncMs) && diff >= 0 && diff < ON_DEMAND_COOLDOWN_MS) {
-            const waitMin = Math.max(1, Math.ceil((ON_DEMAND_COOLDOWN_MS - diff) / 60000))
+          if (Number.isFinite(syncMs) && diff >= 0 && diff < cooldownMs) {
+            const waitMin = Math.max(1, Math.ceil((cooldownMs - diff) / 60000))
             return NextResponse.json(
               { error: `Trạm này vừa cập nhật số cách đây không lâu. Vui lòng chờ thêm ${waitMin} phút.` },
               { status: 429 }
@@ -259,8 +262,8 @@ export async function POST(request: Request) {
           }
         }
 
-        // (c) Hạn mức tối đa 10 lượt/ngày (theo giờ VN) cho KTV
-        if (auth.session.role === 'ktv') {
+        // (c) Hạn mức lượt/ngày (theo giờ VN) cho KTV (0 = không giới hạn)
+        if (auth.session.role === 'ktv' && ktvDailyLimit > 0) {
           const vnDateStr = new Date(nowMs + 7 * 3600 * 1000).toISOString().slice(0, 10)
           const vnDayStartIso = new Date(`${vnDateStr}T00:00:00+07:00`).toISOString()
           const { count, error: cntErr } = await supabaseAdmin
@@ -270,10 +273,10 @@ export async function POST(request: Request) {
             .eq('action', ON_DEMAND_AUDIT_ACTION)
             .gte('created_at', vnDayStartIso)
           if (cntErr) throw cntErr
-          if ((count || 0) >= ON_DEMAND_KTV_DAILY_LIMIT) {
+          if ((count || 0) >= ktvDailyLimit) {
             return NextResponse.json(
               {
-                error: `Bạn đã dùng hết hạn mức ${ON_DEMAND_KTV_DAILY_LIMIT} lượt Đọc ngay trong hôm nay. Liên hệ Admin nếu cần hỗ trợ thêm.`,
+                error: `Bạn đã dùng hết hạn mức ${ktvDailyLimit} lượt Đọc ngay trong hôm nay. Liên hệ Admin nếu cần hỗ trợ thêm.`,
               },
               { status: 429 }
             )

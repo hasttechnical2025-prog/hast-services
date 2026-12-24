@@ -841,7 +841,15 @@ export function MobileCounterView() {
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
               Agent trên máy khách sẽ tự quét counter trong vòng tối đa 15 phút.
-              {isKtv ? ' (Hồi chiêu 30 phút/trạm · tối đa 10 lượt/ngày)' : ''}
+              {isKtv &&
+                (() => {
+                  const cd = me?.onDemandLimits?.cooldownMinutes ?? 30
+                  const dl = me?.onDemandLimits?.ktvDailyLimit ?? 10
+                  const parts: string[] = []
+                  if (cd > 0) parts.push(`Hồi chiêu ${cd} phút/trạm`)
+                  if (dl > 0) parts.push(`tối đa ${dl} lượt/ngày`)
+                  return parts.length > 0 ? ` (${parts.join(' · ')})` : ''
+                })()}
             </p>
             <div className="flex gap-2 pt-1">
               <Button

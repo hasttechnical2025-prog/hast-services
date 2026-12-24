@@ -1,16 +1,18 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
-import { ShieldAlert, Save, RotateCcw, Lock } from 'lucide-react'
+import { ShieldAlert, Save, RotateCcw, Lock, Timer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { Badge, useToast } from '@/ui'
 import {
   CR_CONFIGURABLE_ROLES,
   CR_PERMISSION_ROWS,
+  DEFAULT_CR_ON_DEMAND_LIMITS,
   DEFAULT_CR_PERMISSIONS,
   KTV_ENABLED_CR_DEFAULTS,
   type CrConfigurableRole,
+  type CrOnDemandLimits,
   type CrPermKey,
   type CrPermMap,
 } from '@/lib/counter-reader'
@@ -22,6 +24,7 @@ function SystemPermissionsContent() {
   const { confirm, confirmNode } = useConfirm()
 
   const [perms, setPerms] = useState<Record<'admin' | CrConfigurableRole, CrPermMap>>(DEFAULT_CR_PERMISSIONS)
+  const [limits, setLimits] = useState<CrOnDemandLimits>(DEFAULT_CR_ON_DEMAND_LIMITS)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
@@ -34,6 +37,7 @@ function SystemPermissionsContent() {
       .then((r) => r.json())
       .then((j) => {
         if (j.data?.permissions) setPerms(j.data.permissions)
+        if (j.data?.onDemandLimits) setLimits(j.data.onDemandLimits)
       })
       .finally(() => setLoading(false))
   }, [me?.user.role])
@@ -67,11 +71,15 @@ function SystemPermissionsContent() {
             staff: perms.staff,
             ktv: perms.ktv,
           },
+          onDemandLimits: {
+            cooldownMinutes: Math.max(0, Math.min(1440, Math.trunc(Number(limits.cooldownMinutes) || 0))),
+            ktvDailyLimit: Math.max(0, Math.min(500, Math.trunc(Number(limits.ktvDailyLimit) || 0))),
+          },
         }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Lỗi lưu phân quyền')
-      notify('success', 'Đã lưu bảng phân quyền Counter Reader (áp dụng ngay trên cả PC và Mobile).')
+      if (!res.ok) throw new Error(json.error || 'Lỗi lưu cấu hình')
+      notify('success', 'Đã lưu phân quyền & giới hạn Đọc ngay (áp dụng tức thì trên cả PC và Mobile).')
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu')
     } finally {
@@ -81,7 +89,7 @@ function SystemPermissionsContent() {
 
   const handleReset = async () => {
     const ok = await confirm(
-      'Khôi phục phân quyền mặc định?\n\nĐưa toàn bộ quyền của Tech Admin, Staff và KTV về cấu hình mặc định.',
+      'Khôi phục phân quyền & giới hạn mặc định?\n\nĐưa quyền của Tech Admin, Staff, KTV và giới hạn Đọc ngay (30 phút · 10 lượt/ngày) về mặc định.',
       { confirmLabel: 'Khôi phục', danger: false }
     )
     if (!ok) return
@@ -91,7 +99,8 @@ function SystemPermissionsContent() {
       staff: { ...DEFAULT_CR_PERMISSIONS.staff },
       ktv: { ...KTV_ENABLED_CR_DEFAULTS },
     })
-    notify('success', 'Đã đặt lại mặc định — bấm Lưu phân quyền để ghi xuống DB.')
+    setLimits({ ...DEFAULT_CR_ON_DEMAND_LIMITS })
+    notify('success', 'Đã đặt lại mặc định — bấm Lưu cấu hình để ghi xuống DB.')
   }
 
   return (
@@ -108,13 +117,13 @@ function SystemPermissionsContent() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={handleReset}>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={handleReset}>
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Mặc định</span>
             </Button>
-            <Button size="sm" disabled={saving || loading} onClick={handleSave}>
+            <Button size="sm" className="gap-1.5" disabled={saving || loading} onClick={handleSave}>
               <Save className="w-3.5 h-3.5" />
-              <span>{saving ? 'Đang lưu…' : 'Lưu phân quyền'}</span>
+              <span>{saving ? 'Đang lưu…' : 'Lưu cấu hình'}</span>
             </Button>
           </div>
         </div>
@@ -165,6 +174,64 @@ function SystemPermissionsContent() {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Giới hạn nút Đọc ngay cho KTV & vai trò ngoài Admin */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-3.5 border-b border-slate-100 flex items-center gap-2">
+          <Timer className="w-4 h-4 text-blue-600 shrink-0" />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Giới hạn nút &ldquo;Đọc ngay&rdquo; (chống bấm liên tục)</h2>
+            <p className="t2 text-slate-500">
+              Áp dụng cho <strong>KTV</strong> và các vai trò ngoài Admin. Quản trị viên (Admin) luôn bỏ qua giới hạn này để test bất kỳ lúc nào.
+            </p>
+          </div>
+        </div>
+        <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1">
+            <label className="block text-xs font-medium text-slate-700">
+              Thời gian chờ giữa 2 lần Đọc ngay / trạm (phút)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                max={1440}
+                value={limits.cooldownMinutes}
+                onChange={(e) =>
+                  setLimits((prev) => ({
+                    ...prev,
+                    cooldownMinutes: Math.max(0, Math.min(1440, Math.trunc(Number(e.target.value) || 0))),
+                  }))
+                }
+                className="h-9 w-28 px-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 tabular-nums outline-none focus:border-blue-500"
+              />
+              <span className="t2 text-slate-500">phút · đặt <strong>0</strong> để tắt thời gian chờ (mặc định 30)</span>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-medium text-slate-700">
+              Số lượt Đọc ngay tối đa / ngày / KTV
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                max={500}
+                value={limits.ktvDailyLimit}
+                onChange={(e) =>
+                  setLimits((prev) => ({
+                    ...prev,
+                    ktvDailyLimit: Math.max(0, Math.min(500, Math.trunc(Number(e.target.value) || 0))),
+                  }))
+                }
+                className="h-9 w-28 px-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 tabular-nums outline-none focus:border-blue-500"
+              />
+              <span className="t2 text-slate-500">lượt/ngày · đặt <strong>0</strong> để không giới hạn (mặc định 10)</span>
+            </div>
+          </div>
         </div>
       </div>
     </>

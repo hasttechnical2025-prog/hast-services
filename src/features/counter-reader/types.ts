@@ -1,4 +1,4 @@
-import type { CrPermMap, CrSchedule } from '@/lib/counter-reader'
+import type { CrOnDemandLimits, CrPermMap, CrSchedule } from '@/lib/counter-reader'
 
 export interface CrSessionUser {
   id: string
@@ -10,6 +10,7 @@ export interface CrMeData {
   user: CrSessionUser
   permissions: CrPermMap
   unresolvedAlerts: number
+  onDemandLimits?: CrOnDemandLimits
 }
 
 export interface CrPrinterRow {

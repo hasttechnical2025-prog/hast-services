@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getCauHinh, clearCauHinhCache } from '@/lib/config'
 import { requireCrAuth, getCrTelegramConfig, sendCrTelegram } from '@/lib/counter-reader-server'
 import { logAudit } from '@/lib/audit'
-import { escapeHtml, resolveAllCrPermissions } from '@/lib/counter-reader'
+import { escapeHtml, parseCrOnDemandLimits, resolveAllCrPermissions } from '@/lib/counter-reader'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -16,11 +16,13 @@ export async function GET() {
     const cfg = await getCauHinh()
     const telegram = await getCrTelegramConfig()
     const permissions = resolveAllCrPermissions(cfg.cr_role_permissions)
+    const onDemandLimits = parseCrOnDemandLimits(cfg.cr_on_demand_limits)
 
     return NextResponse.json({
       data: {
         telegram,
         permissions,
+        onDemandLimits,
         botConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
         defaultGroupId:
           process.env.TELEGRAM_GROUP_CHAT_ID ||
@@ -45,6 +47,7 @@ export async function PUT(request: Request) {
     const body = (await request.json()) as {
       telegram?: Record<string, unknown>
       permissions?: Record<string, Record<string, boolean>>
+      onDemandLimits?: { cooldownMinutes?: number; ktvDailyLimit?: number }
     }
 
     const upserts: Array<{ khoa: string; gia_tri: string }> = []
@@ -64,6 +67,13 @@ export async function PUT(request: Request) {
       upserts.push({
         khoa: 'cr_role_permissions',
         gia_tri: JSON.stringify(body.permissions),
+      })
+    }
+    if (body.onDemandLimits) {
+      const clean = parseCrOnDemandLimits(JSON.stringify(body.onDemandLimits))
+      upserts.push({
+        khoa: 'cr_on_demand_limits',
+        gia_tri: JSON.stringify(clean),
       })
     }
 

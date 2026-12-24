@@ -155,6 +155,35 @@ export const KTV_ENABLED_CR_DEFAULTS: CrPermMap = {
   configSystem: false,
 }
 
+export interface CrOnDemandLimits {
+  cooldownMinutes: number // 0 = tắt chờ, mặc định 30 (tối đa 1440 = 24h)
+  ktvDailyLimit: number // 0 = không giới hạn, mặc định 10 (tối đa 500)
+}
+
+export const DEFAULT_CR_ON_DEMAND_LIMITS: CrOnDemandLimits = {
+  cooldownMinutes: 30,
+  ktvDailyLimit: 10,
+}
+
+export function parseCrOnDemandLimits(raw: string | undefined | null): CrOnDemandLimits {
+  if (!raw) return { ...DEFAULT_CR_ON_DEMAND_LIMITS }
+  try {
+    const obj = JSON.parse(raw) as Record<string, unknown>
+    const cRaw = Number(obj.cooldownMinutes)
+    const dRaw = Number(obj.ktvDailyLimit)
+    return {
+      cooldownMinutes: Number.isFinite(cRaw)
+        ? Math.max(0, Math.min(1440, Math.trunc(cRaw)))
+        : DEFAULT_CR_ON_DEMAND_LIMITS.cooldownMinutes,
+      ktvDailyLimit: Number.isFinite(dRaw)
+        ? Math.max(0, Math.min(500, Math.trunc(dRaw)))
+        : DEFAULT_CR_ON_DEMAND_LIMITS.ktvDailyLimit,
+    }
+  } catch {
+    return { ...DEFAULT_CR_ON_DEMAND_LIMITS }
+  }
+}
+
 export interface CrTelegramConfig {
   enabled: boolean
   chatId: string
