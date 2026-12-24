@@ -192,15 +192,24 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
     refreshMe()
   }, [refreshMe])
 
+  // KTV chỉ sử dụng giao diện Mobile (/counter/m); nếu gõ trực tiếp link PC thì tự chuyển về /counter/m
+  useEffect(() => {
+    if (me?.user.role === 'ktv') {
+      router.replace('/counter/m')
+    }
+  }, [me, router])
+
   // Prefetch dashboard once user is authorized so every tab opens immediately
   useEffect(() => {
-    if (me && (me.user.role === 'admin' || me.permissions.viewCounters) && !dashboard) {
+    if (me && me.user.role !== 'ktv' && (me.user.role === 'admin' || me.permissions.viewCounters) && !dashboard) {
       loadDashboard({ silent: false })
     }
   }, [me, dashboard, loadDashboard])
 
   // Realtime broadcast: tự cập nhật ngay khi KTV cài đặt, Agent đẩy số hoặc Office thao tác
-  const canListenRealtime = Boolean(me && (me.user.role === 'admin' || me.permissions.viewCounters))
+  const canListenRealtime = Boolean(
+    me && me.user.role !== 'ktv' && (me.user.role === 'admin' || me.permissions.viewCounters)
+  )
   useRealtimeRefetch(
     COUNTER_TOPIC,
     DATA_EVENT,
@@ -250,9 +259,17 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
     )
   }
 
+  if (me.user.role === 'ktv') {
+    return (
+      <div className="h-[100dvh] flex items-center justify-center bg-slate-200 text-slate-500 text-sm">
+        Đang chuyển sang giao diện Mobile…
+      </div>
+    )
+  }
+
   const isAdmin = me.user.role === 'admin'
   if (!isAdmin && !me.permissions.viewCounters) {
-    const fallbackHref = me.user.role === 'ktv' ? '/ktv' : '/qlkt'
+    const fallbackHref = '/qlkt'
     return (
       <div className="h-[100dvh] flex items-center justify-center bg-slate-200 p-4">
         <div className="max-w-sm w-full bg-white rounded-xl border border-slate-200 p-6 text-center space-y-3 shadow-sm">
