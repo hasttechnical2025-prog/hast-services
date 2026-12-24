@@ -71,6 +71,8 @@ export function MobileCounterView() {
     | null
   >(null)
   const [generatingOtp, setGeneratingOtp] = useState(false)
+  const [confirmOnDemand, setConfirmOnDemand] = useState<CrAgentRow | null>(null)
+  const [sendingOnDemand, setSendingOnDemand] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
 
   const loadAll = useCallback(async () => {
@@ -184,13 +186,29 @@ export function MobileCounterView() {
     }
   }
 
-  const handleOnDemand = async (a: CrAgentRow) => {
-    const res = await fetch('/api/counter/agents', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'on_demand', agentId: a.id }),
-    })
-    if (res.ok) notify('success', `Đã gửi lệnh đọc ngay tới ${a.customerCode}.`)
+  const executeConfirmedOnDemand = async () => {
+    if (!confirmOnDemand || sendingOnDemand) return
+    setSendingOnDemand(true)
+    try {
+      const target = confirmOnDemand
+      const res = await fetch('/api/counter/agents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'on_demand', agentId: target.id }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        notify('error', j.error || 'Không gửi được lệnh Đọc ngay')
+        return
+      }
+      setConfirmOnDemand(null)
+      notify('success', `Đã gửi lệnh đọc ngay tới ${target.customerCode} (tối đa 15 phút sẽ cập nhật).`)
+      await loadAll()
+    } catch {
+      notify('error', 'Lỗi kết nối khi gửi lệnh Đọc ngay')
+    } finally {
+      setSendingOnDemand(false)
+    }
   }
 
   const handleResolveAlert = async (id: string) => {
@@ -331,10 +349,25 @@ export function MobileCounterView() {
                   </Button>
                 )}
                 {showOnDemand && perms?.downloadAgentConfig && a.agentStatus === 'online' && (
-                  <Button variant="outline" className="flex-1 h-10 text-[13px] font-medium gap-1.5" onClick={() => handleOnDemand(a)}>
-                    <Play className="w-4 h-4" />
-                    <span>Đọc ngay</span>
-                  </Button>
+                  a.onDemandRequestedAt && role !== 'admin' ? (
+                    <Button
+                      variant="outline"
+                      disabled
+                      className="flex-1 h-10 text-[12px] font-medium gap-1.5 text-amber-700 border-amber-200 bg-amber-50/70"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Đang chờ đọc…</span>
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      className="flex-1 h-10 text-[13px] font-medium gap-1.5"
+                      onClick={() => setConfirmOnDemand(a)}
+                    >
+                      <Play className="w-4 h-4" />
+                      <span>Đọc ngay</span>
+                    </Button>
+                  )
                 )}
               </div>
             </div>
@@ -559,7 +592,7 @@ export function MobileCounterView() {
           {/* Role-specific tab bodies */}
           {isKtv ? (
             <>
-              {tab === 'primary' && renderAgentsCards(true, false)}
+              {tab === 'primary' && renderAgentsCards(true, true)}
               {tab === 'second' && renderAlertsList()}
               {tab === 'third' && renderPrintersCards(false)}
             </>
@@ -764,6 +797,70 @@ export function MobileCounterView() {
                 onClick={executeConfirmedOtp}
               >
                 {generatingOtp ? 'Đang tạo…' : 'Đúng máy này'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 1-tap Confirmation Modal before sending On-Demand scan (prevents accidental taps) */}
+      {confirmOnDemand && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !sendingOnDemand) setConfirmOnDemand(null)
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xs p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-sm font-semibold text-slate-900">Xác nhận gửi lệnh Đọc ngay</div>
+              <button
+                type="button"
+                disabled={sendingOnDemand}
+                onClick={() => setConfirmOnDemand(null)}
+                className="h-7 w-7 rounded-md hover:bg-slate-100 inline-flex items-center justify-center text-slate-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+              <div>
+                <Badge tone="blue">{confirmOnDemand.customerCode}</Badge>
+              </div>
+              <div className="text-sm font-semibold text-slate-900 leading-snug pt-0.5">
+                {confirmOnDemand.name}
+              </div>
+              {confirmOnDemand.model && (
+                <div className="text-xs text-slate-600">
+                  Model: <strong>{confirmOnDemand.model}</strong>
+                </div>
+              )}
+              <div className="text-xs text-slate-600">
+                Vị trí: <strong>{confirmOnDemand.viTriDatMay || 'Chưa khai vị trí đặt máy'}</strong>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Agent trên máy khách sẽ tự quét counter trong vòng tối đa 15 phút.
+              {isKtv ? ' (Hồi chiêu 30 phút/trạm · tối đa 10 lượt/ngày)' : ''}
+            </p>
+            <div className="flex gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1 h-10 text-xs font-medium"
+                disabled={sendingOnDemand}
+                onClick={() => setConfirmOnDemand(null)}
+              >
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                className="flex-1 h-10 text-xs font-medium gap-1.5"
+                disabled={sendingOnDemand}
+                onClick={executeConfirmedOnDemand}
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>{sendingOnDemand ? 'Đang gửi…' : 'Gửi lệnh đọc'}</span>
               </Button>
             </div>
           </div>

@@ -207,6 +207,10 @@ export async function POST(request: Request) {
     }
 
     // 3. Yêu cầu Agent đọc counter đột xuất ngay
+    //    3 lớp rào chống spam cho non-admin (KTV/Staff):
+    //    (a) Chặn bấm đúp khi trạm đang có lệnh chờ đọc chưa chạy xong
+    //    (b) Cooldown 30 phút/trạm tính từ lần đồng bộ gần nhất
+    //    (c) Hạn mức tối đa 10 lượt/ngày VN đối với role KTV + ghi Audit Log mọi lượt bấm
     if (action === 'on_demand') {
       const auth = await requireCrAuth('downloadAgentConfig')
       if (!auth) return NextResponse.json({ error: 'Không có quyền gửi lệnh đọc đột xuất' }, { status: 401 })
@@ -214,13 +218,77 @@ export async function POST(request: Request) {
       const agentId = String(body.agentId || '').trim()
       if (!agentId) return NextResponse.json({ error: 'Thiếu ID Agent' }, { status: 400 })
 
-      const nowIso = new Date().toISOString()
+      const { data: agent, error: agErr } = await supabaseAdmin
+        .from('soct_cr_agents')
+        .select('id, ma_khach_hang, ten_diem, status, on_demand_requested_at, last_sync_at')
+        .eq('id', agentId)
+        .maybeSingle()
+      if (agErr) throw agErr
+      if (!agent || agent.status !== 'active') {
+        return NextResponse.json({ error: 'Trạm Agent không tồn tại hoặc đã bị thu hồi.' }, { status: 404 })
+      }
+
+      const ON_DEMAND_COOLDOWN_MS = 30 * 60 * 1000
+      const ON_DEMAND_KTV_DAILY_LIMIT = 10
+      const ON_DEMAND_AUDIT_ACTION = 'Gửi lệnh Đọc counter ngay'
+      const nowMs = Date.now()
+      const nowIso = new Date(nowMs).toISOString()
+
+      if (auth.session.role !== 'admin') {
+        // (a) Đang có lệnh treo chờ Agent thực thi (trong vòng 60 phút)
+        if (agent.on_demand_requested_at) {
+          const reqMs = new Date(String(agent.on_demand_requested_at)).getTime()
+          if (Number.isFinite(reqMs) && nowMs - reqMs < 60 * 60 * 1000) {
+            return NextResponse.json(
+              { error: 'Trạm này đang có lệnh chờ Agent đọc (sẽ tự chạy trong vòng tối đa 15 phút).' },
+              { status: 429 }
+            )
+          }
+        }
+
+        // (b) Cooldown 30 phút sau lần đồng bộ gần nhất của trạm
+        if (agent.last_sync_at) {
+          const syncMs = new Date(String(agent.last_sync_at)).getTime()
+          const diff = nowMs - syncMs
+          if (Number.isFinite(syncMs) && diff >= 0 && diff < ON_DEMAND_COOLDOWN_MS) {
+            const waitMin = Math.max(1, Math.ceil((ON_DEMAND_COOLDOWN_MS - diff) / 60000))
+            return NextResponse.json(
+              { error: `Trạm này vừa cập nhật số cách đây không lâu. Vui lòng chờ thêm ${waitMin} phút.` },
+              { status: 429 }
+            )
+          }
+        }
+
+        // (c) Hạn mức tối đa 10 lượt/ngày (theo giờ VN) cho KTV
+        if (auth.session.role === 'ktv') {
+          const vnDateStr = new Date(nowMs + 7 * 3600 * 1000).toISOString().slice(0, 10)
+          const vnDayStartIso = new Date(`${vnDateStr}T00:00:00+07:00`).toISOString()
+          const { count, error: cntErr } = await supabaseAdmin
+            .from('soct_audit_log')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', auth.session.id)
+            .eq('action', ON_DEMAND_AUDIT_ACTION)
+            .gte('created_at', vnDayStartIso)
+          if (cntErr) throw cntErr
+          if ((count || 0) >= ON_DEMAND_KTV_DAILY_LIMIT) {
+            return NextResponse.json(
+              {
+                error: `Bạn đã dùng hết hạn mức ${ON_DEMAND_KTV_DAILY_LIMIT} lượt Đọc ngay trong hôm nay. Liên hệ Admin nếu cần hỗ trợ thêm.`,
+              },
+              { status: 429 }
+            )
+          }
+        }
+      }
+
       const { error } = await supabaseAdmin
         .from('soct_cr_agents')
         .update({ on_demand_requested_at: nowIso })
         .eq('id', agentId)
       if (error) throw error
 
+      await logAudit(auth.session, ON_DEMAND_AUDIT_ACTION, `${agent.ma_khach_hang} · ${agent.ten_diem}`)
+      await broadcastCounterChanged()
       return NextResponse.json({ data: { ok: true, requestedAt: nowIso } })
     }
 
