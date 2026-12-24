@@ -17,32 +17,38 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-24 · agent: GA · nhánh: `main` · đã commit/push (Mig 126 đã chạy trên Supabase, bật Counter Reader theo từng KTV)
+**Cập nhật lần cuối:** 2026-12-24 · agent: GA · nhánh: `main` (từ `37d6259` + doc) · đã verify & push sạch
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Không còn việc dở dang chưa commit.** Đã hoàn tất chuẩn hóa nghiệp vụ, sửa lỗi trắng màn và dọn gọn module Counter Reader trên `origin/main` (Mig 125 ĐÃ CHẠY trên Supabase 2026-12-23, `npm run verify` xanh — 25 test files / 200 tests + `check-ui.mjs` 0 lỗi):
-  - **Migration 125 (`migrations/supabase_migration_125_cr_agent_khach_hang.sql` — ĐÃ CHẠY trên Supabase & đã gộp `supabase_migrations_ALL.sql`):** thêm `soct_cr_agents.khach_hang_id` (FK → `soct_khach_hang`) để neo Trạm Agent trực tiếp vào Điểm máy Sổ công tác (nguồn chân lý duy nhất).
-  - **Chống trắng màn & dọn 6 mục thừa (`src/app/counter/(desk)/layout.tsx` + `CounterShell.tsx`):** tách route group `(desk)` giữ sống Sidebar + cache `me`/`dashboard` xuyên suốt chuyển trang (0ms trắng màn, có nút Thử lại nếu lỗi mạng); gỡ hẳn 6 mục thừa (*Tài khoản Sổ CT*, *Khách hàng* riêng, *Cổng cài KTV* trên sidebar PC, *Bản Mobile*, *Đăng xuất*, *icon Chuông* trùng) → Sidebar chỉ còn 4 mục (*Chốt counter · Trạm Agent & Lịch đọc · Cảnh báo · Hệ thống*).
-  - **Gộp màn `Trạm Agent & Lịch đọc` (`AgentsView.tsx`, xóa `CustomersView.tsx`):** bỏ hẳn luồng tạo điểm tạm/chờ duyệt; gồm 3 tab con (*Đang theo dõi · Điểm máy chưa cài Agent [mặc định 73 Máy thuê/CPC + lọc Ẩn máy Lấy online + công tắc mở rộng tất cả điểm máy, tự gợi ý lịch từ `chot_so_ngay`/`chot_so_cuoi_thang`, nút Loại trừ kèm lý do lưu ở `soct_cau_hinh.cr_excluded_machines` (0 migration)] · Đã loại trừ [khôi phục 1 chạm]*). Trên `MobileCounterView.tsx` & `/counter/install`: hiển thị đủ toàn bộ điểm máy (trừ máy đã loại trừ), thẻ `Tên khách · Model` + `Vị trí đặt máy`, thêm **3 lớp chống bấm nhầm** (hộp xác nhận 1 chạm trước khi sinh mã, tạo trạm nháp `pending_approval` chỉ kích hoạt sang `active` khi hoàn tất cài đặt tại `/counter/install` nên không bao giờ sinh "trạm ma", và hiển thị `Model + Vị trí đặt máy` tại Bước 1 `/counter/install`).
-  - **Remote LAN Agent (`D:\Claude Code\App PhotocopyCounter Reader\agent\agent.js` v2.0.0):** nâng cấp sang cơ chế Heartbeat `/api/counter/agent/schedule` (15 phút/lần, ~300 byte) + chỉ quét SNMP (Konica / Fujifilm / Epson) và đẩy `/api/counter/agent/report` khi đúng lịch, quét bù, hoặc bấm Đọc ngay.
+- **Không còn việc dở dang.** Toàn bộ module **Đọc Counter tự động (Counter Reader)** đã hoàn thiện end-to-end, test thực tế thành công trên production với đủ 3 hãng máy (Konica Minolta · Fujifilm · Epson), sẵn sàng training & mở cho KTV (`npm run verify` xanh: 25 test files / 201 tests + `check-ui.mjs` 0 lỗi):
+  - **Migrations 124 · 125 · 126 (ĐÃ CHẠY & xác minh trên Supabase production):** 5 bảng `soct_cr_*` (RLS deny-all) + `soct_cr_agents.khach_hang_id` (neo Điểm máy Sổ công tác) + `soct_users.can_counter_reader` (bật/tắt Counter Reader theo từng KTV ở *Hệ thống › Tài khoản*).
+  - **Agent Windows (`D:\Claude Code\App PhotocopyCounter Reader`, v2.0.1):** đóng gói Node 24 SEA (`PhotocopyAgent.exe`) đã đưa lên GitHub Private Release `hasttechnical2025-prog/hast-counter-agent` + gắn 3 biến env (`CR_AGENT_GH_REPO`, `CR_AGENT_GH_TOKEN` [PAT 90 ngày], `CR_AGENT_GH_ASSET`) trên Vercel Pro; Heartbeat 15 phút/lần, log CMD không dấu sạch sẽ, thoát `--once` gọn không lỗi `libuv`. Bộ cài `.cmd` sinh động tại `/api/counter/install/download` đã có: bước `[0/3] taskkill` tự dừng Agent cũ để cài đè 100% auto, tạo `run-hidden.vbs` & `uninstall.cmd` qua Base64, đăng ký Control Panel Uninstall với Publisher **`MFP Counter Services`**, `serverUrl` trỏ thẳng về `https://setup.hasttech.app`.
+  - **Cách ly tuyệt đối cổng cài đặt khách hàng (`https://setup.hasttech.app`, DNS & SSL Vercel đã xanh):**
+    - `src/proxy.ts`: `setup.hasttech.app` rewrite `/` → `/counter/install`, chỉ mở `/`, `/counter/install`, `/api/counter/install/*`, `/api/counter/agent/*`, `/logo.png`, `/robots.txt` (`Disallow: /`); mọi route nội bộ (`/login`, `/qlkt`, `/ktv`, `/m`, `/manifest.json`, `/api/admin/*`…) trả **404 thật**. Host chính `services.hasttech.app` **đóng hẳn** `/counter/install` và `/api/counter/install/*` bằng 404 thật (vẫn mở trên `localhost` khi dev).
+    - Chuyển `src/app/manifest.ts` → `public/manifest.json` + gắn ở `src/app/layout.tsx`; `src/app/counter/install/layout.tsx` đặt `manifest: null`, `appleWebApp: false`, `robots: noindex/nofollow` + chặn `beforeinstallprompt` + skip `UpdateChecker`/`MaintenanceGate` → Microsoft Edge/Chrome **không bao giờ hiện popup cài PWA** và không để lại dấu vết app Sổ công tác trên máy khách.
+  - **Nâng cấp UI/UX Counter Reader & Realtime:**
+    - Đấu nối **Supabase Realtime Broadcast (`COUNTER_TOPIC = 'soct_counter'`)** tự cập nhật tức thì trên cả PC (`CounterShell`) và Mobile (`MobileCounterView`).
+    - **Chốt counter (Phương án A — `CountersView.tsx`):** bỏ dropdown khách hàng dài, gom nút hãng thành `<select>`, thêm bộ lọc **Ngày chốt** (`chotSoNgay`/`chotSoCuoiThang`) + **Kết nối**, cột **Checkbox** đẩy Sổ công tác theo lô chọn hoặc theo tập đang lọc, nút toggle **`Gom theo khách`**, tiêu đề tab trình duyệt **`Quản lý dịch vụ · Counter Reader`**.
+    - Đồng nhất toàn bộ tab bar (ra nền xám ngoài card trắng `px-4 py-2 text-sm`), badge thuần chữ, tiêu đề cột `<thead>` IN HOA ở `CountersView`/`AgentsView`/`AlertsView`, đổi toàn bộ `Sổ CT` → `Sổ công tác`.
+    - **Mobile `/counter/m` & KTV:** nút bấm cao `h-10`, thẻ `Tên khách · Model` + `Vị trí đặt máy`, loại trừ máy không dùng Agent (`soct_cau_hinh.cr_excluded_machines`), 3 lớp chống bấm nhầm OTP, tự chuyển hướng `role === 'ktv'` từ màn PC về `/counter/m`, mở nút **Đọc ngay** cho KTV kèm **3 lớp rào mềm** (xác nhận 1 chạm · chặn bấm đúp & cooldown 30 phút/trạm · hạn mức 10 lượt/ngày VN + ghi Audit Log; Admin bỏ qua cooldown).
+  - **Hệ thống › Tài khoản (`UserManagementTool.tsx`):** tách chùm chip ở cột Quyền hạn thành cột **`Vai trò`** (1 pill), cột **`Mã CC`** (sort được) và nhóm 4 cột 2 tầng **`QUYỀN KTV`** (`Quét BT · BBGĐ thuê · Tra kho · Counter`) đánh dấu tick `✓` xanh (Kiểu A chỉ hiển thị, sửa qua nút ✎).
 
 ## 🧭 Quyết định quan trọng gần đây
-- **Module Đọc Counter tự động (chốt 2026-12-23):** tích hợp trực tiếp vào App Sổ công tác dùng chung Supabase & phiên đăng nhập, mở tab mới từ Sidebar `/qlkt` để giữ nguyên không gian full-width; KHÔNG lưu PII cá nhân (tên/SĐT liên hệ) ở bảng khách/biên bản xác nhận; KHÔNG lưu `SUPABASE_URL`/`SUPABASE_KEY` hay phiên đăng nhập ở máy khách (`/counter/install` cách ly hoàn toàn, không có dropdown liệt kê khách khác).
-- **Phân công duyệt nghỉ phép (chốt với user):** KHÔNG đổi chuông, Telegram, hiển thị danh sách công khai; KHÔNG dùng mô hình phân khối `khoi_nghi_phep`. Dùng phân công đích danh 1-nhiều (`soct_users.nguoi_duyet_phep_id`): mỗi nhân sự `ktv` thuộc tối đa 1 người duyệt; chọn danh sách cho người B tự động loại trừ người đã thuộc người A; `admin` luôn là tầng duyệt tổng cho mọi đơn (kể cả đơn của chính mình / nhân sự mới chưa gán).
-- UI 2027: Badge = **pill chỉ đọc** (`rounded-full`), tách bạch với Chip (tương tác). Nguồn chuẩn
-  UI = `docs/design-system.md` + `docs/design-system.html`.
-- Thuê/CPC: ô **Kỳ** nằm cùng hàng thanh tab (căn phải), bỏ Kỳ ở tab Chốt counter; state tab lấy
-  local làm nguồn chân lý (click đổi ngay, URL `?tab=` đồng bộ phụ).
-- Bỏ hẳn nút `⋮` ẩn/hiện cột (`useColView`/`ColumnMenu`) khỏi `@/ui` và toàn bộ `/qlkt`.
-- In sổ loạt luôn đi qua form đệm dùng chung `SoTheoDoiBatchDialog` (chỉ áp cho bản in, không ghi đè DB); cả in đơn & in loạt đều chỉnh được `Ngày in sổ`.
+- **Cách ly cổng cài đặt khách hàng (2026-12-24):** tách hẳn sang subdomain **`setup.hasttech.app`**, đóng `/counter/install` trên `services.hasttech.app`, đổi `serverUrl` trong `config.json` sang `https://setup.hasttech.app`, đổi Publisher Control Panel thành **`MFP Counter Services`**, xóa `src/app/manifest.ts` dùng `public/manifest.json` để Edge không bung popup PWA trên máy khách.
+- **Chốt counter 73+ máy (Phương án A):** giữ 3 tab ngang trên 1 màn, lọc theo **Ngày chốt** + **Kết nối** + **Hãng**, thêm cột checkbox chọn nhiều để đẩy theo lô và chế độ **Gom theo khách**.
+- **Nút Đọc ngay cho KTV:** mở kèm xác nhận 1 chạm + cooldown 30 phút/trạm + quota 10 lượt/ngày + Audit Log (không mở gửi counter liên tục 15 phút để tránh Firewall/IT khách báo động nhầm và tránh tốn Egress Realtime).
+- **Bảng Tài khoản:** gom 4 quyền KTV dưới nhóm tiêu đề `QUYỀN KTV` đánh dấu tick chỉ đọc (Kiểu A, sửa quyền trong modal Sửa ✎ để tránh click nhầm).
+- **Module Đọc Counter tự động:** nguồn chân lý duy nhất = Điểm máy `soct_khach_hang`; KHÔNG lưu PII cá nhân; KHÔNG lưu `SUPABASE_URL`/`SUPABASE_KEY` hay phiên đăng nhập ở máy khách.
+- **Phân công duyệt nghỉ phép:** đích danh 1-nhiều (`soct_users.nguoi_duyet_phep_id`), không đổi chuông/Telegram/hiển thị công khai; `admin` luôn duyệt được mọi đơn.
 
 ## ✅ Việc cần làm tiếp
-- [x] Chạy `migrations/supabase_migration_124_counter_reader.sql` trên Supabase (`HAST-ServiceReports` — đã chạy & xác minh 5 bảng `soct_cr_*` bật RLS + 2 seed cấu hình ngày 2026-12-23).
-- [x] Vá bảo mật cổng `/counter/install`, chặn cross-tenant hijack, khóa mặc định chỉ Admin thấy trước, bổ sung hướng dẫn KTV và đẩy lên `origin/main`.
-- [ ] Admin test thực tế trên production (`services.hasttech.app`) và mở dần quyền cho `tech_admin` / `staff` / `ktv` khi sẵn sàng.
-- [ ] (Tùy chọn — 0đ không cần thẻ Visa) Tạo GitHub Private Release chứa `PhotocopyAgent.exe` và gắn 3 biến env `CR_AGENT_GH_REPO`, `CR_AGENT_GH_TOKEN`, `CR_AGENT_GH_ASSET` trên Vercel Pro.
+- [x] Chạy Migrations 124, 125, 126 trên Supabase production.
+- [x] Build & upload `PhotocopyAgent.exe` v2.0.1 lên GitHub Private Release, gắn biến env trên Vercel Pro, test live thành công 3 hãng máy + Realtime + `setup.hasttech.app`.
+- [ ] Admin hoàn tất training KTV trên điểm test `99999` và mở dần công tắc `Counter` cho từng KTV / bật quyền cho `tech_admin`, `staff` khi sẵn sàng.
+- [ ] Nhớ xoay mới GitHub Fine-grained PAT (`CR_AGENT_GH_TOKEN`, hạn 90 ngày, tạo 2026-12-24 → hết hạn khoảng cuối tháng 03/2027).
 - [ ] (Tùy chọn) Dọn UI cho phần còn lại: `DatHangTool.tsx`, cụm Kinh doanh (`/lenh-xuat-hang`, `/kho-thue`), mobile (`/ktv`, `/m`).
 
 ## ⚠️ Cảnh báo / đang chờ
-- **Migration SQL:** đã chạy tới `126` (`ktv_counter_reader`) trên Supabase — DB production đồng bộ hoàn toàn với thư mục `migrations/`. *(Lưu ý: máy local đã đăng nhập `supabase` CLI với quyền Management API vào project `gdlsyktofnvmzajocfcs`, có thể chạy/kiểm tra SQL trực tiếp bằng `supabase db query --linked`.)*
-- **Commit/push CHỈ khi user yêu cầu.** Push production có cổng duyệt (xem AGENTS.md › Cộng tác).
+- **Migration SQL:** đã chạy đồng bộ tới **`126` (`ktv_counter_reader`)** trên Supabase production (`gdlsyktofnvmzajocfcs`) và đã gộp vào `migrations/supabase_migrations_ALL.sql`. *(Máy local đã đăng nhập `supabase` CLI với Management API.)*
+- **GitHub PAT `CR_AGENT_GH_TOKEN`:** tạo ngày 2026-12-24 với hạn 90 ngày — trước khi hết hạn cần tạo PAT mới cập nhật trên Vercel Environment Variables.
+- **Commit/push CHỈ khi user yêu cầu.** Luôn verify bằng `npm run verify` (KHÔNG chạy `npm run build`).
