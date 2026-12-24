@@ -369,15 +369,8 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
             </div>
           </Link>
 
-          <div className="px-2 pt-2 flex items-center justify-between">
-            <Link
-              href="/qlkt"
-              className="t3 text-slate-500 hover:text-blue-600 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md"
-            >
-              <ArrowLeft className="w-3 h-3" />
-              <span>Về Sổ công tác</span>
-            </Link>
-            {sideW !== DEFAULT_W && (
+          {sideW !== DEFAULT_W && (
+            <div className="px-2 pt-2 flex justify-end">
               <button
                 type="button"
                 onClick={() => setSideW(DEFAULT_W)}
@@ -386,10 +379,10 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
                 <RotateCcw className="w-3 h-3" />
                 <span>Mặc định</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
-          <nav className="flex-1 overflow-y-auto px-2 pt-1.5 pb-2 space-y-0.5">
+          <nav className="flex-1 overflow-y-auto px-2 pt-2 pb-2 space-y-0.5">
             {navItems.map((item) => {
               const Ic = item.icon
               return (
