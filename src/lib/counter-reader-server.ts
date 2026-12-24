@@ -111,11 +111,14 @@ export function openInstallSecret(sealed: string): string | null {
   }
 }
 
-/** Canonical server URL (never trust spoofable Host header in generated installer scripts). */
+/** Canonical isolated server URL embedded in customer installer scripts & config.json.
+ *  Always uses the isolated setup subdomain (never leaks internal services.hasttech.app). */
 export function getCounterServerUrl(): string {
-  const envUrl = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '')
+  const envUrl = (process.env.CR_AGENT_SERVER_URL || process.env.NEXT_PUBLIC_COUNTER_INSTALL_URL || '')
+    .trim()
+    .replace(/\/+$/, '')
   if (envUrl && /^https?:\/\//i.test(envUrl)) return envUrl
-  return 'https://services.hasttech.app'
+  return 'https://setup.hasttech.app'
 }
 
 /** Check if GitHub Private Release env vars are configured for Agent binary download. */

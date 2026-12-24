@@ -151,7 +151,7 @@ export async function POST(request: Request) {
       `powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%UNINST%', [Convert]::FromBase64String('${uninstallBase64}'))"`,
       'set "REG_KEY=HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent"',
       'reg add "%REG_KEY%" /v DisplayName /t REG_SZ /d "Photocopy Counter Agent" /f >nul 2>&1',
-      'reg add "%REG_KEY%" /v Publisher /t REG_SZ /d "HAST Services" /f >nul 2>&1',
+      'reg add "%REG_KEY%" /v Publisher /t REG_SZ /d "MFP Counter Services" /f >nul 2>&1',
       'reg add "%REG_KEY%" /v DisplayVersion /t REG_SZ /d "2.0.1" /f >nul 2>&1',
       'reg add "%REG_KEY%" /v InstallLocation /t REG_SZ /d "C:\\PhotocopyCounterAgent" /f >nul 2>&1',
       'reg add "%REG_KEY%" /v UninstallString /t REG_SZ /d "cmd.exe /c \\"C:\\PhotocopyCounterAgent\\uninstall.cmd\\"" /f >nul 2>&1',

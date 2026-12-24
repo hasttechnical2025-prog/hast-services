@@ -59,18 +59,25 @@ const NOT_FOUND_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"/><meta 
 
 const DEFAULT_INSTALL_HOSTS = ['setup.hasttech.app']
 
-function isInstallPortalHost(request: NextRequest): boolean {
-  const rawHost = (request.headers.get('x-forwarded-host') || request.headers.get('host') || '')
+function getCleanHost(request: NextRequest): string {
+  return (request.headers.get('x-forwarded-host') || request.headers.get('host') || '')
     .split(',')[0]
     .trim()
     .toLowerCase()
     .replace(/:\d+$/, '')
-  if (!rawHost) return false
+}
+
+function isLocalDevHost(host: string): boolean {
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+}
+
+function isInstallPortalHost(host: string): boolean {
+  if (!host) return false
   const extra = (process.env.CR_INSTALL_HOST || '')
     .split(',')
     .map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, ''))
     .filter(Boolean)
-  return DEFAULT_INSTALL_HOSTS.includes(rawHost) || extra.includes(rawHost)
+  return DEFAULT_INSTALL_HOSTS.includes(host) || extra.includes(host)
 }
 
 function handleInstallPortalHost(request: NextRequest): NextResponse {
@@ -116,13 +123,32 @@ function handleInstallPortalHost(request: NextRequest): NextResponse {
 }
 
 export async function proxy(request: NextRequest) {
+  const host = getCleanHost(request)
+
   // 1. Subdomain cài đặt cách ly (setup.hasttech.app): cô lập hoàn toàn khỏi hệ thống nội bộ
-  if (isInstallPortalHost(request)) {
+  if (isInstallPortalHost(host)) {
     return handleInstallPortalHost(request)
   }
 
-  // 2. Host chính (services.hasttech.app): bỏ qua API & file tĩnh như trước (0 overhead)
+  // 2. Host chính (services.hasttech.app): ĐÓNG HẲN cổng cài đặt /counter/install & /api/counter/install/*
+  //    (chỉ mở trên setup.hasttech.app hoặc localhost khi dev) để không bao giờ lộ domain nội bộ trên máy khách.
   const { pathname } = request.nextUrl
+  if (!isLocalDevHost(host)) {
+    if (pathname === '/counter/install' || pathname.startsWith('/counter/install/')) {
+      return new NextResponse(NOT_FOUND_HTML, {
+        status: 404,
+        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, must-revalidate' },
+      })
+    }
+    if (pathname.startsWith('/api/counter/install/')) {
+      return NextResponse.json(
+        { error: 'Not Found' },
+        { status: 404, headers: { 'cache-control': 'no-store, must-revalidate' } }
+      )
+    }
+  }
+
+  // 3. Host chính: bỏ qua API & file tĩnh như trước (0 overhead)
   if (pathname.startsWith('/api/') || /\.[a-z0-9]+$/i.test(pathname)) {
     return NextResponse.next()
   }
