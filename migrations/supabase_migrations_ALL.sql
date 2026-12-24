@@ -1762,3 +1762,33 @@ CREATE INDEX IF NOT EXISTS idx_soct_cr_agents_kh
 -- Migration 126: Công tắc bật/tắt Counter Reader cho từng KTV trên /ktv
 ALTER TABLE public.soct_users
   ADD COLUMN IF NOT EXISTS can_counter_reader BOOLEAN NOT NULL DEFAULT false;
+
+-- ============================================================================
+-- Migration 127: Trạng thái từng dòng vật tư Biên bản giám định
+-- ============================================================================
+ALTER TABLE public.soct_giam_dinh_vat_tu
+  ADD COLUMN IF NOT EXISTS trang_thai text NOT NULL DEFAULT 'cho_thay',
+  ADD COLUMN IF NOT EXISTS ngay_thay date,
+  ADD COLUMN IF NOT EXISTS so_report text;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'soct_giam_dinh_vat_tu_trang_thai_check'
+  ) THEN
+    ALTER TABLE public.soct_giam_dinh_vat_tu
+      ADD CONSTRAINT soct_giam_dinh_vat_tu_trang_thai_check
+      CHECK (trang_thai IN ('cho_thay', 'da_thay', 'khong_thay'));
+  END IF;
+END $$;
+
+UPDATE public.soct_giam_dinh_vat_tu vt
+SET
+  trang_thai = 'da_thay',
+  ngay_thay = COALESCE(vt.ngay_thay, gd.ngay_thay),
+  so_report = COALESCE(vt.so_report, gd.so_report)
+FROM public.soct_giam_dinh gd
+WHERE vt.id_giam_dinh = gd.id
+  AND gd.da_thay = true
+  AND vt.trang_thai = 'cho_thay';

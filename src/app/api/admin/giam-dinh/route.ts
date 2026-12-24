@@ -16,7 +16,19 @@ interface VatTuInput {
   ma_hang?: unknown
   so_luong?: unknown
   ghi_chu?: unknown
+  trang_thai?: unknown
+  ngay_thay?: unknown
+  so_report?: unknown
 }
+
+interface ItemUpdateInput {
+  id?: unknown
+  trang_thai?: unknown
+  ngay_thay?: unknown
+  so_report?: unknown
+}
+
+const VALID_VT_STATUS = new Set(['cho_thay', 'da_thay', 'khong_thay'])
 
 // Lấy danh sách biên bản giám định kèm vật tư đề xuất
 export async function GET(request: Request) {
@@ -69,7 +81,7 @@ export async function GET(request: Request) {
           id, ma_may, id_khach_hang, ngay_giam_dinh, ktv_giam_dinh, vi_tri, so_dem, tinh_trang_may, da_bao_gia, da_thay, ngay_thay, so_report, ghi_chu,
           soct_khach_hang ( ten_khach_hang, dia_chi, model ),
           soct_giam_dinh_vat_tu (
-            id, ma_hang, so_luong, ghi_chu,
+            id, ma_hang, so_luong, ghi_chu, trang_thai, ngay_thay, so_report,
             soct_kho_hang ( ten_hang, model, ton_kho )
           )
         `)
@@ -187,9 +199,102 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json()
-    const { id, vat_tu, ...fields } = body
+    const { id, vat_tu, item_updates, ...fields } = body
     if (!id) {
       return NextResponse.json({ error: 'Thiếu ID biên bản' }, { status: 400 })
+    }
+
+    // Luồng mới (mig 127): cập nhật trạng thái từng dòng vật tư và tự động đồng bộ trạng thái đóng/mở BBGĐ
+    if (Array.isArray(item_updates) && item_updates.length > 0) {
+      const { data: gdRow, error: gdFetchErr } = await supabaseAdmin
+        .from('soct_giam_dinh')
+        .select('id, ma_may')
+        .eq('id', id)
+        .single()
+      if (gdFetchErr || !gdRow) {
+        return NextResponse.json({ error: 'Không tìm thấy biên bản giám định' }, { status: 404 })
+      }
+
+      for (const raw of item_updates as ItemUpdateInput[]) {
+        const itemId = String(raw?.id || '').trim()
+        const st = String(raw?.trang_thai || '').trim()
+        if (!itemId || !VALID_VT_STATUS.has(st)) continue
+        const patch =
+          st === 'da_thay'
+            ? {
+                trang_thai: 'da_thay',
+                ngay_thay: String(raw?.ngay_thay || '').trim() || todayIsoVN(),
+                so_report: String(raw?.so_report || '').trim() || null,
+              }
+            : {
+                trang_thai: st,
+                ngay_thay: null,
+                so_report: null,
+              }
+        const { error: uErr } = await supabaseAdmin
+          .from('soct_giam_dinh_vat_tu')
+          .update(patch)
+          .eq('id', itemId)
+          .eq('id_giam_dinh', id)
+        if (uErr) throw uErr
+      }
+
+      const { data: allItems, error: allErr } = await supabaseAdmin
+        .from('soct_giam_dinh_vat_tu')
+        .select('id, ma_hang, trang_thai, ngay_thay, so_report')
+        .eq('id_giam_dinh', id)
+      if (allErr) throw allErr
+
+      const items = allItems || []
+      const pendingCount = items.filter((x) => (x.trang_thai || 'cho_thay') === 'cho_thay').length
+      const replacedItems = items.filter((x) => x.trang_thai === 'da_thay')
+      const cancelledCount = items.filter((x) => x.trang_thai === 'khong_thay').length
+
+      const shouldClose = items.length > 0 && pendingCount === 0
+      const reports = Array.from(
+        new Set(replacedItems.map((x) => String(x.so_report || '').trim()).filter(Boolean))
+      )
+      const dates = replacedItems
+        .map((x) => String(x.ngay_thay || '').trim())
+        .filter(Boolean)
+        .sort()
+
+      const parentPatch = shouldClose
+        ? {
+            da_thay: true,
+            so_report: reports.length > 0 ? reports.join(', ') : cancelledCount > 0 ? 'Khách không thay' : null,
+            ngay_thay: dates.length > 0 ? dates[dates.length - 1] : todayIsoVN(),
+          }
+        : {
+            da_thay: false,
+            so_report: null,
+            ngay_thay: null,
+          }
+
+      const { data: updatedGd, error: pErr } = await supabaseAdmin
+        .from('soct_giam_dinh')
+        .update(parentPatch)
+        .eq('id', id)
+        .select()
+        .single()
+      if (pErr) throw pErr
+
+      const auditAction = shouldClose ? 'giam_dinh.dong' : 'giam_dinh.cap_nhat_vt'
+      const auditDetail = shouldClose
+        ? `Máy ${gdRow.ma_may} · đóng (${replacedItems.length} thay${cancelledCount > 0 ? `, ${cancelledCount} không thay` : ''})${reports.length ? ` · phiếu ${reports.join(', ')}` : ''}`
+        : `Máy ${gdRow.ma_may} · tiến độ ${items.length - pendingCount}/${items.length} vật tư${reports.length ? ` · phiếu ${reports.join(', ')}` : ''}`
+      await logAudit(session, auditAction, auditDetail)
+      await broadcastGiamDinhChanged()
+      return NextResponse.json({
+        data: updatedGd,
+        summary: {
+          closed: shouldClose,
+          total: items.length,
+          pending: pendingCount,
+          replaced: replacedItems.length,
+          cancelled: cancelledCount,
+        },
+      })
     }
 
     if (fields.ma_may !== undefined && !String(fields.ma_may || '').trim()) {
@@ -229,6 +334,23 @@ export async function PUT(request: Request) {
       const { error: delErr } = await supabaseAdmin.from('soct_giam_dinh_vat_tu').delete().eq('id_giam_dinh', id)
       if (delErr) throw delErr
       await insertVatTu(id, vat_tu)
+    } else if (updates.da_thay === true) {
+      // Đóng nhanh cả biên bản: đồng bộ các dòng đang chờ thay sang da_thay (giữ nguyên dòng đã có số phiếu riêng hoặc khách không thay)
+      await supabaseAdmin
+        .from('soct_giam_dinh_vat_tu')
+        .update({
+          trang_thai: 'da_thay',
+          ngay_thay: data.ngay_thay || todayIsoVN(),
+          so_report: data.so_report || null,
+        })
+        .eq('id_giam_dinh', id)
+        .eq('trang_thai', 'cho_thay')
+    } else if (updates.da_thay === false) {
+      // Mở lại toàn bộ biên bản: trả toàn bộ dòng vật tư về cho_thay
+      await supabaseAdmin
+        .from('soct_giam_dinh_vat_tu')
+        .update({ trang_thai: 'cho_thay', ngay_thay: null, so_report: null })
+        .eq('id_giam_dinh', id)
     }
 
     // Phân loại hành động ghi audit rõ ràng
@@ -298,12 +420,18 @@ async function insertVatTu(id_giam_dinh: string, vat_tu: unknown) {
   if (!Array.isArray(vat_tu)) return
   const valid = (vat_tu as VatTuInput[]).filter((v) => String(v?.ma_hang || '').trim())
   if (valid.length === 0) return
-  const rows = valid.map((v) => ({
-    id_giam_dinh,
-    ma_hang: String(v.ma_hang).trim(),
-    so_luong: Math.max(1, parseInt(String(v.so_luong ?? '1'), 10) || 1),
-    ghi_chu: String(v.ghi_chu || '').trim() || null,
-  }))
+  const rows = valid.map((v) => {
+    const st = VALID_VT_STATUS.has(String(v.trang_thai || '')) ? String(v.trang_thai) : 'cho_thay'
+    return {
+      id_giam_dinh,
+      ma_hang: String(v.ma_hang).trim(),
+      so_luong: Math.max(1, parseInt(String(v.so_luong ?? '1'), 10) || 1),
+      ghi_chu: String(v.ghi_chu || '').trim() || null,
+      trang_thai: st,
+      ngay_thay: st === 'da_thay' ? String(v.ngay_thay || '').trim() || null : null,
+      so_report: st === 'da_thay' ? String(v.so_report || '').trim() || null : null,
+    }
+  })
   const { error } = await supabaseAdmin.from('soct_giam_dinh_vat_tu').insert(rows)
   if (error) {
     console.error('Lỗi thêm vật tư giám định:', error)

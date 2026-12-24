@@ -30,8 +30,8 @@ export async function GET(request: Request) {
       supabaseAdmin
         .from('soct_giam_dinh')
         .select(`
-          id, ngay_giam_dinh, tinh_trang_may,
-          soct_giam_dinh_vat_tu ( id, ma_hang, so_luong, soct_kho_hang ( ten_hang ) )
+          id, ngay_giam_dinh, ktv_giam_dinh, tinh_trang_may,
+          soct_giam_dinh_vat_tu ( id, ma_hang, so_luong, trang_thai, ngay_thay, so_report, soct_kho_hang ( ten_hang ) )
         `)
         .eq('ma_may', ma_may)
         .eq('da_thay', false)

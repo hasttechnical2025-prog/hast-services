@@ -1,19 +1,30 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, Plus, Trash2, Loader2, MapPin, AlertTriangle } from 'lucide-react'
+import { X, Plus, Trash2, Loader2, MapPin, AlertTriangle, Check } from 'lucide-react'
 import DateField from '@/components/DateField'
 import { Button } from '@/components/ui/button'
 import { loaiHdBadge } from '@/lib/hd-status'
 import { LOAI_HD_BAO_TRI, nghiBaoTri, coBaoTriThang, moTaLichBaoTri, fmtThang } from '@/lib/bao-tri'
 import { CustomerCombobox } from './CustomerCombobox'
 import { MaterialCombobox } from './MaterialCombobox'
-import { createCustomer, saveJob, importPdf, fetchMayStatus, addKhoItem, closeGiamDinh, checkReport, type ReportDup } from './api'
+import { createCustomer, saveJob, importPdf, fetchMayStatus, addKhoItem, closeGiamDinh, updateGiamDinhItems, checkReport, type ReportDup, type GiamDinhItemUpdate } from './api'
 import { fmtDate, MoneyInput } from '@/ui'
 import { emptyForm, emptyVatTu, todayVN, LOAI_CV_CAN_VAT_TU, RENTAL_LOAI_HD, type Job, type JobForm as JForm } from './types'
 import { useSession } from '@/features/_shell/SessionProvider'
 import { parsePhuongTienList, ptMacDinh, splitGhiChu, composeGhiChu, kmZero as kmZeroFn, PHUONG_TIEN_CFG_KEY } from '@/lib/km-rule'
 
-type GdItem = { id: string; ma_hang: string; ten_hang: string; so_luong: number; selected: boolean }
+type GdVtFlat = {
+  gdId: string
+  ngay_giam_dinh: string
+  ktv_giam_dinh: string
+  id: string
+  ma_hang: string
+  ten_hang: string
+  so_luong: number
+  trang_thai: 'cho_thay' | 'da_thay' | 'khong_thay'
+  ngay_thay: string
+  so_report: string
+}
 
 export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, inventory, committed, users, loaiOptions, canEdit, role, refetchInventory }: {
   editingJob: Job | null
@@ -77,11 +88,13 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
     finally { setReportChecking(false) }
   }
   const dupLabel = (d: ReportDup) => `phiếu ngày ${fmtDate(d.ngay)}${d.khach ? ` — ${d.khach}` : ''}${d.ma_may ? ` — máy ${d.ma_may}` : ''}${d.ktv ? ` — KTV ${d.ktv}` : ''}${d.ket_qua ? ` — ${d.ket_qua}` : ''}`
-  // Giám định
+  // Giám định (theo dõi trạng thái từng dòng vật tư — Phương án 1 + Cách A)
   const [mayStatus, setMayStatus] = useState<any | null>(null)
-  const [dongGiamDinh, setDongGiamDinh] = useState(false)
-  const [gdSelect, setGdSelect] = useState<{ items: GdItem[]; total: number } | null>(null)
-  const [confirmGd, setConfirmGd] = useState<{ message: string; onConfirm: () => void; onCancel: () => void } | null>(null)
+  const [gdSelectedIds, setGdSelectedIds] = useState<Set<string>>(() => new Set())
+  const [gdManualOverrides, setGdManualOverrides] = useState<Set<string>>(() => new Set())
+  const [gdCancelRest, setGdCancelRest] = useState(false)
+  const [dongGdKhongVt, setDongGdKhongVt] = useState(false)
+  const [confirmGd, setConfirmGd] = useState<{ custId: string; pickedIds: Set<string>; cancelRest: boolean } | null>(null)
   // Mã lạ -> thêm kho
   const [khoAdd, setKhoAdd] = useState<{ items: { ma_hang: string; ten_hang: string }[] } | null>(null)
   const [khoAdding, setKhoAdding] = useState(false)
@@ -141,11 +154,69 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   useEffect(() => {
     const mm = form.ma_may.trim()
     const m = mm ? customers.find(c => c.ma_may && String(c.ma_may).toLowerCase() === mm.toLowerCase()) : undefined
-    if (!m) { setMayStatus(null); setDongGiamDinh(false); return }
+    setGdSelectedIds(new Set())
+    setGdManualOverrides(new Set())
+    setGdCancelRest(false)
+    setDongGdKhongVt(false)
+    if (!m) { setMayStatus(null); return }
     let alive = true
     fetchMayStatus(m.ma_may).then(d => { if (alive && d) setMayStatus(d) })
     return () => { alive = false }
   }, [form.ma_may, customers])
+
+  const allGdItems = useMemo<GdVtFlat[]>(() => {
+    const gds = mayStatus?.giam_dinh || []
+    return gds.flatMap((g: any) =>
+      (g.soct_giam_dinh_vat_tu || []).map((v: any) => ({
+        gdId: String(g.id),
+        ngay_giam_dinh: String(g.ngay_giam_dinh || ''),
+        ktv_giam_dinh: String(g.ktv_giam_dinh || ''),
+        id: String(v.id),
+        ma_hang: String(v.ma_hang || ''),
+        ten_hang: String(v.soct_kho_hang?.ten_hang || ''),
+        so_luong: Number(v.so_luong) || 1,
+        trang_thai: (v.trang_thai === 'da_thay' || v.trang_thai === 'khong_thay' ? v.trang_thai : 'cho_thay') as 'cho_thay' | 'da_thay' | 'khong_thay',
+        ngay_thay: String(v.ngay_thay || ''),
+        so_report: String(v.so_report || ''),
+      }))
+    )
+  }, [mayStatus])
+
+  const pendingGdItems = useMemo(() => allGdItems.filter(it => it.trang_thai === 'cho_thay'), [allGdItems])
+  const jobMatCodeSet = useMemo(
+    () => new Set(form.vat_tu.filter(v => !v.da_tra && v.ma_hang.trim()).map(v => v.ma_hang.trim().toUpperCase())),
+    [form.vat_tu]
+  )
+  const hasJobMaterials = jobMatCodeSet.size > 0
+
+  // Tự động tick sẵn các dòng BBGĐ trùng mã với bảng vật tư (PDF hoặc nhập tay) — KHÔNG tự thêm dòng vào bảng vật tư
+  // và tôn trọng các dòng người dùng đã chủ động tick/bỏ tick bằng tay.
+  useEffect(() => {
+    const pendingSet = new Set(pendingGdItems.map(it => it.id))
+    setGdSelectedIds(prev => {
+      const next = new Set<string>()
+      for (const id of prev) {
+        if (pendingSet.has(id)) next.add(id)
+      }
+      for (const it of pendingGdItems) {
+        if (gdManualOverrides.has(it.id)) continue
+        if (jobMatCodeSet.has(it.ma_hang.trim().toUpperCase())) next.add(it.id)
+        else next.delete(it.id)
+      }
+      if (next.size === prev.size && [...next].every(x => prev.has(x))) return prev
+      return next
+    })
+  }, [pendingGdItems, jobMatCodeSet, gdManualOverrides])
+
+  const toggleGdItem = (itemId: string) => {
+    setGdManualOverrides(prev => { const n = new Set(prev); n.add(itemId); return n })
+    setGdSelectedIds(prev => {
+      const n = new Set(prev)
+      if (n.has(itemId)) n.delete(itemId)
+      else n.add(itemId)
+      return n
+    })
+  }
 
   const lockedCustomer = form.ma_may.trim() ? customers.find(c => c.ma_may && String(c.ma_may).toLowerCase() === form.ma_may.trim().toLowerCase()) : undefined
   const selected = form.id_khach_hang && form.id_khach_hang !== 'NEW' ? customers.find(c => c.id === form.id_khach_hang) : undefined
@@ -160,10 +231,24 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
     return out
   }
 
-  const handleAddGiamDinhVatTu = () => {
-    const lines: GdItem[] = (mayStatus?.giam_dinh || []).flatMap((g: any) => (g.soct_giam_dinh_vat_tu || []).map((v: any) => ({ id: v.id, ma_hang: v.ma_hang, ten_hang: v.soct_kho_hang?.ten_hang || '', so_luong: v.so_luong, selected: true })))
-    if (lines.length === 0) { notify('error', 'Biên bản giám định không có vật tư đề xuất.'); return }
-    setGdSelect({ items: lines, total: lines.length })
+  // Cách A: chỉ dùng khi bảng vật tư bên dưới ĐANG TRỐNG (1% ca gõ tay không qua PDF)
+  const handleCopyGdToJob = () => {
+    const targets = gdSelectedIds.size > 0
+      ? pendingGdItems.filter(it => gdSelectedIds.has(it.id))
+      : pendingGdItems
+    if (targets.length === 0) { notify('error', 'Không có vật tư giám định chờ thay để chép.'); return }
+    const existing = new Set(form.vat_tu.filter(v => v.ma_hang.trim()).map(v => v.ma_hang.trim().toUpperCase()))
+    const toAdd = targets
+      .filter(it => !existing.has(it.ma_hang.trim().toUpperCase()))
+      .map(it => ({ ma_hang: it.ma_hang, so_luong: String(it.so_luong), don_gia: '', vat: '8', hoa_don: false }))
+    if (toAdd.length === 0) { notify('error', 'Các mã vật tư đã có sẵn trong bảng bên dưới.'); return }
+    setForm(prev => ({ ...prev, vat_tu: [...prev.vat_tu.filter(v => v.ma_hang.trim()), ...toAdd] }))
+    setGdSelectedIds(prev => {
+      const n = new Set(prev)
+      for (const it of targets) n.add(it.id)
+      return n
+    })
+    notify('success', `Đã chép ${toAdd.length} vật tư giám định vào bảng vật tư.`)
   }
 
   const handleImportPdf = async (file: File) => {
@@ -198,16 +283,49 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   }
 
   // ===== Lưu =====
-  const executeSave = async (closeGd: boolean, custId: string) => {
+  const executeSave = async (pickedGdIds: Set<string>, cancelRest: boolean, closeEmptyGd: boolean, custId: string) => {
     try {
       // Ghép nhãn [Phương tiện] vào ĐẦU ghi chú trước khi lưu (để KTV đọc trên Telegram).
       const formToSave = { ...form, ghi_chu: composeGhiChu(form.phuong_tien, form.ghi_chu, ptList) }
       await saveJob(formToSave, custId, editing ? editingJob!.id : null)
-      if (closeGd && mayStatus?.giam_dinh?.length > 0) {
-        if (!form.report.trim()) notify('error', 'Đã lưu việc, nhưng cần Số phiếu để đóng giám định.')
-        else await Promise.all(mayStatus.giam_dinh.map((g: any) => closeGiamDinh(g.id, form.ngay, form.report)))
+
+      let gdNote = ''
+      const gds = mayStatus?.giam_dinh || []
+      if (gds.length > 0) {
+        if (pickedGdIds.size > 0) {
+          const rpt = form.report.trim()
+          const byGd = new Map<string, GiamDinhItemUpdate[]>()
+          const touchedGdIds = new Set<string>()
+          for (const it of pendingGdItems) {
+            if (pickedGdIds.has(it.id)) touchedGdIds.add(it.gdId)
+          }
+          for (const it of pendingGdItems) {
+            if (!touchedGdIds.has(it.gdId)) continue
+            if (pickedGdIds.has(it.id)) {
+              if (!byGd.has(it.gdId)) byGd.set(it.gdId, [])
+              byGd.get(it.gdId)!.push({ id: it.id, trang_thai: 'da_thay', ngay_thay: form.ngay, so_report: rpt })
+            } else if (cancelRest) {
+              if (!byGd.has(it.gdId)) byGd.set(it.gdId, [])
+              byGd.get(it.gdId)!.push({ id: it.id, trang_thai: 'khong_thay' })
+            }
+          }
+          const summaries = await Promise.all(
+            Array.from(byGd.entries()).map(([gdId, updates]) => updateGiamDinhItems(gdId, updates))
+          )
+          const closedCount = summaries.filter(s => s?.closed).length
+          const remainCount = summaries.reduce((acc, s) => acc + (s?.pending || 0), 0)
+          if (remainCount === 0 && closedCount > 0) {
+            gdNote = ' · Đã đóng hoàn tất BBGĐ.'
+          } else if (remainCount > 0) {
+            gdNote = ` · BBGĐ đã ghi nhận ${pickedGdIds.size} vật tư (còn ${remainCount} món chờ thay).`
+          }
+        } else if (closeEmptyGd && allGdItems.length === 0) {
+          await Promise.all(gds.map((g: any) => closeGiamDinh(g.id, form.ngay, form.report.trim())))
+          gdNote = ' · Đã đóng BBGĐ.'
+        }
       }
-      onSaved(editing ? 'Đã cập nhật công việc.' : 'Tạo và giao công việc thành công.')
+
+      onSaved(`${editing ? 'Đã cập nhật công việc' : 'Tạo và giao công việc thành công'}${gdNote || '.'}`)
     } catch (e: any) { notify('error', e?.message || 'Lỗi lưu phiếu.') }
     finally { lock.current = false; setSubmitting(false) }
   }
@@ -229,6 +347,9 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
       if (!form.report.trim()) return notify('error', `"${loai}" bắt buộc có Số phiếu.`)
       if (!form.vat_tu.some(v => v.ma_hang.trim())) return notify('error', `"${loai}" bắt buộc có ít nhất 1 vật tư.`)
     }
+    if ((gdSelectedIds.size > 0 || dongGdKhongVt) && !form.report.trim()) {
+      return notify('error', 'Cần điền Số phiếu để đánh dấu đã thay vật tư giám định.')
+    }
     // CHẶN TRÙNG SỐ PHIẾU — kiểm TRƯỚC khi tạo khách (tránh tạo khách mồ côi) + báo rõ phiếu đang tồn.
     // Server vẫn là chốt chặn cứng (unique index/409); đây là cảnh báo sớm, thân thiện.
     if (form.report.trim()) {
@@ -248,16 +369,17 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
       if (custId === 'NEW') custId = await createCustomer(form)
     } catch (e: any) { lock.current = false; setSubmitting(false); return notify('error', e?.message || 'Không tạo được khách hàng') }
 
-    // Giám định chờ thay mà chưa tick đóng -> hỏi.
-    if (!dongGiamDinh && mayStatus?.giam_dinh?.length > 0) {
-      setConfirmGd({
-        message: `Máy này đang có ${mayStatus.giam_dinh.length} biên bản giám định CHƯA THAY vật tư.\nBạn có muốn tự động Đóng (đánh dấu đã thay) các biên bản này luôn không?`,
-        onConfirm: () => { if (!form.report.trim()) { notify('error', 'Cần điền Số phiếu để đóng giám định.'); setConfirmGd(null); lock.current = false; setSubmitting(false); return } setConfirmGd(null); executeSave(true, custId) },
-        onCancel: () => { setConfirmGd(null); executeSave(false, custId) },
-      })
+    // Có vật tư giám định đang chờ thay nhưng chưa tick món nào -> hỏi nhanh 1 lần (cho tick ngay tại popup hoặc bỏ qua).
+    if (pendingGdItems.length > 0 && gdSelectedIds.size === 0) {
+      setConfirmGd({ custId, pickedIds: new Set(), cancelRest: false })
       return
     }
-    executeSave(dongGiamDinh, custId)
+    // Biên bản giám định không có danh sách vật tư (cũ) mà chưa tick đóng -> hỏi nhanh.
+    if (pendingGdItems.length === 0 && (mayStatus?.giam_dinh?.length || 0) > 0 && allGdItems.length === 0 && !dongGdKhongVt) {
+      setConfirmGd({ custId, pickedIds: new Set(), cancelRest: false })
+      return
+    }
+    executeSave(gdSelectedIds, gdCancelRest, dongGdKhongVt, custId)
   }
 
   const runKhoAdd = async () => {
@@ -350,7 +472,10 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
             const matched = lockedCustomer
             const hd = loaiHdBadge(matched.loai_hd, matched.ngay_het_han_hdbt)
             const gd = mayStatus?.giam_dinh || []
-            const gdVatTu = gd.flatMap((g: any) => g.soct_giam_dinh_vat_tu || [])
+            const doneCount = allGdItems.length - pendingGdItems.length
+            const selectedCount = gdSelectedIds.size
+            const isPartial = selectedCount > 0 && selectedCount < pendingGdItems.length
+            const isFull = selectedCount > 0 && selectedCount === pendingGdItems.length
             const pill = 'px-2.5 py-0.5 rounded-full text-[11px] font-medium border'
             return (
               <div className="space-y-2">
@@ -365,16 +490,159 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
                           : <span className={`${pill} bg-slate-100 text-slate-600 border-slate-200`}>Tháng này không theo lịch bảo trì ({moTaLichBaoTri(matched.thang_bao_tri)})</span>
                   )}
                   <span className={`${pill} ${hd.cls}`}>{hd.text}</span>
-                  {gd.length > 0 && <span className={`${pill} bg-red-50 text-red-700 border-red-200`}>Giám định: {gdVatTu.length} vật tư chờ thay</span>}
+                  {gd.length > 0 && (
+                    <span className={`${pill} bg-red-50 text-red-700 border-red-200`}>
+                      {allGdItems.length > 0
+                        ? (doneCount > 0
+                            ? `Giám định: còn ${pendingGdItems.length}/${allGdItems.length} vật tư chờ thay`
+                            : `Giám định: ${pendingGdItems.length} vật tư chờ thay`)
+                        : `Giám định: ${gd.length} biên bản chờ thay`}
+                    </span>
+                  )}
                 </div>
+
                 {gd.length > 0 && (
-                  <div className="border border-red-100 bg-red-50/40 rounded-lg p-3 space-y-2">
-                    <div className="flex justify-between items-center flex-wrap gap-2">
-                      <span className="text-xs font-semibold text-red-700">Vật tư giám định đề xuất thay</span>
-                      <Button type="button" variant="outline" size="sm" onClick={handleAddGiamDinhVatTu} className="h-8 text-xs border-red-200 text-red-700 hover:bg-red-50">Đưa vào ca</Button>
+                  <div className="border border-rose-200 bg-rose-50/40 rounded-xl p-3.5 space-y-2.5">
+                    <div className="flex justify-between items-start flex-wrap gap-2">
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-semibold text-rose-700">
+                          Vật tư giám định đề xuất thay
+                          {gd.length === 1 && gd[0]?.ngay_giam_dinh && (
+                            <span className="font-normal text-rose-600/80">
+                              {' '}(BBGĐ {fmtDate(gd[0].ngay_giam_dinh)}{gd[0].ktv_giam_dinh ? ` · ${gd[0].ktv_giam_dinh}` : ''})
+                            </span>
+                          )}
+                        </div>
+                        {allGdItems.length > 0 && (
+                          <div className="text-[11px] text-slate-500">
+                            Tick món phiếu này đang thay để tự động cập nhật BBGĐ khi lưu (trùng mã tự tick sẵn, không chèn trùng xuống bảng vật tư).
+                          </div>
+                        )}
+                      </div>
+                      {/* Cách A: CHỈ hiện nút chép vào bảng vật tư khi bảng vật tư bên dưới ĐANG TRỐNG */}
+                      {!hasJobMaterials && pendingGdItems.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleCopyGdToJob}
+                          className="h-8 text-xs border-rose-200 text-rose-700 hover:bg-rose-50 shrink-0"
+                        >
+                          + Chép mục đã tick vào bảng vật tư
+                        </Button>
+                      )}
                     </div>
-                    <div className="flex flex-wrap gap-1.5">{gdVatTu.map((v: any) => <span key={v.id} className="text-xs bg-white border border-red-100 rounded px-2 py-1"><span className="font-mono text-slate-700">{v.ma_hang}</span> {v.soct_kho_hang?.ten_hang || ''} <span className="text-slate-400">×{v.so_luong}</span></span>)}</div>
-                    <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none"><input type="checkbox" checked={dongGiamDinh} onChange={e => setDongGiamDinh(e.target.checked)} className="w-4 h-4 accent-emerald-600" />Đóng giám định (đã thay) khi lưu việc — dùng Số phiếu bên dưới</label>
+
+                    {allGdItems.length > 0 ? (
+                      <>
+                        <div className="space-y-1.5">
+                          {allGdItems.map((v) => {
+                            const isPending = v.trang_thai === 'cho_thay'
+                            const isChecked = gdSelectedIds.has(v.id)
+                            const exactMatch = jobMatCodeSet.has(v.ma_hang.trim().toUpperCase())
+                            return (
+                              <label
+                                key={v.id}
+                                className={[
+                                  'flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition',
+                                  !isPending
+                                    ? 'border-slate-200 bg-slate-50/80 opacity-70 cursor-default'
+                                    : isChecked
+                                      ? 'border-emerald-300 bg-emerald-50/70 cursor-pointer'
+                                      : 'border-slate-200 bg-white hover:border-rose-300 cursor-pointer',
+                                ].join(' ')}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {isPending ? (
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={() => toggleGdItem(v.id)}
+                                      className="w-4 h-4 accent-emerald-600 shrink-0 cursor-pointer"
+                                    />
+                                  ) : (
+                                    <span className={v.trang_thai === 'da_thay' ? 'text-emerald-600 font-semibold' : 'text-slate-400'}>
+                                      {v.trang_thai === 'da_thay' ? <Check className="w-3.5 h-3.5" /> : '✕'}
+                                    </span>
+                                  )}
+                                  <span className={!isPending ? 'line-through text-slate-400' : 'text-slate-800'}>
+                                    <span className="font-mono font-medium">{v.ma_hang}</span>{' '}
+                                    {v.ten_hang}
+                                    <span className="text-slate-400"> ×{v.so_luong}</span>
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {!isPending ? (
+                                    v.trang_thai === 'da_thay' ? (
+                                      <span className={`${pill} bg-emerald-50 text-emerald-700 border-emerald-200`}>
+                                        Đã thay{v.so_report ? ` · Phiếu ${v.so_report}` : ''}
+                                      </span>
+                                    ) : (
+                                      <span className={`${pill} bg-slate-100 text-slate-500 border-slate-200`}>
+                                        Khách không thay
+                                      </span>
+                                    )
+                                  ) : isChecked && exactMatch ? (
+                                    <span className={`${pill} bg-blue-50 text-blue-700 border-blue-200`}>Khớp mã</span>
+                                  ) : isChecked ? (
+                                    <span className={`${pill} bg-emerald-50 text-emerald-700 border-emerald-200`}>Sẽ đánh dấu Đã thay</span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400">Chờ thay</span>
+                                  )}
+                                </div>
+                              </label>
+                            )
+                          })}
+                        </div>
+
+                        {isPartial && (
+                          <div className="pt-2 border-t border-rose-200/70 flex flex-wrap items-center justify-between gap-2">
+                            <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={gdCancelRest}
+                                onChange={e => setGdCancelRest(e.target.checked)}
+                                className="w-4 h-4 accent-amber-600 cursor-pointer"
+                              />
+                              <span>
+                                <strong className="font-semibold">Đóng luôn phần còn lại</strong>{' '}
+                                <span className="text-slate-500">(đánh dấu các món chưa tick là Khách không thay)</span>
+                              </span>
+                            </label>
+                            <span
+                              className={`${pill} ${
+                                gdCancelRest
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200'
+                              }`}
+                            >
+                              {gdCancelRest
+                                ? 'Khi lưu → Đóng hẳn BBGĐ'
+                                : `Khi lưu → Giữ mở (còn ${pendingGdItems.length - selectedCount} món)`}
+                            </span>
+                          </div>
+                        )}
+
+                        {isFull && (
+                          <div className="pt-1 flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-slate-500">Đã chọn đủ tất cả vật tư chờ thay còn lại.</span>
+                            <span className={`${pill} bg-emerald-50 text-emerald-700 border-emerald-200`}>
+                              Khi lưu → Tự động đóng hoàn tất BBGĐ
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={dongGdKhongVt}
+                          onChange={e => setDongGdKhongVt(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-600"
+                        />
+                        Đóng giám định (đã thay) khi lưu việc — dùng Số phiếu bên dưới
+                      </label>
+                    )}
                   </div>
                 )}
               </div>
@@ -515,61 +783,127 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
         </div>
       )}
 
-      {/* Modal chọn vật tư giám định */}
-      {gdSelect && (
-        <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4" onClick={e => e.stopPropagation()}>
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center shrink-0"><h3 className="font-semibold text-slate-800 text-base">Chọn vật tư giám định cần thay</h3><button onClick={() => setGdSelect(null)} className="text-slate-400 hover:text-slate-600 text-xl leading-none font-medium">✕</button></div>
-            <div className="p-4 overflow-y-auto space-y-3 flex-1 min-h-0">
-              <p className="text-xs text-slate-500">Vui lòng tick chọn các vật tư khách hàng đồng ý thay thế lần này:</p>
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
-                <table className="w-full text-left text-xs text-slate-600">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold uppercase"><tr>
-                    <th className="px-3 py-2 text-center w-12 border-r border-slate-200"><input type="checkbox" className="w-3.5 h-3.5 accent-blue-600 cursor-pointer" checked={gdSelect.items.every(i => i.selected)} onChange={e => setGdSelect(prev => prev ? { ...prev, items: prev.items.map(i => ({ ...i, selected: e.target.checked })) } : null)} /></th>
-                    <th className="px-3 py-2 border-r border-slate-200">Mã vật tư</th><th className="px-3 py-2 border-r border-slate-200">Tên vật tư</th><th className="px-3 py-2 text-center">SL</th>
-                  </tr></thead>
-                  <tbody className="divide-y divide-slate-100 bg-white font-medium">
-                    {gdSelect.items.map((item, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50 cursor-pointer" onClick={() => setGdSelect(prev => prev ? { ...prev, items: prev.items.map((x, i) => i === idx ? { ...x, selected: !x.selected } : x) } : null)}>
-                        <td className="px-3 py-2 text-center border-r border-slate-100" onClick={e => e.stopPropagation()}><input type="checkbox" checked={item.selected} onChange={() => setGdSelect(prev => prev ? { ...prev, items: prev.items.map((x, i) => i === idx ? { ...x, selected: !x.selected } : x) } : null)} className="w-3.5 h-3.5 accent-blue-600 cursor-pointer" /></td>
-                        <td className="px-3 py-2 font-mono font-medium text-slate-700 border-r border-slate-100">{item.ma_hang}</td>
-                        <td className="px-3 py-2 border-r border-slate-100 text-slate-800 leading-snug">{item.ten_hang}</td>
-                        <td className="px-3 py-2 text-center font-medium">{item.so_luong}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2 shrink-0">
-              <Button variant="outline" type="button" onClick={() => setGdSelect(null)} className="h-9 text-xs">Hủy</Button>
-              <Button className="h-9 text-xs bg-blue-600 hover:bg-blue-700" onClick={() => {
-                const sel = gdSelect.items.filter(i => i.selected)
-                if (sel.length === 0) { notify('error', 'Vui lòng chọn ít nhất 1 vật tư để nạp vào phiếu.'); return }
-                const allSel = sel.length === gdSelect.total
-                setForm(prev => {
-                  const existing = new Set(prev.vat_tu.filter(v => v.ma_hang).map(v => v.ma_hang))
-                  const toAdd = sel.filter(l => !existing.has(l.ma_hang)).map(v => ({ ma_hang: v.ma_hang, so_luong: String(v.so_luong), don_gia: '', vat: '8', hoa_don: false }))
-                  return { ...prev, vat_tu: [...prev.vat_tu.filter(v => v.ma_hang), ...toAdd] }
-                })
-                setDongGiamDinh(allSel)
-                notify('success', `Đã nạp ${sel.length} vật tư giám định vào phiếu.`)
-                setGdSelect(null)
-              }}>Xác nhận &amp; Nạp vào phiếu</Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Xác nhận đóng giám định khi lưu */}
+      {/* Xác nhận khi lưu việc mà máy vẫn có vật tư giám định chờ thay nhưng chưa tick */}
       {confirmGd && (
         <div className="fixed inset-0 bg-black/50 z-[90] flex items-center justify-center p-4" onClick={e => e.stopPropagation()}>
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
-            <div className="p-6 space-y-3"><h3 className="text-lg font-semibold text-blue-700 flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-amber-500" /> Biên bản giám định chờ thay</h3><p className="text-sm text-slate-600 whitespace-pre-wrap">{confirmGd.message}</p></div>
-            <div className="bg-slate-50 p-4 flex justify-end gap-2 border-t border-slate-100">
-              <Button variant="outline" onClick={() => { setConfirmGd(null); lock.current = false; setSubmitting(false) }} className="h-9">Hủy bỏ</Button>
-              <Button variant="outline" onClick={confirmGd.onCancel} className="h-9 border-slate-300 text-slate-700">Chỉ lưu phiếu (Không đóng)</Button>
-              <Button onClick={confirmGd.onConfirm} className="h-9 bg-blue-600 hover:bg-blue-700 text-white">Đồng ý đóng</Button>
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden">
+            <div className="p-5 space-y-3">
+              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />
+                <span>Biên bản giám định đang chờ thay</span>
+              </h3>
+              {pendingGdItems.length > 0 ? (
+                <>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Máy này đang có <strong>{pendingGdItems.length} vật tư giám định</strong> chờ thay nhưng bạn chưa tick món nào (có thể do xuất mã tương đương hoặc phiếu này làm việc khác). Chọn nhanh món phiếu này đang thay, hoặc bỏ qua nếu không liên quan:
+                  </p>
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto">
+                    {pendingGdItems.map(it => {
+                      const on = confirmGd.pickedIds.has(it.id)
+                      return (
+                        <label
+                          key={it.id}
+                          className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs cursor-pointer transition ${
+                            on ? 'border-emerald-300 bg-emerald-50/70' : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            onChange={() =>
+                              setConfirmGd(prev => {
+                                if (!prev) return null
+                                const next = new Set(prev.pickedIds)
+                                if (next.has(it.id)) next.delete(it.id)
+                                else next.add(it.id)
+                                return { ...prev, pickedIds: next }
+                              })
+                            }
+                            className="w-4 h-4 accent-emerald-600 shrink-0 cursor-pointer"
+                          />
+                          <span className="text-slate-800">
+                            <span className="font-mono font-medium">{it.ma_hang}</span> {it.ten_hang}
+                            <span className="text-slate-400"> ×{it.so_luong}</span>
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                  {confirmGd.pickedIds.size > 0 && confirmGd.pickedIds.size < pendingGdItems.length && (
+                    <label className="flex items-center gap-2 text-xs text-slate-700 pt-1 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={confirmGd.cancelRest}
+                        onChange={e => setConfirmGd(prev => (prev ? { ...prev, cancelRest: e.target.checked } : null))}
+                        className="w-4 h-4 accent-amber-600 cursor-pointer"
+                      />
+                      <span>Đóng luôn phần còn lại (Khách không thay)</span>
+                    </label>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Máy này đang có biên bản giám định chưa đóng. Bạn có muốn đánh dấu đã thay bằng Số phiếu hiện tại không?
+                </p>
+              )}
+            </div>
+            <div className="bg-slate-50 px-5 py-3.5 flex flex-wrap justify-end gap-2 border-t border-slate-100">
+              <Button
+                variant="outline"
+                onClick={() => { setConfirmGd(null); lock.current = false; setSubmitting(false) }}
+                className="h-9 text-xs"
+              >
+                Quay lại
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const cid = confirmGd.custId
+                  setConfirmGd(null)
+                  executeSave(new Set(), false, false, cid)
+                }}
+                className="h-9 text-xs border-slate-300 text-slate-700"
+              >
+                Không liên quan, chỉ lưu phiếu
+              </Button>
+              {pendingGdItems.length > 0 ? (
+                <Button
+                  disabled={confirmGd.pickedIds.size === 0}
+                  onClick={() => {
+                    if (!form.report.trim()) {
+                      notify('error', 'Cần điền Số phiếu để đánh dấu đã thay vật tư giám định.')
+                      setConfirmGd(null)
+                      lock.current = false
+                      setSubmitting(false)
+                      return
+                    }
+                    const { custId, pickedIds, cancelRest } = confirmGd
+                    setConfirmGd(null)
+                    executeSave(pickedIds, cancelRest, false, custId)
+                  }}
+                  className="h-9 text-xs bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  Cập nhật ({confirmGd.pickedIds.size}) &amp; Lưu phiếu
+                </Button>
+              ) : (
+                <Button
+                  onClick={() => {
+                    if (!form.report.trim()) {
+                      notify('error', 'Cần điền Số phiếu để đóng giám định.')
+                      setConfirmGd(null)
+                      lock.current = false
+                      setSubmitting(false)
+                      return
+                    }
+                    const { custId } = confirmGd
+                    setConfirmGd(null)
+                    executeSave(new Set(), false, true, custId)
+                  }}
+                  className="h-9 text-xs bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  Đồng ý đóng &amp; Lưu
+                </Button>
+              )}
             </div>
           </div>
         </div>

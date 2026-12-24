@@ -42,6 +42,9 @@ interface GiamDinhVatTu {
   ma_hang: string
   so_luong: number
   ghi_chu?: string | null
+  trang_thai?: 'cho_thay' | 'da_thay' | 'khong_thay' | null
+  ngay_thay?: string | null
+  so_report?: string | null
   soct_kho_hang?: {
     ten_hang?: string | null
     model?: string | null
@@ -108,6 +111,9 @@ interface VtDraft {
   ma_hang: string
   so_luong: string
   ghi_chu: string
+  trang_thai?: 'cho_thay' | 'da_thay' | 'khong_thay'
+  ngay_thay?: string | null
+  so_report?: string | null
 }
 
 function modelNumber(model: string) {
@@ -269,7 +275,15 @@ export function GiamDinhTool({
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const [closing, setClosing] = useState<{ id: string; ma_may: string; so_report: string; ngay_thay: string } | null>(null)
+  const [closing, setClosing] = useState<{
+    id: string
+    ma_may: string
+    so_report: string
+    ngay_thay: string
+    pendingItems: GiamDinhVatTu[]
+    selectedIds: string[]
+    cancelRest: boolean
+  } | null>(null)
   const [closingSaving, setClosingSaving] = useState(false)
   const [suggestReports, setSuggestReports] = useState<SuggestedReport[]>([])
   const [suggestLoading, setSuggestLoading] = useState(false)
@@ -307,6 +321,9 @@ export function GiamDinhTool({
       ma_hang: v.ma_hang || '',
       so_luong: String(v.so_luong || 1),
       ghi_chu: v.ghi_chu || '',
+      trang_thai: (v.trang_thai === 'da_thay' || v.trang_thai === 'khong_thay' ? v.trang_thai : 'cho_thay') as 'cho_thay' | 'da_thay' | 'khong_thay',
+      ngay_thay: v.ngay_thay || null,
+      so_report: v.so_report || null,
     }))
     setVatTu(existingVt)
     // Nếu biên bản có vật tư ngoài model máy thì tự tắt lọc model để hiển thị đủ tên hàng
@@ -451,11 +468,15 @@ export function GiamDinhTool({
   }
 
   const openCloseBar = async (r: GiamDinhRecord) => {
+    const pendingItems = (r.soct_giam_dinh_vat_tu || []).filter((v) => (v.trang_thai || 'cho_thay') === 'cho_thay')
     setClosing({
       id: r.id,
       ma_may: r.ma_may,
       so_report: r.so_report || '',
       ngay_thay: r.ngay_thay || todayIsoVN(),
+      pendingItems,
+      selectedIds: pendingItems.map((v) => v.id),
+      cancelRest: false,
     })
     setSuggestReports([])
     setSuggestLoading(true)
@@ -474,32 +495,101 @@ export function GiamDinhTool({
 
   const handleClose = async () => {
     if (!closing) return
+    if (closing.pendingItems.length > 0 && closing.selectedIds.length === 0) {
+      return showNotification('error', 'Chọn ít nhất 1 vật tư đã thay (hoặc dùng nút "Không thay" trên từng món).')
+    }
     if (!closing.so_report.trim()) return showNotification('error', 'Nhập số phiếu (report)')
     setClosingSaving(true)
     try {
+      const payload =
+        closing.pendingItems.length > 0
+          ? {
+              id: closing.id,
+              item_updates: closing.pendingItems
+                .filter((v) => closing.selectedIds.includes(v.id) || closing.cancelRest)
+                .map((v) =>
+                  closing.selectedIds.includes(v.id)
+                    ? {
+                        id: v.id,
+                        trang_thai: 'da_thay',
+                        ngay_thay: closing.ngay_thay || todayIsoVN(),
+                        so_report: closing.so_report.trim(),
+                      }
+                    : { id: v.id, trang_thai: 'khong_thay' }
+                ),
+            }
+          : {
+              id: closing.id,
+              da_thay: true,
+              ngay_thay: closing.ngay_thay || todayIsoVN(),
+              so_report: closing.so_report.trim(),
+            }
       const res = await fetch('/api/admin/giam-dinh', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: closing.id,
-          da_thay: true,
-          ngay_thay: closing.ngay_thay || todayIsoVN(),
-          so_report: closing.so_report.trim(),
-        }),
+        body: JSON.stringify(payload),
       })
+      const json = await res.json().catch(() => ({}))
       if (res.ok) {
-        showNotification('success', 'Đã đóng biên bản (đã thay).')
+        const s = json.summary
+        showNotification(
+          'success',
+          s && !s.closed
+            ? `Đã ghi nhận thay ${s.replaced}/${s.total} vật tư (còn ${s.pending} món chờ thay).`
+            : 'Đã đóng biên bản giám định.'
+        )
         setClosing(null)
         setSuggestReports([])
         void fetchRecords(true)
       } else {
-        const err = await res.json().catch(() => ({}))
-        showNotification('error', err.error || 'Không đóng được biên bản')
+        showNotification('error', json.error || 'Không đóng được biên bản')
       }
     } catch {
       showNotification('error', 'Lỗi kết nối!')
     } finally {
       setClosingSaving(false)
+    }
+  }
+
+  const handleItemStatus = async (r: GiamDinhRecord, v: GiamDinhVatTu, nextStatus: 'khong_thay' | 'cho_thay') => {
+    const label = v.soct_kho_hang?.ten_hang || v.ma_hang
+    const pendingCount = (r.soct_giam_dinh_vat_tu || []).filter((x) => (x.trang_thai || 'cho_thay') === 'cho_thay').length
+    if (nextStatus === 'khong_thay') {
+      const willClose = pendingCount <= 1
+      const ok = await confirm(
+        `Đánh dấu "${v.ma_hang} — ${label}" là Khách không thay?${
+          willClose ? '\n\nĐây là vật tư chờ thay cuối cùng — biên bản giám định sẽ tự động đóng lại.' : ''
+        }`,
+        { confirmLabel: 'Khách không thay', danger: false }
+      )
+      if (!ok) return
+    }
+    setBusyId(r.id)
+    try {
+      const res = await fetch('/api/admin/giam-dinh', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: r.id,
+          item_updates: [{ id: v.id, trang_thai: nextStatus }],
+        }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (res.ok) {
+        showNotification(
+          'success',
+          nextStatus === 'khong_thay'
+            ? (json.summary?.closed ? 'Đã đánh dấu Khách không thay và đóng biên bản.' : `Đã đánh dấu "${v.ma_hang}" là Khách không thay.`)
+            : `Đã mở lại "${v.ma_hang}" về Chờ thay.`
+        )
+        void fetchRecords(true)
+      } else {
+        showNotification('error', json.error || 'Cập nhật vật tư không thành công')
+      }
+    } catch {
+      showNotification('error', 'Lỗi kết nối!')
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -552,7 +642,9 @@ export function GiamDinhTool({
   }
 
   const openQuote = async (r: GiamDinhRecord) => {
-    const vts = r.soct_giam_dinh_vat_tu || []
+    const allVts = r.soct_giam_dinh_vat_tu || []
+    const pendingVts = allVts.filter((v) => (v.trang_thai || 'cho_thay') === 'cho_thay')
+    const vts = pendingVts.length > 0 ? pendingVts : allVts
     setQuoteGd(r)
     setQuoteKh(r.soct_khach_hang?.ten_khach_hang || '')
     setQuoteDiaChi(r.soct_khach_hang?.dia_chi || '')
@@ -823,7 +915,12 @@ export function GiamDinhTool({
             </div>
           ) : gdPaged.pageItems.map((r) => {
             const isBusy = busyId === r.id
-            const proposedCodes = new Set((r.soct_giam_dinh_vat_tu || []).map((v) => v.ma_hang))
+            const allVts = r.soct_giam_dinh_vat_tu || []
+            const pendingVts = allVts.filter((v) => (v.trang_thai || 'cho_thay') === 'cho_thay')
+            const replacedVts = allVts.filter((v) => v.trang_thai === 'da_thay')
+            const cancelledVts = allVts.filter((v) => v.trang_thai === 'khong_thay')
+            const isPartialProgress = !r.da_thay && allVts.length > 0 && pendingVts.length < allVts.length
+            const proposedCodes = new Set(pendingVts.map((v) => v.ma_hang))
             return (
               <div key={r.id} className={`bg-white rounded-lg border p-4 space-y-2.5 ${r.da_thay ? 'border-slate-200 opacity-85' : 'border-amber-200'}`}>
                 <div className="flex justify-between items-start gap-3 flex-wrap">
@@ -842,13 +939,27 @@ export function GiamDinhTool({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                    <span className={`whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-semibold border ${r.da_bao_gia ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+                    <span className={`whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${r.da_bao_gia ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
                       {r.da_bao_gia ? 'Đã báo giá' : 'Chưa báo giá'}
                     </span>
-                    <span className={`whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-semibold border ${r.da_thay ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                    <span className={`whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
+                      r.da_thay
+                        ? (replacedVts.length === 0 && cancelledVts.length > 0
+                            ? 'bg-slate-100 text-slate-600 border-slate-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200')
+                        : isPartialProgress
+                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                    }`}>
                       {r.da_thay
-                        ? `Đã thay${r.so_report ? ` · ${r.so_report}` : ''}${r.ngay_thay ? ` (${fmtDate(r.ngay_thay)})` : ''}`
-                        : 'Chờ thay'}
+                        ? (cancelledVts.length > 0
+                            ? (replacedVts.length > 0
+                                ? `Đã đóng (${replacedVts.length} thay · ${cancelledVts.length} không thay)`
+                                : 'Đã đóng (Khách không thay)')
+                            : `Đã thay${r.so_report ? ` · ${r.so_report}` : ''}${r.ngay_thay ? ` (${fmtDate(r.ngay_thay)})` : ''}`)
+                        : isPartialProgress
+                          ? `Thay một phần (${allVts.length - pendingVts.length}/${allVts.length})`
+                          : 'Chờ thay'}
                     </span>
                   </div>
                 </div>
@@ -867,9 +978,10 @@ export function GiamDinhTool({
                   </div>
                 )}
 
-                {(r.soct_giam_dinh_vat_tu?.length || 0) > 0 && (
+                {allVts.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
-                    {r.soct_giam_dinh_vat_tu!.map((v) => {
+                    {allVts.map((v) => {
+                      const st = v.trang_thai || 'cho_thay'
                       const ton = v.soct_kho_hang?.ton_kho
                       const sl = Number(v.so_luong) || 1
                       const hasTon = ton !== null && ton !== undefined
@@ -880,16 +992,60 @@ export function GiamDinhTool({
                           : ton < sl
                             ? 'bg-amber-50 text-amber-700 border-amber-200'
                             : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      const boxCls =
+                        st === 'da_thay'
+                          ? 'bg-emerald-50/50 border-emerald-200'
+                          : st === 'khong_thay'
+                            ? 'bg-slate-50 border-slate-200 opacity-75'
+                            : 'bg-slate-50 border-slate-200'
                       return (
-                        <span key={v.id} className="inline-flex items-center gap-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
-                          <span className="font-mono font-medium text-slate-700">{v.ma_hang}</span>
-                          {v.soct_kho_hang?.ten_hang && <span className="text-slate-600">{v.soct_kho_hang.ten_hang}</span>}
+                        <span key={v.id} className={`inline-flex items-center flex-wrap gap-1.5 text-xs border rounded-lg px-2.5 py-1 ${boxCls}`}>
+                          <span className={`font-mono font-medium ${st === 'khong_thay' ? 'line-through text-slate-400' : 'text-slate-700'}`}>
+                            {v.ma_hang}
+                          </span>
+                          {v.soct_kho_hang?.ten_hang && (
+                            <span className={st === 'khong_thay' ? 'line-through text-slate-400' : 'text-slate-600'}>
+                              {v.soct_kho_hang.ten_hang}
+                            </span>
+                          )}
                           <span className="text-slate-500 font-semibold">×{sl}</span>
                           {v.ghi_chu && <span className="text-slate-400 italic">({v.ghi_chu})</span>}
-                          {!r.da_thay && hasTon && (
+                          {st === 'cho_thay' && hasTon && (
                             <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${tonTone}`}>
                               {ton <= 0 ? 'Hết hàng' : `Tồn ${ton}`}
                             </span>
+                          )}
+                          {st === 'da_thay' && (
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">
+                              ✓ {v.so_report ? `Phiếu ${v.so_report}` : 'Đã thay'}{v.ngay_thay ? ` (${fmtDate(v.ngay_thay)})` : ''}
+                            </span>
+                          )}
+                          {st === 'khong_thay' && (
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full border bg-slate-100 text-slate-500 border-slate-200">
+                              Khách không thay
+                            </span>
+                          )}
+                          {st === 'cho_thay' && !r.da_thay && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleItemStatus(r, v, 'khong_thay')}
+                              title="Đánh dấu khách không thay vật tư này"
+                              className="text-[11px] text-slate-400 hover:text-rose-600 underline cursor-pointer disabled:opacity-40"
+                            >
+                              Không thay
+                            </button>
+                          )}
+                          {st !== 'cho_thay' && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleItemStatus(r, v, 'cho_thay')}
+                              title="Mở lại vật tư này về trạng thái Chờ thay"
+                              className="text-[11px] text-blue-600 hover:underline cursor-pointer disabled:opacity-40"
+                            >
+                              Mở lại
+                            </button>
                           )}
                         </span>
                       )
@@ -899,6 +1055,54 @@ export function GiamDinhTool({
 
                 {closing && closing.id === r.id ? (
                   <div className="border-t border-slate-100 pt-2.5 space-y-2.5">
+                    {closing.pendingItems.length > 1 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-semibold text-slate-500">
+                          Chọn vật tư đã thay trong phiếu này ({closing.selectedIds.length}/{closing.pendingItems.length}):
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {closing.pendingItems.map((vt) => {
+                            const on = closing.selectedIds.includes(vt.id)
+                            return (
+                              <label
+                                key={vt.id}
+                                className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-lg border cursor-pointer transition ${
+                                  on ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white text-slate-600'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={on}
+                                  onChange={() =>
+                                    setClosing((prev) => {
+                                      if (!prev) return null
+                                      const next = on
+                                        ? prev.selectedIds.filter((x) => x !== vt.id)
+                                        : [...prev.selectedIds, vt.id]
+                                      return { ...prev, selectedIds: next }
+                                    })
+                                  }
+                                  className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer"
+                                />
+                                <span className="font-mono font-medium">{vt.ma_hang}</span>
+                                <span>{vt.soct_kho_hang?.ten_hang || ''}</span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                        {closing.selectedIds.length > 0 && closing.selectedIds.length < closing.pendingItems.length && (
+                          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={closing.cancelRest}
+                              onChange={(e) => setClosing((prev) => (prev ? { ...prev, cancelRest: e.target.checked } : null))}
+                              className="w-3.5 h-3.5 accent-amber-600 cursor-pointer"
+                            />
+                            <span>Đóng luôn phần còn lại (Khách không thay)</span>
+                          </label>
+                        )}
+                      </div>
+                    )}
                     <div className="space-y-1.5">
                       <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
                         <Sparkles className="w-3.5 h-3.5 text-blue-500" />

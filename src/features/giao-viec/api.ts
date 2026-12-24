@@ -107,6 +107,28 @@ export async function addKhoItem(ma_hang: string, ten_hang: string): Promise<voi
   if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || `Lỗi thêm mã ${ma_hang}`) }
 }
 
+export interface GiamDinhItemUpdate {
+  id: string
+  trang_thai: 'cho_thay' | 'da_thay' | 'khong_thay'
+  ngay_thay?: string | null
+  so_report?: string | null
+}
+
+// Cập nhật trạng thái từng dòng vật tư của 1 biên bản giám định (tự động đóng BBGĐ nếu không còn dòng chờ thay).
+export async function updateGiamDinhItems(
+  id: string,
+  item_updates: GiamDinhItemUpdate[]
+): Promise<{ closed: boolean; total: number; pending: number; replaced: number; cancelled: number } | null> {
+  const res = await fetch('/api/admin/giam-dinh', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, item_updates }),
+  })
+  const j = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(j.error || 'Lỗi cập nhật biên bản giám định')
+  return j.summary || null
+}
+
 // Đóng (đã thay) 1 biên bản giám định khi lưu việc — dùng số phiếu của việc.
 export async function closeGiamDinh(id: string, ngay_thay: string, so_report: string): Promise<void> {
   await fetch('/api/admin/giam-dinh', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, da_thay: true, ngay_thay, so_report }) })
