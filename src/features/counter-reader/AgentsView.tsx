@@ -29,7 +29,8 @@ type SubTab = 'active' | 'unconfigured' | 'excluded'
 type ActiveSort = 'code' | 'name' | 'status' | 'printers' | 'lastBeat'
 type UnconfSort = 'code' | 'name' | 'loai' | 'chotSo'
 
-const INSTALL_URL = 'https://services.hasttech.app/counter/install'
+const INSTALL_URL = (process.env.NEXT_PUBLIC_COUNTER_INSTALL_URL || 'https://setup.hasttech.app').replace(/\/+$/, '')
+const INSTALL_DISPLAY = INSTALL_URL.replace(/^https?:\/\//, '')
 
 function fmtChotSo(m: CrSctMachine): string {
   if (m.chotSoCuoiThang) return 'Cuối tháng'
@@ -1042,7 +1043,7 @@ export function AgentsView() {
             <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-left space-y-1">
               <div className="t3 text-slate-500">Mở link này trên máy tính khách hàng (ưu tiên Ẩn danh):</div>
               <div className="flex items-center justify-between gap-2">
-                <code className="font-mono text-[11px] text-blue-700 truncate">services.hasttech.app/counter/install</code>
+                <code className="font-mono text-[11px] text-blue-700 truncate">{INSTALL_DISPLAY}</code>
                 <button
                   type="button"
                   onClick={() => {

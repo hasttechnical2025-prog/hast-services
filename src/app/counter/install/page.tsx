@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   ShieldCheck,
   Download,
@@ -43,6 +43,15 @@ export default function CounterInstallPortalPage() {
   const [submitting, setSubmitting] = useState(false)
   const [consentError, setConsentError] = useState<string | null>(null)
   const [downloadedFile, setDownloadedFile] = useState<string | null>(null)
+
+  // Lớp bảo vệ thứ 2: chặn mọi lời mời cài PWA trên trình duyệt khách hàng (Edge/Chrome)
+  useEffect(() => {
+    const blockInstallPrompt = (e: Event) => {
+      e.preventDefault()
+    }
+    window.addEventListener('beforeinstallprompt', blockInstallPrompt)
+    return () => window.removeEventListener('beforeinstallprompt', blockInstallPrompt)
+  }, [])
 
   const canVerify = otpCode.replace(/\D/g, '').length === 6
   const canConsent =
@@ -153,7 +162,7 @@ export default function CounterInstallPortalPage() {
                 Cài đặt Agent đọc Counter tự động
               </h1>
               <p className="text-xs text-slate-500">
-                Cổng cài đặt độc lập tại khách hàng · Không đăng nhập hệ thống nội bộ
+                Cổng cài đặt công cụ đọc số Counter máy photocopy
               </p>
             </div>
           </div>
@@ -209,7 +218,7 @@ export default function CounterInstallPortalPage() {
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    KTV lấy mã 6 số trên điện thoại (<code className="font-mono">/counter/m</code>) theo đúng Mã máy trên phiếu công tác.
+                    Mã 6 số do kỹ thuật viên HAST cung cấp trực tiếp (hiệu lực 10 phút, dùng 1 lần).
                   </p>
                 </div>
 

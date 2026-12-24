@@ -43,6 +43,13 @@ export default function MaintenanceGate() {
   }, [])
 
   useEffect(() => {
+    // Không gọi /api/status nội bộ trên trang cài Agent độc lập ở máy khách hàng
+    if (
+      window.location.pathname.startsWith('/counter/install') ||
+      window.location.hostname.toLowerCase() === 'setup.hasttech.app'
+    ) {
+      return
+    }
     check()
     // Bật/tắt trong lúc user đang mở app -> tự nhận sau tối đa 30s.
     const t = setInterval(check, 30_000)

@@ -27,6 +27,9 @@ import { fmtCrDateTime, fmtCrNum, type CrAgentRow, type CrDashboardData, type Cr
 
 type MobileTab = 'primary' | 'second' | 'third'
 
+const INSTALL_URL = (process.env.NEXT_PUBLIC_COUNTER_INSTALL_URL || 'https://setup.hasttech.app').replace(/\/+$/, '')
+const INSTALL_DISPLAY = INSTALL_URL.replace(/^https?:\/\//, '')
+
 /**
  * Role-Tailored Mobile Surface (/counter/m):
  * - Uses the SAME soct_session cookie as App Sổ công tác (zero extra Home Screen icon!)
@@ -650,12 +653,12 @@ export function MobileCounterView() {
                     <strong>Trên máy tính khách:</strong> mở trình duyệt <span className="text-slate-500">(ưu tiên Ẩn danh / Incognito)</span> → vào địa chỉ:
                     <div className="mt-1 flex items-center justify-between gap-2 rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-1.5">
                       <code className="font-mono text-[11px] font-medium text-blue-700 break-all">
-                        services.hasttech.app/counter/install
+                        {INSTALL_DISPLAY}
                       </code>
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard?.writeText('https://services.hasttech.app/counter/install')
+                          navigator.clipboard?.writeText(INSTALL_URL)
                           notify('success', 'Đã copy link cài đặt.')
                         }}
                         className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-medium text-slate-700 hover:text-blue-700 cursor-pointer"
@@ -791,7 +794,7 @@ export function MobileCounterView() {
               {otpModal.code}
             </div>
             <p className="t2 text-slate-500">
-              Gõ 6 số này vào <strong>services.hasttech.app/counter/install</strong> trên máy tính khách hàng.
+              Gõ 6 số này vào <strong>{INSTALL_DISPLAY}</strong> trên máy tính khách hàng.
             </p>
             <div className="flex gap-2 pt-1">
               <Button

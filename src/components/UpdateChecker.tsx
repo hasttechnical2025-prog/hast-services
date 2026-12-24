@@ -9,6 +9,13 @@ export default function UpdateChecker({ intervalMs = 5 * 60 * 1000 }: { interval
   const baseline = useRef<string | null>(null)
 
   useEffect(() => {
+    // Không chạy kiểm tra bản cập nhật nội bộ trên trang cài Agent ở máy khách hàng
+    if (
+      window.location.pathname.startsWith('/counter/install') ||
+      window.location.hostname.toLowerCase() === 'setup.hasttech.app'
+    ) {
+      return
+    }
     let stopped = false
     const check = async () => {
       try {

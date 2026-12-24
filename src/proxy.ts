@@ -57,7 +57,76 @@ function isAdminCookie(token: string | undefined): boolean {
 // phân biệt được với 404 thật của một route không tồn tại.
 const NOT_FOUND_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>404: This page could not be found.</title></head><body><div style="font-family:system-ui,&quot;Segoe UI&quot;,Roboto,Helvetica,Arial,sans-serif,&quot;Apple Color Emoji&quot;,&quot;Segoe UI Emoji&quot;;height:100vh;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="line-height:48px"><style>body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}</style><h1 class="next-error-h1" style="display:inline-block;margin:0 20px 0 0;padding:0 23px 0 0;font-size:24px;font-weight:500;vertical-align:top;line-height:49px">404</h1><div style="display:inline-block"><h2 style="font-size:14px;font-weight:400;line-height:49px;margin:0">This page could not be found.</h2></div></div></div></body></html>`
 
+const DEFAULT_INSTALL_HOSTS = ['setup.hasttech.app']
+
+function isInstallPortalHost(request: NextRequest): boolean {
+  const rawHost = (request.headers.get('x-forwarded-host') || request.headers.get('host') || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase()
+    .replace(/:\d+$/, '')
+  if (!rawHost) return false
+  const extra = (process.env.CR_INSTALL_HOST || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, ''))
+    .filter(Boolean)
+  return DEFAULT_INSTALL_HOSTS.includes(rawHost) || extra.includes(rawHost)
+}
+
+function handleInstallPortalHost(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl
+
+  // robots.txt riêng cho subdomain cài đặt: chặn toàn bộ bot tìm kiếm
+  if (pathname === '/robots.txt') {
+    return new NextResponse('User-agent: *\nDisallow: /\n', {
+      status: 200,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' },
+    })
+  }
+
+  // Trang chủ subdomain (/) hoặc /counter/install -> rewrite về trang cài đặt độc lập
+  if (pathname === '/' || pathname === '/counter/install') {
+    const url = request.nextUrl.clone()
+    url.pathname = '/counter/install'
+    const res = NextResponse.rewrite(url)
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow')
+    return res
+  }
+
+  // Chỉ mở đúng API phục vụ cổng cài đặt & Agent + logo hiển thị
+  if (
+    pathname.startsWith('/api/counter/install/') ||
+    pathname.startsWith('/api/counter/agent/') ||
+    pathname === '/logo.png'
+  ) {
+    return NextResponse.next()
+  }
+
+  // Mọi đường dẫn/API nội bộ khác (/login, /qlkt, /ktv, /m, /manifest.json, /api/admin/*...) -> 404 THẬT
+  if (pathname.startsWith('/api/')) {
+    return NextResponse.json(
+      { error: 'Not Found' },
+      { status: 404, headers: { 'cache-control': 'no-store, must-revalidate' } }
+    )
+  }
+  return new NextResponse(NOT_FOUND_HTML, {
+    status: 404,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, must-revalidate' },
+  })
+}
+
 export async function proxy(request: NextRequest) {
+  // 1. Subdomain cài đặt cách ly (setup.hasttech.app): cô lập hoàn toàn khỏi hệ thống nội bộ
+  if (isInstallPortalHost(request)) {
+    return handleInstallPortalHost(request)
+  }
+
+  // 2. Host chính (services.hasttech.app): bỏ qua API & file tĩnh như trước (0 overhead)
+  const { pathname } = request.nextUrl
+  if (pathname.startsWith('/api/') || /\.[a-z0-9]+$/i.test(pathname)) {
+    return NextResponse.next()
+  }
+
   try {
     const { baoTri, key } = await readMaint()
     if (!baoTri) return NextResponse.next() // không khóa -> qua ngay (trường hợp 99.9%)
@@ -82,6 +151,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Chỉ chặn REQUEST TRANG: bỏ /api (tự chặn bằng requireRole), _next, và file tĩnh (có đuôi).
-  matcher: ['/((?!api|_next/static|_next/image|.*\\.[\\w]+$).*)'],
+  // Chạy qua tất cả trừ bundle tĩnh Next (_next/static, _next/image) và favicon để subdomain
+  // setup.hasttech.app có thể chặn cả /manifest.json và /api/* nội bộ.
+  matcher: ['/((?!_next/static|_next/image|favicon\\.ico).*)'],
 }
