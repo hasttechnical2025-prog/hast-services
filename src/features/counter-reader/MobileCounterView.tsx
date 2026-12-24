@@ -312,7 +312,7 @@ export function MobileCounterView() {
                     }
                   >
                     <KeyRound className="w-4 h-4" />
-                    <span>Lấy mã 6 số</span>
+                    <span>Lấy mã</span>
                   </Button>
                 )}
                 {showOnDemand && perms?.downloadAgentConfig && a.agentStatus === 'online' && (
@@ -361,7 +361,7 @@ export function MobileCounterView() {
                 }
               >
                 <KeyRound className="w-4 h-4" />
-                <span>Bật Agent &amp; Lấy mã 6 số</span>
+                <span>Bật Agent &amp; Lấy mã</span>
               </Button>
             </div>
           ))}
@@ -632,7 +632,7 @@ export function MobileCounterView() {
                 <div className="font-semibold text-slate-900">A. Quy trình cài đặt tại khách hàng (6 bước)</div>
                 <ol className="list-decimal pl-4 space-y-1.5">
                   <li>
-                    <strong>Trên điện thoại KTV:</strong> mở tab <strong>Cài Agent</strong> → gõ <strong>Mã máy</strong> trên phiếu công tác (hoặc tên khách) → bấm <strong>Lấy mã 6 số</strong> <span className="text-slate-500">(dùng 1 lần, hạn 10 phút)</span>.
+                    <strong>Trên điện thoại KTV:</strong> mở tab <strong>Cài Agent</strong> → gõ <strong>Mã máy</strong> trên phiếu công tác (hoặc tên khách) → bấm <strong>Lấy mã</strong> <span className="text-slate-500">(mã 6 số dùng 1 lần, hạn 10 phút)</span>.
                   </li>
                   <li>
                     <strong>Trên máy tính khách:</strong> mở trình duyệt <span className="text-slate-500">(ưu tiên Ẩn danh / Incognito)</span> → vào địa chỉ:
