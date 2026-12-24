@@ -44,6 +44,28 @@ export function MobileCounterView() {
   const deferredSearch = useDeferredValue(search)
 
   const [otpModal, setOtpModal] = useState<{ code: string; name: string; customerCode: string; alreadyInstalled?: boolean } | null>(null)
+  const [confirmOtp, setConfirmOtp] = useState<
+    | {
+        kind: 'agent'
+        agent: CrAgentRow
+        machineCode: string
+        customerName: string
+        model: string
+        viTriDatMay: string
+        alreadyInstalled: boolean
+      }
+    | {
+        kind: 'site'
+        khachHangId: string
+        machineCode: string
+        customerName: string
+        model: string
+        viTriDatMay: string
+        alreadyInstalled: false
+      }
+    | null
+  >(null)
+  const [generatingOtp, setGeneratingOtp] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
 
   const loadAll = useCallback(async () => {
@@ -95,7 +117,7 @@ export function MobileCounterView() {
   }, [data?.agents, q])
 
   const unconfiguredSites = useMemo(() => {
-    const list = (data?.sctMachines || []).filter((m) => !m.hasAgent && !m.hasPrinter)
+    const list = (data?.sctMachines || []).filter((m) => !m.hasAgent && !m.hasPrinter && !m.excluded)
     if (!q) return list
     return list.filter((m) =>
       normVi(`${m.machineCode} ${m.customerName} ${m.viTriDatMay} ${m.diaChi} ${m.model} ${m.serial}`).includes(q)
@@ -104,44 +126,46 @@ export function MobileCounterView() {
 
   const openAlerts = useMemo(() => (data?.alerts || []).filter((a) => !a.resolved), [data?.alerts])
 
-  const handleOtp = async (a: CrAgentRow) => {
+  const executeConfirmedOtp = async () => {
+    if (!confirmOtp || generatingOtp) return
+    setGeneratingOtp(true)
     try {
-      const res = await fetch('/api/counter/agents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'pairing', agentId: a.id }),
-      })
-      const j = await res.json()
-      if (!res.ok) throw new Error(j.error || 'Lỗi tạo mã')
-      setOtpModal({
-        code: j.data.code,
-        name: a.name,
-        customerCode: a.customerCode,
-        alreadyInstalled: Boolean(j.data.alreadyInstalled),
-      })
+      if (confirmOtp.kind === 'agent') {
+        const a = confirmOtp.agent
+        const res = await fetch('/api/counter/agents', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'pairing', agentId: a.id }),
+        })
+        const j = await res.json()
+        if (!res.ok) throw new Error(j.error || 'Lỗi tạo mã')
+        setConfirmOtp(null)
+        setOtpModal({
+          code: j.data.code,
+          name: a.name,
+          customerCode: a.customerCode,
+          alreadyInstalled: Boolean(j.data.alreadyInstalled),
+        })
+      } else {
+        const res = await fetch('/api/counter/agents', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'create_from_site_and_pairing', khachHangId: confirmOtp.khachHangId }),
+        })
+        const j = await res.json()
+        if (!res.ok) throw new Error(j.error || 'Lỗi tạo mã 6 số')
+        setConfirmOtp(null)
+        setOtpModal({
+          code: j.data.code,
+          name: j.data.name,
+          customerCode: j.data.customerCode,
+          alreadyInstalled: Boolean(j.data.alreadyInstalled),
+        })
+      }
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi tạo mã 6 số')
-    }
-  }
-
-  const handleOtpFromSite = async (khachHangId: string) => {
-    try {
-      const res = await fetch('/api/counter/agents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'create_from_site_and_pairing', khachHangId }),
-      })
-      const j = await res.json()
-      if (!res.ok) throw new Error(j.error || 'Lỗi tạo mã 6 số')
-      setOtpModal({
-        code: j.data.code,
-        name: j.data.name,
-        customerCode: j.data.customerCode,
-        alreadyInstalled: Boolean(j.data.alreadyInstalled),
-      })
-      loadAll()
-    } catch (e: unknown) {
-      notify('error', e instanceof Error ? e.message : 'Lỗi tạo mã 6 số')
+    } finally {
+      setGeneratingOtp(false)
     }
   }
 
@@ -273,7 +297,21 @@ export function MobileCounterView() {
               </div>
               <div className="flex items-center gap-2 pt-1">
                 {showOtp && perms?.downloadAgentConfig && (
-                  <Button size="sm" className="flex-1" onClick={() => handleOtp(a)}>
+                  <Button
+                    size="sm"
+                    className="flex-1 gap-1.5"
+                    onClick={() =>
+                      setConfirmOtp({
+                        kind: 'agent',
+                        agent: a,
+                        machineCode: a.customerCode,
+                        customerName: a.name,
+                        model: a.model,
+                        viTriDatMay: a.viTriDatMay,
+                        alreadyInstalled: a.agentStatus !== 'not_installed',
+                      })
+                    }
+                  >
                     <KeyRound className="w-3.5 h-3.5" />
                     <span>Lấy mã 6 số</span>
                   </Button>
@@ -308,7 +346,22 @@ export function MobileCounterView() {
               <div className="text-[11px] text-slate-500 truncate">
                 {m.viTriDatMay || 'Chưa khai vị trí đặt máy'}
               </div>
-              <Button size="sm" variant="outline" className="w-full gap-1.5" onClick={() => handleOtpFromSite(m.id)}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full gap-1.5"
+                onClick={() =>
+                  setConfirmOtp({
+                    kind: 'site',
+                    khachHangId: m.id,
+                    machineCode: m.machineCode || 'Chưa mã',
+                    customerName: m.customerName,
+                    model: m.model,
+                    viTriDatMay: m.viTriDatMay,
+                    alreadyInstalled: false,
+                  })
+                }
+              >
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>Bật Agent &amp; Lấy mã 6 số</span>
               </Button>
@@ -640,6 +693,64 @@ export function MobileCounterView() {
             <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 shrink-0">
               <Button className="w-full h-10 text-sm font-medium" onClick={() => setGuideOpen(false)}>
                 Đã hiểu
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 1-tap confirmation modal before issuing OTP (prevents fat-finger mistakes on phone!) */}
+      {confirmOtp && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xs p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">Xác nhận đúng điểm máy?</h3>
+              <button
+                type="button"
+                onClick={() => setConfirmOtp(null)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+              <div>
+                <Badge tone="blue">{confirmOtp.machineCode}</Badge>
+              </div>
+              <div className="text-sm font-semibold text-slate-900 leading-snug pt-0.5">
+                {confirmOtp.customerName}
+              </div>
+              {confirmOtp.model && (
+                <div className="text-xs text-slate-600">
+                  Model: <strong>{confirmOtp.model}</strong>
+                </div>
+              )}
+              <div className="text-xs text-slate-600">
+                Vị trí: <strong>{confirmOtp.viTriDatMay || 'Chưa khai vị trí đặt máy'}</strong>
+              </div>
+            </div>
+            {confirmOtp.alreadyInstalled && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-2 text-[11px] text-amber-800">
+                <b>Lưu ý:</b> Điểm này đã cài Agent. Tải bộ cài mới sẽ thay thế khóa của máy cũ.
+              </div>
+            )}
+            <div className="flex gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1 h-10 text-xs font-medium"
+                disabled={generatingOtp}
+                onClick={() => setConfirmOtp(null)}
+              >
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                className="flex-1 h-10 text-xs font-medium"
+                disabled={generatingOtp}
+                onClick={executeConfirmedOtp}
+              >
+                {generatingOtp ? 'Đang tạo…' : 'Đúng máy này'}
               </Button>
             </div>
           </div>

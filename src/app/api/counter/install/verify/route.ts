@@ -53,7 +53,7 @@ export async function POST(request: Request) {
 
     const { data: agent } = await supabaseAdmin
       .from('soct_cr_agents')
-      .select('id, ma_khach_hang, ten_diem, schedule_json, status, last_heartbeat_at, last_sync_at')
+      .select('id, khach_hang_id, ma_khach_hang, ten_diem, schedule_json, status, last_heartbeat_at, last_sync_at')
       .eq('id', row.agent_id)
       .neq('status', 'revoked')
       .single()
@@ -63,6 +63,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Điểm khách hàng không còn hoạt động.' }, { status: 404 })
     }
 
+    const khRes = agent.khach_hang_id
+      ? await supabaseAdmin
+          .from('soct_khach_hang')
+          .select('ma_may, ten_khach_hang, model, vi_tri_dat_may')
+          .eq('id', agent.khach_hang_id)
+          .maybeSingle()
+      : { data: null }
+
     await recordOtpVerifyAttempt(ip, true)
 
     const schedule = parseCrSchedule(agent.schedule_json)
@@ -70,9 +78,11 @@ export async function POST(request: Request) {
     return NextResponse.json({
       data: {
         installCodeId: row.id,
-        mode: row.mode === 'new_site' ? 'new_site' : 'existing',
-        customerCode: agent.ma_khach_hang === 'CHO-GAN' ? 'CHỜ GÁN MÃ' : agent.ma_khach_hang,
-        customerName: agent.ten_diem,
+        mode: 'existing',
+        customerCode: khRes.data?.ma_may || agent.ma_khach_hang,
+        customerName: agent.ten_diem || khRes.data?.ten_khach_hang || '',
+        model: khRes.data?.model || '',
+        viTriDatMay: khRes.data?.vi_tri_dat_may || '',
         scheduleLabel: formatScheduleSummary(schedule),
         alreadyInstalled,
       },

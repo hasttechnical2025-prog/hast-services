@@ -53,11 +53,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Phiên cài đặt đã hết hạn hoặc đã sử dụng.' }, { status: 400 })
     }
 
-    // Rotate fresh Agent Key right at install time; raw key is NEVER stored in DB and NEVER placed in URL
+    // Rotate fresh Agent Key right at install time AND activate draft agent (`pending_approval` -> `active`)
     const freshKey = generateAgentKey()
     const { data: updatedAgent, error: agErr } = await supabaseAdmin
       .from('soct_cr_agents')
       .update({
+        status: 'active',
         agent_key_hash: freshKey.hash,
         agent_key_prefix: freshKey.prefix,
         consent_signed: true,

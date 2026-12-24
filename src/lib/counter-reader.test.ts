@@ -6,6 +6,7 @@ import {
   hashAgentKey,
   isScheduleDueNow,
   isValidPrinterSerial,
+  parseCrExcludedMachines,
   resolveCrPermissions,
   scheduleFromChotSo,
   shortenModelName,
@@ -91,5 +92,18 @@ describe('counter-reader helpers', () => {
     expect(scheduleFromChotSo(15, false).recurring).toEqual([{ day: 15, time: '16:30' }])
     expect(scheduleFromChotSo(25, true).recurring).toEqual([{ day: 'last', time: '16:30' }])
     expect(scheduleFromChotSo(null, false).recurring).toEqual([{ day: 25, time: '16:30' }])
+  })
+
+  it('parses excluded machines config safely', () => {
+    expect(parseCrExcludedMachines(null)).toEqual({})
+    expect(parseCrExcludedMachines('bad-json')).toEqual({})
+    const parsed = parseCrExcludedMachines(
+      JSON.stringify({
+        'kh-1': { reason: 'IT khách không cho cài', at: '2026-12-24T01:00:00Z', by: 'Admin' },
+        'kh-2': 'Đã lấy qua Email',
+      })
+    )
+    expect(parsed['kh-1']?.reason).toBe('IT khách không cho cài')
+    expect(parsed['kh-2']?.reason).toBe('Đã lấy qua Email')
   })
 })

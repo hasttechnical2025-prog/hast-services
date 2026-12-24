@@ -109,6 +109,10 @@ export interface CrSctMachine {
   counterOnline: boolean
   hasAgent: boolean
   hasPrinter: boolean
+  excluded: boolean
+  excludeReason: string
+  excludedAt: string
+  excludedBy: string
 }
 
 export interface CrDashboardData {

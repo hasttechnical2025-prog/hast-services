@@ -249,6 +249,45 @@ export function generateDownloadToken(): string {
   return crypto.randomBytes(24).toString('base64url')
 }
 
+export const CR_SKIP_REASONS = [
+  'IT khách không cho cài',
+  'Đã lấy qua Email / Zalo',
+  'Máy không nối mạng LAN',
+  'Đọc tay tại chỗ',
+  'Khác',
+] as const
+
+export interface CrExcludedEntry {
+  reason: string
+  at: string
+  by: string
+}
+
+export function parseCrExcludedMachines(raw?: string | null): Record<string, CrExcludedEntry> {
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, CrExcludedEntry> = {}
+    for (const [id, val] of Object.entries(parsed)) {
+      if (!id) continue
+      if (typeof val === 'string') {
+        out[id] = { reason: val, at: '', by: '' }
+      } else if (val && typeof val === 'object') {
+        const obj = val as Record<string, unknown>
+        out[id] = {
+          reason: String(obj.reason || 'Không dùng Agent').slice(0, 160),
+          at: String(obj.at || ''),
+          by: String(obj.by || ''),
+        }
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
 export function isValidPrinterSerial(serial: string): boolean {
   return /^[A-Za-z0-9._-]{3,64}$/.test(serial)
 }

@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { clearCauHinhCache, getCauHinh } from '@/lib/config'
 import { requireCrAuth } from '@/lib/counter-reader-server'
 import { logAudit } from '@/lib/audit'
 import {
   generateAgentKey,
   generatePairingCode,
+  parseCrExcludedMachines,
   parseCrSchedule,
   scheduleFromChotSo,
 } from '@/lib/counter-reader'
@@ -59,7 +61,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ data: { code, expiresAt, alreadyInstalled } })
     }
 
-    // 2. KTV/Tech/Admin chọn Điểm máy Sổ công tác (chưa có Agent) → tự bật Trạm Agent + trả ngay OTP 6 số
+    // 2. KTV/Tech/Admin chọn Điểm máy Sổ công tác → cấp OTP 6 số
+    // Chống sinh "trạm ma": nếu điểm máy chưa có Agent `active`, tạo/tái dùng bản ghi nháp
+    // `status = 'pending_approval'` (ẩn khỏi danh sách Văn phòng) và chỉ tự kích hoạt sang `active`
+    // ngay khi hoàn tất bước xác nhận tải bộ cài tại /counter/install!
     if (action === 'create_from_site_and_pairing') {
       const auth = await requireCrAuth('downloadAgentConfig')
       if (!auth) return NextResponse.json({ error: 'Không có quyền tạo mã cài đặt' }, { status: 401 })
@@ -75,25 +80,32 @@ export async function POST(request: Request) {
         .maybeSingle()
       if (!kh) return NextResponse.json({ error: 'Không tìm thấy Điểm máy trong Sổ công tác.' }, { status: 404 })
 
-      // Reuse active agent already bound to this khach_hang_id if present
-      const { data: existingAgent } = await supabaseAdmin
+      // Reuse active agent if present, otherwise reuse any unused draft agent for this machine
+      const { data: existingAgents } = await supabaseAdmin
         .from('soct_cr_agents')
-        .select('id, ma_khach_hang, ten_diem, last_heartbeat_at, last_sync_at')
+        .select('id, ma_khach_hang, ten_diem, status, last_heartbeat_at, last_sync_at')
         .eq('khach_hang_id', kh.id)
-        .eq('status', 'active')
-        .limit(1)
-        .maybeSingle()
+        .in('status', ['active', 'pending_approval'])
+        .order('created_at', { ascending: false })
+        .limit(5)
+
+      const activeAgent = (existingAgents || []).find((a) => a.status === 'active')
+      const draftAgent = (existingAgents || []).find((a) => a.status === 'pending_approval')
 
       let targetAgentId: string
       let targetName: string
       let targetCode: string
       let alreadyInstalled = false
 
-      if (existingAgent) {
-        targetAgentId = existingAgent.id
-        targetName = existingAgent.ten_diem
-        targetCode = kh.ma_may || existingAgent.ma_khach_hang
-        alreadyInstalled = Boolean(existingAgent.last_heartbeat_at || existingAgent.last_sync_at)
+      if (activeAgent) {
+        targetAgentId = activeAgent.id
+        targetName = activeAgent.ten_diem
+        targetCode = kh.ma_may || activeAgent.ma_khach_hang
+        alreadyInstalled = Boolean(activeAgent.last_heartbeat_at || activeAgent.last_sync_at)
+      } else if (draftAgent) {
+        targetAgentId = draftAgent.id
+        targetName = draftAgent.ten_diem
+        targetCode = kh.ma_may || draftAgent.ma_khach_hang
       } else {
         const key = generateAgentKey()
         const schedule = body.schedule
@@ -111,7 +123,7 @@ export async function POST(request: Request) {
             agent_key_hash: key.hash,
             agent_key_prefix: key.prefix,
             schedule_json: schedule,
-            status: 'active',
+            status: 'pending_approval',
             created_by: auth.session.id,
           })
           .select('id, ma_khach_hang, ten_diem')
@@ -120,7 +132,6 @@ export async function POST(request: Request) {
         targetAgentId = created.id
         targetName = created.ten_diem
         targetCode = created.ma_khach_hang
-        await logAudit(auth.session, 'Bật Trạm Agent cho Điểm máy', `${targetCode} · ${targetName}`)
       }
 
       const code = generatePairingCode()
@@ -145,6 +156,53 @@ export async function POST(request: Request) {
           alreadyInstalled,
         },
       })
+    }
+
+    // 2b. Đánh dấu Điểm máy "Không dùng Agent" (Loại trừ — lưu gọn trong soct_cau_hinh.cr_excluded_machines)
+    if (action === 'exclude_machine') {
+      const auth = await requireCrAuth('manageCustomers')
+      if (!auth) return NextResponse.json({ error: 'Không có quyền loại trừ điểm máy' }, { status: 401 })
+
+      const khachHangId = String(body.khachHangId || '').trim()
+      const reason = String(body.reason || 'Không dùng Agent').trim().slice(0, 160) || 'Không dùng Agent'
+      if (!khachHangId) return NextResponse.json({ error: 'Thiếu ID Điểm máy' }, { status: 400 })
+
+      const cfg = await getCauHinh()
+      const map = parseCrExcludedMachines(cfg.cr_excluded_machines)
+      map[khachHangId] = {
+        reason,
+        at: new Date().toISOString(),
+        by: auth.session.full_name,
+      }
+      const { error } = await supabaseAdmin
+        .from('soct_cau_hinh')
+        .upsert({ khoa: 'cr_excluded_machines', gia_tri: JSON.stringify(map) }, { onConflict: 'khoa' })
+      if (error) throw error
+
+      clearCauHinhCache()
+      await logAudit(auth.session, 'Loại trừ điểm máy khỏi Counter Reader', `${khachHangId} · ${reason}`)
+      return NextResponse.json({ ok: true })
+    }
+
+    // 2c. Khôi phục Điểm máy đã loại trừ
+    if (action === 'restore_machine') {
+      const auth = await requireCrAuth('manageCustomers')
+      if (!auth) return NextResponse.json({ error: 'Không có quyền khôi phục điểm máy' }, { status: 401 })
+
+      const khachHangId = String(body.khachHangId || '').trim()
+      if (!khachHangId) return NextResponse.json({ error: 'Thiếu ID Điểm máy' }, { status: 400 })
+
+      const cfg = await getCauHinh()
+      const map = parseCrExcludedMachines(cfg.cr_excluded_machines)
+      delete map[khachHangId]
+      const { error } = await supabaseAdmin
+        .from('soct_cau_hinh')
+        .upsert({ khoa: 'cr_excluded_machines', gia_tri: JSON.stringify(map) }, { onConflict: 'khoa' })
+      if (error) throw error
+
+      clearCauHinhCache()
+      await logAudit(auth.session, 'Khôi phục điểm máy Counter Reader', khachHangId)
+      return NextResponse.json({ ok: true })
     }
 
     // 3. Yêu cầu Agent đọc counter đột xuất ngay

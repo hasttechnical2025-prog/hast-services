@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
+import { getCauHinh } from '@/lib/config'
 import { requireCrAuth, getCrTelegramConfig } from '@/lib/counter-reader-server'
 import {
   computeMonthUsage,
   formatScheduleSummary,
   getVietnamMonthKey,
+  parseCrExcludedMachines,
   parseCrSchedule,
   type ReadingLite,
 } from '@/lib/counter-reader'
@@ -21,7 +23,8 @@ export async function GET(request: Request) {
     const monthParam = searchParams.get('month') || ''
     const month = /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : getVietnamMonthKey()
     const allMachines = searchParams.get('allMachines') === '1'
-    const teleCfg = await getCrTelegramConfig()
+    const [teleCfg, appCfg] = await Promise.all([getCrTelegramConfig(), getCauHinh()])
+    const excludedMap = parseCrExcludedMachines(appCfg.cr_excluded_machines)
     const offlineThresholdMs = Math.max(6, teleCfg.alertOfflineHours || 48) * 3600 * 1000
     const nowMs = Date.now()
 
@@ -246,6 +249,10 @@ export async function GET(request: Request) {
                 counterOnline: Boolean(m.counter_online),
                 hasAgent: agentKhSet.has(id),
                 hasPrinter: printerKhSet.has(id),
+                excluded: Boolean(excludedMap[id]),
+                excludeReason: excludedMap[id]?.reason || '',
+                excludedAt: excludedMap[id]?.at || '',
+                excludedBy: excludedMap[id]?.by || '',
               }
             })
           : [],

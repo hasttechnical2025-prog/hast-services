@@ -18,6 +18,8 @@ type VerifiedSite = {
   mode: 'existing' | 'new_site'
   customerCode: string
   customerName: string
+  model?: string
+  viTriDatMay?: string
   scheduleLabel: string
   alreadyInstalled?: boolean
 }
@@ -229,8 +231,16 @@ export default function CounterInstallPortalPage() {
                       <span className="text-sm font-semibold text-slate-800 truncate">
                         {verified.customerName}
                       </span>
+                      {verified.model && (
+                        <span className="text-xs font-medium text-slate-500">· {verified.model}</span>
+                      )}
                     </div>
-                    <div className="text-xs text-slate-600 mt-1">
+                    {verified.viTriDatMay && (
+                      <div className="text-xs text-slate-700 mt-1">
+                        Vị trí đặt máy: <b>{verified.viTriDatMay}</b>
+                      </div>
+                    )}
+                    <div className="text-xs text-slate-600 mt-0.5">
                       Lịch đọc dự kiến: <b>{verified.scheduleLabel}</b>
                     </div>
                   </div>

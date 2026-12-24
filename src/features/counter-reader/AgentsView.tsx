@@ -17,16 +17,18 @@ import {
   Cpu,
   ArrowUpDown,
   RefreshCw,
+  EyeOff,
+  RotateCcw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { Badge, SearchInput, StatCard, StatRow, normVi, useToast } from '@/ui'
-import { scheduleFromChotSo, type CrSchedule } from '@/lib/counter-reader'
+import { CR_SKIP_REASONS, scheduleFromChotSo, type CrSchedule } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 import { ScheduleEditor } from './ScheduleEditor'
 import { fmtCrDate, fmtCrDateTime, type CrAgentRow, type CrSctMachine } from './types'
 
-type SubTab = 'active' | 'unconfigured'
+type SubTab = 'active' | 'unconfigured' | 'excluded'
 type ActiveSort = 'code' | 'name' | 'status' | 'printers' | 'lastBeat'
 type UnconfSort = 'code' | 'name' | 'loai' | 'chotSo'
 
@@ -46,6 +48,7 @@ export function AgentsView() {
   const [tab, setTab] = useState<SubTab>('active')
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
+  const [hideOnline, setHideOnline] = useState(false)
 
   const [activeSort, setActiveSort] = useState<ActiveSort>('code')
   const [activeAsc, setActiveAsc] = useState(true)
@@ -58,6 +61,10 @@ export function AgentsView() {
   const [enableNotes, setEnableNotes] = useState('')
   const [enableSchedule, setEnableSchedule] = useState<CrSchedule>(() => scheduleFromChotSo())
   const [saving, setSaving] = useState(false)
+
+  // Modal: Loại trừ điểm máy không dùng Agent
+  const [excludeTarget, setExcludeTarget] = useState<CrSctMachine | null>(null)
+  const [excludeReason, setExcludeReason] = useState<string>(CR_SKIP_REASONS[0])
 
   // Modal: Sửa lịch / thông tin Trạm Agent
   const [schedTarget, setSchedTarget] = useState<CrAgentRow | null>(null)
@@ -84,11 +91,13 @@ export function AgentsView() {
 
   const activeAgents = useMemo(() => allAgents.filter((a) => a.status === 'active'), [allAgents])
 
-  // Điểm máy Sổ công tác chưa được gắn Trạm Agent và chưa có máy photo nào quét về
+  // Điểm máy Sổ công tác chưa cài Agent (đã loại bỏ các điểm bị đánh dấu Không dùng Agent)
   const unconfiguredMachines = useMemo(
-    () => sctMachines.filter((m) => !m.hasAgent && !m.hasPrinter),
+    () => sctMachines.filter((m) => !m.hasAgent && !m.hasPrinter && !m.excluded),
     [sctMachines]
   )
+
+  const excludedMachines = useMemo(() => sctMachines.filter((m) => m.excluded), [sctMachines])
 
   const q = normVi(deferredSearch)
 
@@ -118,11 +127,12 @@ export function AgentsView() {
   }, [activeAgents, q, activeSort, activeAsc])
 
   const filteredUnconfigured = useMemo(() => {
+    const base = hideOnline ? unconfiguredMachines.filter((m) => !m.counterOnline) : unconfiguredMachines
     const list = q
-      ? unconfiguredMachines.filter((m) =>
-          normVi(`${m.machineCode} ${m.customerName} ${m.diaChi} ${m.model} ${m.serial} ${m.loaiHd}`).includes(q)
+      ? base.filter((m) =>
+          normVi(`${m.machineCode} ${m.customerName} ${m.viTriDatMay} ${m.diaChi} ${m.model} ${m.serial} ${m.loaiHd}`).includes(q)
         )
-      : unconfiguredMachines
+      : base
     const arr = [...list]
     const mul = unconfAsc ? 1 : -1
     arr.sort((a, b) => {
@@ -141,7 +151,14 @@ export function AgentsView() {
       }
     })
     return arr
-  }, [unconfiguredMachines, q, unconfSort, unconfAsc])
+  }, [unconfiguredMachines, hideOnline, q, unconfSort, unconfAsc])
+
+  const filteredExcluded = useMemo(() => {
+    if (!q) return excludedMachines
+    return excludedMachines.filter((m) =>
+      normVi(`${m.machineCode} ${m.customerName} ${m.viTriDatMay} ${m.model} ${m.excludeReason}`).includes(q)
+    )
+  }, [excludedMachines, q])
 
   const toggleActiveSort = (col: ActiveSort) => {
     if (activeSort === col) setActiveAsc((v) => !v)
@@ -295,6 +312,48 @@ export function AgentsView() {
     }
   }
 
+  const handleExcludeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!excludeTarget || saving) return
+    setSaving(true)
+    try {
+      const res = await fetch('/api/counter/agents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'exclude_machine',
+          khachHangId: excludeTarget.id,
+          reason: excludeReason.trim() || 'Không dùng Agent',
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Không loại trừ được điểm máy')
+      notify('success', `Đã loại trừ điểm máy ${excludeTarget.machineCode || excludeTarget.customerName}.`)
+      setExcludeTarget(null)
+      await loadDashboard({ silent: true })
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Lỗi loại trừ điểm máy')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleRestoreMachine = async (m: CrSctMachine) => {
+    try {
+      const res = await fetch('/api/counter/agents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'restore_machine', khachHangId: m.id }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Không khôi phục được điểm máy')
+      notify('success', `Đã khôi phục điểm máy ${m.machineCode || m.customerName} về danh sách chưa cài Agent.`)
+      await loadDashboard({ silent: true })
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Lỗi khôi phục điểm máy')
+    }
+  }
+
   const onlineCount = activeAgents.filter((a) => a.agentStatus === 'online').length
   const offlineCount = activeAgents.filter((a) => a.agentStatus === 'offline').length
 
@@ -356,6 +415,18 @@ export function AgentsView() {
             >
               Điểm máy chưa cài Agent ({unconfiguredMachines.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('excluded')}
+              className={[
+                'px-3 py-1.5 text-xs border-b-2 cursor-pointer transition-colors',
+                tab === 'excluded'
+                  ? 'border-blue-600 text-blue-700 font-semibold'
+                  : 'border-transparent text-slate-600 font-medium hover:text-slate-900',
+              ].join(' ')}
+            >
+              Đã loại trừ ({excludedMachines.length})
+            </button>
           </div>
 
           <div className="pb-1.5 flex items-center gap-2">
@@ -386,15 +457,26 @@ export function AgentsView() {
                 className="w-72"
               />
               {tab === 'unconfigured' && (
-                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none px-2 py-1 rounded-md hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={dashAllMachines}
-                    onChange={(e) => loadDashboard({ allMachines: e.target.checked, silent: false })}
-                    className="rounded border-slate-300 text-blue-600"
-                  />
-                  <span>Hiện cả điểm máy khác (HĐBT/MF…)</span>
-                </label>
+                <>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none px-2 py-1 rounded-md hover:bg-slate-50">
+                    <input
+                      type="checkbox"
+                      checked={hideOnline}
+                      onChange={(e) => setHideOnline(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                    <span>Ẩn máy đã bật Lấy online</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none px-2 py-1 rounded-md hover:bg-slate-50">
+                    <input
+                      type="checkbox"
+                      checked={dashAllMachines}
+                      onChange={(e) => loadDashboard({ allMachines: e.target.checked, silent: false })}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                    <span>Hiện cả điểm máy khác (HĐBT/MF…)</span>
+                  </label>
+                </>
               )}
             </div>
 
@@ -630,9 +712,84 @@ export function AgentsView() {
                       </td>
                       <td className="px-3 py-2 text-right whitespace-nowrap">
                         {perms?.manageCustomers && (
-                          <Button size="sm" variant="outline" onClick={() => openEnableModal(m)}>
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Bật Agent</span>
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setExcludeTarget(m)
+                                setExcludeReason(m.counterOnline ? 'Đã lấy qua Email / Zalo' : CR_SKIP_REASONS[0])
+                              }}
+                              title="Loại trừ khỏi danh sách cần cài Agent"
+                              className="text-slate-600 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50"
+                            >
+                              <EyeOff className="w-3.5 h-3.5" />
+                              <span>Loại trừ</span>
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => openEnableModal(m)}>
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Bật Agent</span>
+                            </Button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* TAB 3: Điểm máy đã loại trừ (Không dùng Agent) */}
+        {tab === 'excluded' && (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse">
+              <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Mã máy</th>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Loại HĐ</th>
+                  <th className="px-3 py-2 text-left font-semibold">Điểm máy &amp; Vị trí đặt máy</th>
+                  <th className="px-3 py-2 text-left font-semibold">Lý do không dùng Agent</th>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Người đánh dấu</th>
+                  <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 t1">
+                {filteredExcluded.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">
+                      Chưa có điểm máy nào bị loại trừ.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredExcluded.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50/80">
+                      <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-800">{m.machineCode || '—'}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <Badge tone={m.loaiHd === 'Máy CPC' ? 'violet' : m.loaiHd === 'Máy thuê' ? 'blue' : 'slate'}>
+                          {m.loaiHd || 'Khác'}
+                        </Badge>
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium text-slate-900">
+                          {m.customerName}
+                          {m.model && <span className="font-normal text-slate-500"> · {m.model}</span>}
+                        </div>
+                        <div className="t2 text-slate-500">{m.viTriDatMay || m.diaChi || '—'}</div>
+                      </td>
+                      <td className="px-3 py-2">
+                        <Badge tone="slate">{m.excludeReason || 'Không dùng Agent'}</Badge>
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <div className="t2 text-slate-700">{m.excludedBy || '—'}</div>
+                        <div className="t3 text-slate-400">{m.excludedAt ? fmtCrDate(m.excludedAt) : ''}</div>
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        {perms?.manageCustomers && (
+                          <Button size="sm" variant="outline" onClick={() => handleRestoreMachine(m)}>
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Khôi phục</span>
                           </Button>
                         )}
                       </td>
@@ -644,6 +801,74 @@ export function AgentsView() {
           </div>
         )}
       </div>
+
+      {/* Modal: Loại trừ điểm máy khỏi danh sách cài Agent (never close on backdrop click) */}
+      {excludeTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Loại trừ điểm máy (Không dùng Agent)</h3>
+                <p className="t2 text-slate-500">
+                  {excludeTarget.machineCode || '—'} · {excludeTarget.customerName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExcludeTarget(null)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleExcludeSubmit} className="p-5 space-y-3">
+              <div className="t2 text-slate-600">
+                Điểm máy sẽ được ẩn khỏi danh sách cần cài Agent trên cả PC &amp; Mobile KTV. Có thể khôi phục bất kỳ lúc nào ở tab <strong>Đã loại trừ</strong>.
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">Chọn nhanh lý do</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {CR_SKIP_REASONS.map((r) => {
+                    const active = excludeReason === r
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setExcludeReason(r)}
+                        className={[
+                          'px-2.5 py-1 rounded-full text-xs border cursor-pointer transition-colors',
+                          active
+                            ? 'bg-blue-50 text-blue-700 border-blue-300 font-medium'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                        ].join(' ')}
+                      >
+                        {r}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Ghi chú lý do</label>
+                <input
+                  value={excludeReason}
+                  onChange={(e) => setExcludeReason(e.target.value)}
+                  placeholder="Nhập lý do ngắn gọn…"
+                  className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <Button type="button" variant="outline" size="sm" onClick={() => setExcludeTarget(null)}>
+                  Hủy
+                </Button>
+                <Button type="submit" size="sm" disabled={saving}>
+                  {saving ? 'Đang lưu…' : 'Xác nhận loại trừ'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal: Bật Trạm Agent cho Điểm máy Sổ công tác (never close on backdrop click) */}
       {enableTarget && (
