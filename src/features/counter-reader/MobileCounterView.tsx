@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge, SearchInput, normVi, useToast } from '@/ui'
+import { COUNTER_TOPIC, DATA_EVENT } from '@/lib/realtime'
+import { useRealtimeRefetch } from '@/lib/useRealtime'
 import { fmtCrDateTime, fmtCrNum, type CrAgentRow, type CrDashboardData, type CrMeData } from './types'
 
 type MobileTab = 'primary' | 'second' | 'third'
@@ -91,6 +93,16 @@ export function MobileCounterView() {
   useEffect(() => {
     loadAll()
   }, [loadAll])
+
+  // Realtime broadcast: tự cập nhật trên điện thoại KTV / Admin khi Agent vừa đẩy số
+  useRealtimeRefetch(
+    COUNTER_TOPIC,
+    DATA_EVENT,
+    () => {
+      loadAll()
+    },
+    Boolean(me?.permissions?.viewCounters)
+  )
 
   const role = me?.user.role || 'ktv'
   const perms = me?.permissions

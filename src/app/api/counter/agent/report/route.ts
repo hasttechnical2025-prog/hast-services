@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getCrTelegramConfig, sendCrTelegram } from '@/lib/counter-reader-server'
+import { broadcastCounterChanged } from '@/lib/realtime'
 import {
   escapeHtml,
   getVietnamDateKey,
@@ -201,6 +202,8 @@ export async function POST(request: Request) {
 
       syncedCount++
     }
+
+    await broadcastCounterChanged()
 
     return NextResponse.json({
       ok: true,

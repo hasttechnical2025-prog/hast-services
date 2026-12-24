@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireCrAuth } from '@/lib/counter-reader-server'
 import { logAudit } from '@/lib/audit'
+import { broadcastCounterChanged } from '@/lib/realtime'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -36,6 +37,7 @@ export async function PUT(request: Request) {
     }
 
     await logAudit(auth.session, 'Xử lý cảnh báo Counter Reader', `Alert ${id}`)
+    await broadcastCounterChanged()
     return NextResponse.json({ ok: true })
   } catch (err: unknown) {
     return NextResponse.json(

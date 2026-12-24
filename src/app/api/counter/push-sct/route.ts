@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireCrAuth } from '@/lib/counter-reader-server'
 import { getNextMonthFirstDate } from '@/lib/counter-reader'
-import { broadcastThueCpcChanged } from '@/lib/realtime'
+import { broadcastCounterChanged, broadcastThueCpcChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 
 export const runtime = 'nodejs'
@@ -144,7 +144,7 @@ export async function POST(request: Request) {
       'Đẩy Counter Reader → Sổ công tác',
       `kỳ ${month}: ${validPairs.length} máy`
     )
-    await broadcastThueCpcChanged()
+    await Promise.all([broadcastThueCpcChanged(), broadcastCounterChanged()])
 
     return NextResponse.json({
       data: {

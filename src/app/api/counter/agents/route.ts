@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { clearCauHinhCache, getCauHinh } from '@/lib/config'
 import { requireCrAuth } from '@/lib/counter-reader-server'
 import { logAudit } from '@/lib/audit'
+import { broadcastCounterChanged } from '@/lib/realtime'
 import {
   generateAgentKey,
   generatePairingCode,
@@ -282,6 +283,7 @@ export async function POST(request: Request) {
     }
 
     await logAudit(auth.session, 'Bật Trạm Agent cho Điểm máy', `${kh.ma_may} · ${tenDiem}`)
+    await broadcastCounterChanged()
     return NextResponse.json({ data, otp }, { status: 201 })
   } catch (err: unknown) {
     return NextResponse.json(
@@ -315,6 +317,7 @@ export async function PUT(request: Request) {
     if (error) throw error
 
     await logAudit(auth.session, 'Cập nhật lịch/thông tin Trạm Agent', `${data.ma_khach_hang} · ${data.ten_diem}`)
+    await broadcastCounterChanged()
     return NextResponse.json({ data })
   } catch (err: unknown) {
     return NextResponse.json(
@@ -349,6 +352,7 @@ export async function DELETE(request: Request) {
       .eq('agent_id', id)
 
     await logAudit(auth.session, 'Thu hồi Trạm Agent', `${data.ma_khach_hang} · ${data.ten_diem}`)
+    await broadcastCounterChanged()
     return NextResponse.json({ ok: true })
   } catch (err: unknown) {
     return NextResponse.json(

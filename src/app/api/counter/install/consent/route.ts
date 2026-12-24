@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { generateAgentKey, generateDownloadToken } from '@/lib/counter-reader'
 import { sealInstallSecret } from '@/lib/counter-reader-server'
+import { broadcastCounterChanged } from '@/lib/realtime'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
 
     const sealedKey = sealInstallSecret(freshKey.raw)
     const safeCode = String(updatedAgent.ma_khach_hang || 'SITE').replace(/[^A-Za-z0-9_-]/g, '')
+    await broadcastCounterChanged()
 
     return NextResponse.json({
       data: {

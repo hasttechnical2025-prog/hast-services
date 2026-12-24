@@ -18,6 +18,8 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { roleLabel } from '@/lib/users-validate'
+import { COUNTER_TOPIC, DATA_EVENT } from '@/lib/realtime'
+import { useRealtimeRefetch } from '@/lib/useRealtime'
 import type { CrDashboardData, CrMeData } from './types'
 
 const DEFAULT_W = 240
@@ -196,6 +198,18 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
       loadDashboard({ silent: false })
     }
   }, [me, dashboard, loadDashboard])
+
+  // Realtime broadcast: tự cập nhật ngay khi KTV cài đặt, Agent đẩy số hoặc Office thao tác
+  const canListenRealtime = Boolean(me && (me.user.role === 'admin' || me.permissions.viewCounters))
+  useRealtimeRefetch(
+    COUNTER_TOPIC,
+    DATA_EVENT,
+    () => {
+      loadDashboard({ silent: true })
+      refreshMe()
+    },
+    canListenRealtime
+  )
 
   if (loading) {
     return (

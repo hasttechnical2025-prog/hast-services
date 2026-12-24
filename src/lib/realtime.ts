@@ -25,6 +25,8 @@ export const LENHXUAT_TOPIC = 'soct_lenhxuat'
 export const CSKH_TOPIC = 'soct_cskh'
 // Phiếu đề nghị (BM38) — topic RIÊNG để tạo/sửa phiếu nháp không kích refetch toàn bảng kho hàng.
 export const PHIEUDENGHI_TOPIC = 'soct_phieudenghi'
+// Counter Reader — cập nhật realtime khi KTV cài đặt, Agent đẩy counter/heartbeat đầu tiên, hoặc Office thao tác.
+export const COUNTER_TOPIC = 'soct_counter'
 export const DATA_EVENT = 'changed'
 
 async function broadcast(topic: string, event: string): Promise<void> {
@@ -99,4 +101,8 @@ export function broadcastCskhChanged(): Promise<void> {
 
 export function broadcastPhieuDeNghiChanged(): Promise<void> {
   return broadcast(PHIEUDENGHI_TOPIC, DATA_EVENT)
+}
+
+export function broadcastCounterChanged(): Promise<void> {
+  return broadcast(COUNTER_TOPIC, DATA_EVENT)
 }

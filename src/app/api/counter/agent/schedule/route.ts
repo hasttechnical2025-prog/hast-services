@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { hashAgentKey, isScheduleDueNow, parseCrSchedule } from '@/lib/counter-reader'
+import { broadcastCounterChanged } from '@/lib/realtime'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
     const keyHash = hashAgentKey(rawKey)
     const { data: agent } = await supabaseAdmin
       .from('soct_cr_agents')
-      .select('id, ma_khach_hang, ten_diem, schedule_json, on_demand_requested_at, last_sync_at, status')
+      .select('id, ma_khach_hang, ten_diem, schedule_json, on_demand_requested_at, last_heartbeat_at, last_sync_at, status')
       .eq('agent_key_hash', keyHash)
       .neq('status', 'revoked')
       .single()
@@ -33,6 +34,9 @@ export async function GET(request: Request) {
     if (version) patch.agent_version = version
 
     await supabaseAdmin.from('soct_cr_agents').update(patch).eq('id', agent.id)
+    if (!agent.last_heartbeat_at) {
+      await broadcastCounterChanged()
+    }
 
     const schedule = parseCrSchedule(agent.schedule_json)
     const onDemand = Boolean(
