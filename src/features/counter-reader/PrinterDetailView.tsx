@@ -212,7 +212,7 @@ function PrinterDetailContent({ serial }: { serial: string }) {
             <Badge tone={printer.khachHangId ? 'emerald' : 'amber'}>{printer.khachHangId ? 'Đã liên kết' : 'Chưa liên kết'}</Badge>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Điểm máy Thuê / CPC trong Sổ CT</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Điểm máy Thuê / CPC trong Sổ công tác</label>
             <select
               value={khachHangId}
               disabled={!me?.permissions.editMachineMeta}
@@ -304,7 +304,7 @@ function PrinterDetailContent({ serial }: { serial: string }) {
                     {h.anomaly ? (
                       <Badge tone="rose">{h.anomaly}</Badge>
                     ) : h.syncedSctMonth ? (
-                      <Badge tone="emerald">Đã đẩy Sổ CT ({h.syncedSctMonth})</Badge>
+                      <Badge tone="emerald">Đã đẩy Sổ công tác ({h.syncedSctMonth})</Badge>
                     ) : (
                       <span className="text-slate-400">—</span>
                     )}

@@ -4,10 +4,7 @@ import React, { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import {
   KeyRound,
   Play,
-  ShieldCheck,
-  CheckCircle2,
   Wifi,
-  WifiOff,
   CalendarClock,
   Trash2,
   X,
@@ -387,62 +384,48 @@ export function AgentsView() {
         />
       </StatRow>
 
-      {/* Main Card with 2 Sub-Tabs */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-3 pt-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
+      {/* Underline module tabs (chuẩn v2: nền xám, ngoài thẻ trắng, px-4 py-2 text-sm) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-300/80">
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {[
+            { k: 'active' as SubTab, label: 'Đang theo dõi', count: activeAgents.length },
+            { k: 'unconfigured' as SubTab, label: 'Điểm máy chưa cài Agent', count: unconfiguredMachines.length },
+            { k: 'excluded' as SubTab, label: 'Đã loại trừ', count: excludedMachines.length },
+          ].map((t) => (
             <button
+              key={t.k}
               type="button"
-              onClick={() => setTab('active')}
+              onClick={() => setTab(t.k)}
               className={[
-                'px-3 py-1.5 text-xs border-b-2 cursor-pointer transition-colors',
-                tab === 'active'
+                'px-4 py-2 text-sm border-b-2 transition whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5',
+                tab === t.k
                   ? 'border-blue-600 text-blue-700 font-semibold'
-                  : 'border-transparent text-slate-600 font-medium hover:text-slate-900',
+                  : 'border-transparent text-slate-500 font-medium hover:text-slate-800',
               ].join(' ')}
             >
-              Đang theo dõi ({activeAgents.length})
+              <span>{t.label}</span>
+              <span className="text-xs text-slate-400 font-normal">({t.count})</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('unconfigured')}
-              className={[
-                'px-3 py-1.5 text-xs border-b-2 cursor-pointer transition-colors',
-                tab === 'unconfigured'
-                  ? 'border-blue-600 text-blue-700 font-semibold'
-                  : 'border-transparent text-slate-600 font-medium hover:text-slate-900',
-              ].join(' ')}
-            >
-              Điểm máy chưa cài Agent ({unconfiguredMachines.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('excluded')}
-              className={[
-                'px-3 py-1.5 text-xs border-b-2 cursor-pointer transition-colors',
-                tab === 'excluded'
-                  ? 'border-blue-600 text-blue-700 font-semibold'
-                  : 'border-transparent text-slate-600 font-medium hover:text-slate-900',
-              ].join(' ')}
-            >
-              Đã loại trừ ({excludedMachines.length})
-            </button>
-          </div>
-
-          <div className="pb-1.5 flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5"
-              onClick={() => loadDashboard({ silent: false })}
-              disabled={dashLoading}
-              title="Làm mới dữ liệu"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${dashLoading ? 'animate-spin' : ''}`} />
-              <span>Làm mới</span>
-            </Button>
-          </div>
+          ))}
         </div>
+
+        <div className="ml-auto pb-1.5 flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5 bg-white"
+            onClick={() => loadDashboard({ silent: false })}
+            disabled={dashLoading}
+            title="Làm mới dữ liệu"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${dashLoading ? 'animate-spin' : ''}`} />
+            <span>Làm mới</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Main ListFrame */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
 
         {/* Toolbar */}
         <div className="p-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -492,26 +475,42 @@ export function AgentsView() {
             <table className="w-full border-collapse">
               <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
-                    <button type="button" onClick={() => toggleActiveSort('code')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                      Mã máy <ArrowUpDown className="w-3 h-3" />
-                    </button>
+                  <th
+                    onClick={() => toggleActiveSort('code')}
+                    className="px-3 py-2 text-left font-semibold whitespace-nowrap cursor-pointer select-none hover:text-slate-900"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>Mã máy</span>
+                      <ArrowUpDown className={`w-3 h-3 ${activeSort === 'code' ? 'text-blue-600' : 'text-slate-300'}`} />
+                    </span>
                   </th>
-                  <th className="px-3 py-2 text-left font-semibold">
-                    <button type="button" onClick={() => toggleActiveSort('name')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                      Điểm máy &amp; Địa chỉ <ArrowUpDown className="w-3 h-3" />
-                    </button>
+                  <th
+                    onClick={() => toggleActiveSort('name')}
+                    className="px-3 py-2 text-left font-semibold cursor-pointer select-none hover:text-slate-900"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>Điểm máy &amp; Địa chỉ</span>
+                      <ArrowUpDown className={`w-3 h-3 ${activeSort === 'name' ? 'text-blue-600' : 'text-slate-300'}`} />
+                    </span>
                   </th>
                   <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Lịch đọc</th>
-                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
-                    <button type="button" onClick={() => toggleActiveSort('status')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                      Trạng thái Agent <ArrowUpDown className="w-3 h-3" />
-                    </button>
+                  <th
+                    onClick={() => toggleActiveSort('status')}
+                    className="px-3 py-2 text-left font-semibold whitespace-nowrap cursor-pointer select-none hover:text-slate-900"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>Trạng thái Agent</span>
+                      <ArrowUpDown className={`w-3 h-3 ${activeSort === 'status' ? 'text-blue-600' : 'text-slate-300'}`} />
+                    </span>
                   </th>
-                  <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">
-                    <button type="button" onClick={() => toggleActiveSort('printers')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                      Máy LAN <ArrowUpDown className="w-3 h-3" />
-                    </button>
+                  <th
+                    onClick={() => toggleActiveSort('printers')}
+                    className="px-3 py-2 text-right font-semibold whitespace-nowrap cursor-pointer select-none hover:text-slate-900"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>Máy LAN</span>
+                      <ArrowUpDown className={`w-3 h-3 ${activeSort === 'printers' ? 'text-blue-600' : 'text-slate-300'}`} />
+                    </span>
                   </th>
                   <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Xác nhận KH</th>
                   <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Thao tác</th>
@@ -537,9 +536,7 @@ export function AgentsView() {
                 ) : (
                   filteredActive.map((a) => (
                     <tr key={a.id} className="hover:bg-slate-50/80">
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        <Badge tone="slate">{a.customerCode}</Badge>
-                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap font-medium text-slate-700">{a.customerCode}</td>
                       <td className="px-3 py-2.5">
                         <div className="font-medium text-slate-900">{a.name}</div>
                         {a.address && <div className="t2 text-slate-500">{a.address}</div>}
@@ -555,20 +552,14 @@ export function AgentsView() {
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         {a.agentStatus === 'online' ? (
                           <div className="space-y-0.5">
-                            <Badge tone="emerald">
-                              <CheckCircle2 className="w-3 h-3 mr-1" />
-                              Online
-                            </Badge>
+                            <Badge tone="emerald">Online</Badge>
                             <div className="t3 text-slate-400">
                               {a.lastHost || 'PC'} · {fmtCrDateTime(a.lastHeartbeatAt || a.lastSyncAt)}
                             </div>
                           </div>
                         ) : a.agentStatus === 'offline' ? (
                           <div className="space-y-0.5">
-                            <Badge tone="rose">
-                              <WifiOff className="w-3 h-3 mr-1" />
-                              Offline
-                            </Badge>
+                            <Badge tone="rose">Offline</Badge>
                             <div className="t3 text-slate-400">Lần cuối: {fmtCrDateTime(a.lastHeartbeatAt || a.lastSyncAt)}</div>
                           </div>
                         ) : (
@@ -581,10 +572,7 @@ export function AgentsView() {
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         {a.consentSigned ? (
                           <div className="space-y-0.5">
-                            <Badge tone="emerald">
-                              <ShieldCheck className="w-3 h-3 mr-1" />
-                              {a.consentDepartment || 'Đã xác nhận'}
-                            </Badge>
+                            <Badge tone="emerald">{a.consentDepartment || 'Đã xác nhận'}</Badge>
                             <div className="t3 text-slate-400">
                               {fmtCrDate(a.consentAt)} · {a.consentKtv || 'KTV'}
                             </div>
@@ -658,26 +646,42 @@ export function AgentsView() {
             <table className="w-full border-collapse">
               <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
-                    <button type="button" onClick={() => toggleUnconfSort('code')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                      Mã máy <ArrowUpDown className="w-3 h-3" />
-                    </button>
+                  <th
+                    onClick={() => toggleUnconfSort('code')}
+                    className="px-3 py-2 text-left font-semibold whitespace-nowrap cursor-pointer select-none hover:text-slate-900"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>Mã máy</span>
+                      <ArrowUpDown className={`w-3 h-3 ${unconfSort === 'code' ? 'text-blue-600' : 'text-slate-300'}`} />
+                    </span>
                   </th>
-                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
-                    <button type="button" onClick={() => toggleUnconfSort('loai')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                      Loại HĐ <ArrowUpDown className="w-3 h-3" />
-                    </button>
+                  <th
+                    onClick={() => toggleUnconfSort('loai')}
+                    className="px-3 py-2 text-left font-semibold whitespace-nowrap cursor-pointer select-none hover:text-slate-900"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>Loại HĐ</span>
+                      <ArrowUpDown className={`w-3 h-3 ${unconfSort === 'loai' ? 'text-blue-600' : 'text-slate-300'}`} />
+                    </span>
                   </th>
-                  <th className="px-3 py-2 text-left font-semibold">
-                    <button type="button" onClick={() => toggleUnconfSort('name')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                      Điểm máy &amp; Địa chỉ (Sổ công tác) <ArrowUpDown className="w-3 h-3" />
-                    </button>
+                  <th
+                    onClick={() => toggleUnconfSort('name')}
+                    className="px-3 py-2 text-left font-semibold cursor-pointer select-none hover:text-slate-900"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>Điểm máy &amp; Địa chỉ (Sổ công tác)</span>
+                      <ArrowUpDown className={`w-3 h-3 ${unconfSort === 'name' ? 'text-blue-600' : 'text-slate-300'}`} />
+                    </span>
                   </th>
                   <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Model / Serial</th>
-                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">
-                    <button type="button" onClick={() => toggleUnconfSort('chotSo')} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                      Ngày chốt (Thuê/CPC) <ArrowUpDown className="w-3 h-3" />
-                    </button>
+                  <th
+                    onClick={() => toggleUnconfSort('chotSo')}
+                    className="px-3 py-2 text-left font-semibold whitespace-nowrap cursor-pointer select-none hover:text-slate-900"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>Ngày chốt (Thuê/CPC)</span>
+                      <ArrowUpDown className={`w-3 h-3 ${unconfSort === 'chotSo' ? 'text-blue-600' : 'text-slate-300'}`} />
+                    </span>
                   </th>
                   <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Thao tác</th>
                 </tr>

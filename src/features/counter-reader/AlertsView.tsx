@@ -37,50 +37,63 @@ function AlertsContent() {
     }
   }
 
+  const openCount = alerts.filter((a) => !a.resolved).length
   const rows = filter === 'open' ? alerts.filter((a) => !a.resolved) : alerts
 
   return (
     <>
       {toastNode}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setFilter('open')}
-              className={[
-                'h-[26px] px-2.5 rounded-md text-xs cursor-pointer',
-                filter === 'open'
-                  ? 'bg-white text-blue-700 font-semibold border border-blue-200 shadow-xs'
-                  : 'text-slate-500 font-medium',
-              ].join(' ')}
-            >
-              Chưa xử lý ({alerts.filter((a) => !a.resolved).length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter('all')}
-              className={[
-                'h-[26px] px-2.5 rounded-md text-xs cursor-pointer',
-                filter === 'all'
-                  ? 'bg-white text-blue-700 font-semibold border border-blue-200 shadow-xs'
-                  : 'text-slate-500 font-medium',
-              ].join(' ')}
-            >
-              Tất cả ({alerts.length})
-            </button>
-          </div>
-          <span className="t2 text-slate-400">Thiết lập Telegram nằm trong mục Hệ thống (chỉ Admin)</span>
-        </div>
 
+      {/* Underline module tabs (chuẩn v2: nền xám, ngoài thẻ trắng, px-4 py-2 text-sm) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-300/80">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setFilter('open')}
+            className={[
+              'px-4 py-2 text-sm border-b-2 transition whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5',
+              filter === 'open'
+                ? 'border-blue-600 text-blue-700 font-semibold'
+                : 'border-transparent text-slate-500 font-medium hover:text-slate-800',
+            ].join(' ')}
+          >
+            <span>Chưa xử lý</span>
+            {openCount > 0 ? (
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white t3 font-bold">
+                {openCount}
+              </span>
+            ) : (
+              <span className="text-xs text-slate-400 font-normal">(0)</span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className={[
+              'px-4 py-2 text-sm border-b-2 transition whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5',
+              filter === 'all'
+                ? 'border-blue-600 text-blue-700 font-semibold'
+                : 'border-transparent text-slate-500 font-medium hover:text-slate-800',
+            ].join(' ')}
+          >
+            <span>Tất cả</span>
+            <span className="text-xs text-slate-400 font-normal">({alerts.length})</span>
+          </button>
+        </div>
+        <span className="ml-auto t2 text-slate-500 pb-1.5">
+          Thiết lập Telegram nằm trong mục Hệ thống (chỉ Admin)
+        </span>
+      </div>
+
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Loại</th>
-                <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Mã KH</th>
+                <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Mã máy</th>
                 <th className="px-3 py-2 text-left font-semibold">Khách hàng</th>
-                <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Máy / Mã máy</th>
+                <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Máy</th>
                 <th className="px-3 py-2 text-left font-semibold">Nội dung cảnh báo</th>
                 <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Thời điểm</th>
                 <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Thao tác</th>

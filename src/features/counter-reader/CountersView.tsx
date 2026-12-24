@@ -401,7 +401,7 @@ function CountersContent() {
       p.color,
       p.monthUsage.usedTotal,
       p.monthUsage.usedColor,
-      p.closingStatus === 'synced_sct' ? 'Đã đẩy Sổ CT' : 'Chờ chốt',
+      p.closingStatus === 'synced_sct' ? 'Đã đẩy Sổ công tác' : 'Chờ chốt',
     ])
     const csv = '\uFEFF' + [headers, ...csvRows].map((r) => r.map(esc).join(',')).join('\r\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
@@ -530,7 +530,7 @@ function CountersContent() {
           </Link>
           <div className="mt-0.5 pl-3.5">
             {!p.khachHangId ? (
-              <Badge tone="slate">Chưa ghép Sổ CT</Badge>
+              <Badge tone="slate">Chưa ghép Sổ công tác</Badge>
             ) : p.machineCode && p.machineCode !== '—' && p.machineCode !== p.customerCode ? (
               <span className="t2 text-slate-400">{p.machineCode}</span>
             ) : (
@@ -572,7 +572,7 @@ function CountersContent() {
         <td className="px-3 py-2 whitespace-nowrap">
           <div className="flex flex-col items-start gap-1">
             {p.closingStatus === 'synced_sct' ? (
-              <Badge tone="emerald">Đã đẩy Sổ CT</Badge>
+              <Badge tone="emerald">Đã đẩy Sổ công tác</Badge>
             ) : (
               <Badge tone="amber">Chờ chốt</Badge>
             )}
@@ -659,13 +659,13 @@ function CountersContent() {
         </div>
       )}
 
-      {/* Underline module tabs (12px crisp) + MonthField right-aligned */}
+      {/* Underline module tabs (chuẩn v2: nền xám, ngoài thẻ trắng, px-4 py-2 text-sm) + MonthField căn phải */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-300/80">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 overflow-x-auto">
           {[
             { k: 'all' as TabKey, label: 'Danh sách máy', count: printers.length },
-            { k: 'pending' as TabKey, label: 'Chờ đẩy Sổ CT', badge: pendingCount },
-            { k: 'synced' as TabKey, label: 'Đã đẩy Sổ CT', count: syncedCount > 0 ? syncedCount : undefined },
+            { k: 'pending' as TabKey, label: 'Chờ đẩy Sổ công tác', badge: pendingCount },
+            { k: 'synced' as TabKey, label: 'Đã đẩy Sổ công tác', count: syncedCount > 0 ? syncedCount : undefined },
           ].map((t) => (
             <button
               key={t.k}
@@ -675,25 +675,25 @@ function CountersContent() {
                 setPage(1)
               }}
               className={[
-                'px-3 py-1.5 text-[12px] border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5',
+                'px-4 py-2 text-sm border-b-2 transition whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5',
                 tab === t.k
                   ? 'border-blue-600 text-blue-700 font-semibold'
-                  : 'border-transparent text-slate-600 font-medium hover:text-slate-900',
+                  : 'border-transparent text-slate-500 font-medium hover:text-slate-800',
               ].join(' ')}
             >
               <span>{t.label}</span>
               {t.badge ? (
-                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold">
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white t3 font-bold">
                   {t.badge}
                 </span>
               ) : t.count !== undefined ? (
-                <span className="text-[11px] text-slate-400 font-normal">({t.count})</span>
+                <span className="text-xs text-slate-400 font-normal">({t.count})</span>
               ) : null}
             </button>
           ))}
         </div>
 
-        <div className="ml-auto flex items-center gap-2 pb-1">
+        <div className="ml-auto flex items-center gap-1.5 pb-1.5">
           <span className="text-xs font-medium text-slate-600">Kỳ</span>
           <MonthField
             value={month}
@@ -702,6 +702,7 @@ function CountersContent() {
               setMonth(v)
               setSelectedSerials(new Set())
             }}
+            className="h-8 text-xs bg-white"
           />
         </div>
       </div>
@@ -821,8 +822,8 @@ function CountersContent() {
                     {pushing
                       ? 'Đang đẩy…'
                       : activeSelectedSerials.length > 0
-                        ? `Đẩy Sổ CT (${activeSelectedSerials.length} đã chọn)`
-                        : `Đẩy Sổ CT (${filteredEligible.length})`}
+                        ? `Đẩy Sổ công tác (${activeSelectedSerials.length} đã chọn)`
+                        : `Đẩy Sổ công tác (${filteredEligible.length})`}
                   </span>
                 </Button>
               )}
