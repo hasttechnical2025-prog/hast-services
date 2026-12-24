@@ -25,6 +25,8 @@ export interface CrPrinterRow {
   fullModel: string
   ip: string
   location: string
+  chotSoNgay: number | null
+  chotSoCuoiThang: boolean
   isColor: boolean
   online: boolean
   lastSeenAt: string

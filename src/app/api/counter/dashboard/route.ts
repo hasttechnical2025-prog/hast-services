@@ -93,6 +93,25 @@ export async function GET(request: Request) {
     const sctMachineMap = new Map<string, Record<string, unknown>>()
     for (const m of sctMachines) sctMachineMap.set(String(m.id), m)
 
+    // Bổ sung thông tin Điểm máy cho các máy in đã ghép nhưng nằm ngoài nhóm Máy thuê/CPC (VD: điểm test)
+    const missingKhIds = Array.from(
+      new Set(
+        [
+          ...printers.map((p) => (p.khach_hang_id ? String(p.khach_hang_id) : '')),
+          ...agents.map((a) => (a.khach_hang_id ? String(a.khach_hang_id) : '')),
+        ].filter((id) => id && !sctMachineMap.has(id))
+      )
+    )
+    if (missingKhIds.length > 0) {
+      const { data: extraKh } = await supabaseAdmin
+        .from('soct_khach_hang')
+        .select(
+          'id, ma_khach_cum, ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, hang, loai_hd, may_mau, chot_so_ngay, chot_so_cuoi_thang, counter_online'
+        )
+        .in('id', missingKhIds)
+      for (const m of extraKh || []) sctMachineMap.set(String(m.id), m as Record<string, unknown>)
+    }
+
     const sctCounterSet = new Set<string>()
     for (const c of sctCounters) sctCounterSet.add(String(c.id_khach_hang))
 
@@ -135,6 +154,8 @@ export async function GET(request: Request) {
         fullModel: String(p.full_model || p.model || ''),
         ip: String(p.ip || ''),
         location: String(p.location || kh?.vi_tri_dat_may || ''),
+        chotSoNgay: kh?.chot_so_ngay != null ? Number(kh.chot_so_ngay) : null,
+        chotSoCuoiThang: Boolean(kh?.chot_so_cuoi_thang),
         isColor: Boolean(p.is_color),
         online,
         lastSeenAt: String(p.last_seen_at || ''),

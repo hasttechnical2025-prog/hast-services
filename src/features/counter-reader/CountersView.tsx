@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   Printer as PrinterIcon,
@@ -16,6 +16,8 @@ import {
   FileText,
   RefreshCw,
   MapPin,
+  Layers,
+  X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
@@ -26,11 +28,44 @@ import { fmtCrDateTime, fmtCrNum, type CrPrinterRow } from './types'
 
 type TabKey = 'all' | 'pending' | 'synced'
 type BrandFilter = 'all' | 'Konica Minolta' | 'Fujifilm' | 'Epson'
-type SortField = 'customerCode' | 'customer' | 'model' | 'total' | 'bw' | 'color' | 'usedTotal' | 'usedColor' | 'lastSeen'
+type HealthFilter = 'all' | 'online' | 'issue'
+type SortField =
+  | 'customerCode'
+  | 'customer'
+  | 'model'
+  | 'total'
+  | 'bw'
+  | 'color'
+  | 'usedTotal'
+  | 'usedColor'
+  | 'lastSeen'
 
 function getCurrentMonth() {
   const vn = new Date(Date.now() + 7 * 3600 * 1000)
   return vn.toISOString().slice(0, 7)
+}
+
+function getClosingDayKey(p: CrPrinterRow): string {
+  if (p.chotSoCuoiThang) return 'month_end'
+  if (p.chotSoNgay && p.chotSoNgay >= 1 && p.chotSoNgay <= 31) return `day_${p.chotSoNgay}`
+  return 'unset'
+}
+
+function formatClosingDayLabel(p: CrPrinterRow): string {
+  if (p.chotSoCuoiThang) return 'Cuối tháng'
+  if (p.chotSoNgay && p.chotSoNgay >= 1 && p.chotSoNgay <= 31) return `Ngày ${p.chotSoNgay}`
+  return ''
+}
+
+function isPushEligible(p: CrPrinterRow): boolean {
+  return p.closingStatus !== 'synced_sct' && Boolean(p.khachHangId) && !p.anomalyNote
+}
+
+function getPushDisabledReason(p: CrPrinterRow): string {
+  if (p.closingStatus === 'synced_sct') return 'Đã đẩy Sổ công tác kỳ này'
+  if (!p.khachHangId) return 'Chưa ghép với Điểm máy trên Sổ công tác'
+  if (p.anomalyNote) return 'Máy đang có cảnh báo tụt counter — cần kiểm tra trước'
+  return ''
 }
 
 function CountersContent() {
@@ -45,15 +80,19 @@ function CountersContent() {
   const [tab, setTab] = useState<TabKey>('all')
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
-  const [customerCodeFilter, setCustomerCodeFilter] = useState('')
   const [brandFilter, setBrandFilter] = useState<BrandFilter>('all')
+  const [closingDayFilter, setClosingDayFilter] = useState<string>('all')
+  const [healthFilter, setHealthFilter] = useState<HealthFilter>('all')
+  const [groupByCustomer, setGroupByCustomer] = useState(false)
   const [sortField, setSortField] = useState<SortField>('customerCode')
   const [sortAsc, setSortAsc] = useState(true)
   const [pageSize, setPageSize] = useState(50)
   const [page, setPage] = useState(1)
+  const [selectedSerials, setSelectedSerials] = useState<Set<string>>(() => new Set())
 
   const [pushing, setPushing] = useState(false)
   const [sendingTele, setSendingTele] = useState(false)
+  const selectAllRef = useRef<HTMLInputElement | null>(null)
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -70,12 +109,35 @@ function CountersContent() {
   }, [month, dashboard, loadDashboard])
 
   const printers = data?.printers || []
-  const pendingCount = useMemo(() => printers.filter((p) => p.closingStatus !== 'synced_sct').length, [printers])
+  const pendingCount = useMemo(
+    () => printers.filter((p) => p.closingStatus !== 'synced_sct').length,
+    [printers]
+  )
+  const syncedCount = useMemo(
+    () => printers.filter((p) => p.closingStatus === 'synced_sct').length,
+    [printers]
+  )
 
-  const customerCodes = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const p of printers) map.set(p.customerCode, p.customerName)
-    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+  // Danh sách các mốc Ngày chốt thực tế có trong dữ liệu
+  const closingDayOptions = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const p of printers) {
+      const key = getClosingDayKey(p)
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+    const days = Array.from(counts.entries())
+      .filter(([k]) => k.startsWith('day_'))
+      .sort((a, b) => Number(a[0].slice(4)) - Number(b[0].slice(4)))
+      .map(([k, count]) => ({ value: k, label: `Ngày ${k.slice(4)} (${count})` }))
+
+    const opts: Array<{ value: string; label: string }> = [...days]
+    if (counts.has('month_end')) {
+      opts.push({ value: 'month_end', label: `Cuối tháng (${counts.get('month_end')})` })
+    }
+    if (counts.has('unset')) {
+      opts.push({ value: 'unset', label: `Chưa khai ngày chốt (${counts.get('unset')})` })
+    }
+    return opts
   }, [printers])
 
   const filtered = useMemo(() => {
@@ -83,21 +145,25 @@ function CountersContent() {
     return printers.filter((p) => {
       if (tab === 'pending' && p.closingStatus === 'synced_sct') return false
       if (tab === 'synced' && p.closingStatus !== 'synced_sct') return false
-      if (customerCodeFilter && p.customerCode !== customerCodeFilter) return false
       if (brandFilter !== 'all' && p.brand !== brandFilter) return false
+      if (closingDayFilter !== 'all' && getClosingDayKey(p) !== closingDayFilter) return false
+      if (healthFilter === 'online' && !p.online) return false
+      if (healthFilter === 'issue' && p.online && !p.anomalyNote) return false
       if (q) {
-        const hay = normVi(`${p.customerCode} ${p.customerName} ${p.machineCode} ${p.model} ${p.brand} ${p.serial} ${p.ip} ${p.location}`)
+        const hay = normVi(
+          `${p.customerCode} ${p.customerName} ${p.machineCode} ${p.model} ${p.brand} ${p.serial} ${p.ip} ${p.location}`
+        )
         if (!hay.includes(q)) return false
       }
       return true
     })
-  }, [printers, tab, customerCodeFilter, brandFilter, deferredSearch])
+  }, [printers, tab, brandFilter, closingDayFilter, healthFilter, deferredSearch])
 
   const sorted = useMemo(() => {
     const arr = [...filtered]
-    arr.sort((a, b) => {
-      const mul = sortAsc ? 1 : -1
-      switch (sortField) {
+    const compareField = (a: CrPrinterRow, b: CrPrinterRow, field: SortField, asc: boolean) => {
+      const mul = asc ? 1 : -1
+      switch (field) {
         case 'customerCode':
           return mul * a.customerCode.localeCompare(b.customerCode)
         case 'customer':
@@ -119,13 +185,119 @@ function CountersContent() {
         default:
           return 0
       }
+    }
+    arr.sort((a, b) => {
+      if (groupByCustomer) {
+        const g = a.customerName.localeCompare(b.customerName, 'vi')
+        if (g !== 0) return g
+      }
+      return compareField(a, b, sortField, sortAsc)
     })
     return arr
-  }, [filtered, sortField, sortAsc])
+  }, [filtered, sortField, sortAsc, groupByCustomer])
 
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
   const safePage = Math.min(page, totalPages)
-  const rows = sorted.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const rows = useMemo(
+    () => sorted.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [sorted, safePage, pageSize]
+  )
+
+  const filteredEligible = useMemo(() => sorted.filter(isPushEligible), [sorted])
+  const pageEligible = useMemo(() => rows.filter(isPushEligible), [rows])
+
+  // Danh sách serial đang chọn hợp lệ trong tập đang lọc
+  const validFilteredSerialSet = useMemo(
+    () => new Set(filteredEligible.map((p) => p.serial)),
+    [filteredEligible]
+  )
+
+  const activeSelectedSerials = useMemo(() => {
+    const list: string[] = []
+    selectedSerials.forEach((s) => {
+      if (validFilteredSerialSet.has(s)) list.push(s)
+    })
+    return list
+  }, [selectedSerials, validFilteredSerialSet])
+
+  const allPageSelected =
+    pageEligible.length > 0 && pageEligible.every((p) => selectedSerials.has(p.serial))
+  const somePageSelected = pageEligible.some((p) => selectedSerials.has(p.serial))
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = somePageSelected && !allPageSelected
+    }
+  }, [somePageSelected, allPageSelected])
+
+  const toggleSelectRow = (serial: string) => {
+    setSelectedSerials((prev) => {
+      const next = new Set(prev)
+      if (next.has(serial)) next.delete(serial)
+      else next.add(serial)
+      return next
+    })
+  }
+
+  const toggleSelectPage = () => {
+    setSelectedSerials((prev) => {
+      const next = new Set(prev)
+      if (allPageSelected) {
+        for (const p of pageEligible) next.delete(p.serial)
+      } else {
+        for (const p of pageEligible) next.add(p.serial)
+      }
+      return next
+    })
+  }
+
+  const selectAllFiltered = () => {
+    setSelectedSerials(new Set(filteredEligible.map((p) => p.serial)))
+  }
+
+  const clearSelection = () => {
+    setSelectedSerials(new Set())
+  }
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    brandFilter !== 'all' ||
+    closingDayFilter !== 'all' ||
+    healthFilter !== 'all'
+
+  const resetFilters = () => {
+    setSearch('')
+    setBrandFilter('all')
+    setClosingDayFilter('all')
+    setHealthFilter('all')
+    setPage(1)
+  }
+
+  // Gom nhóm trên trang hiện tại khi bật chế độ Gom theo khách
+  const groupedRows = useMemo(() => {
+    if (!groupByCustomer) return null
+    const groups: Array<{
+      key: string
+      customerName: string
+      items: CrPrinterRow[]
+      usedTotal: number
+      usedColor: number
+    }> = []
+    const byKey = new Map<string, (typeof groups)[number]>()
+    for (const p of rows) {
+      const key = normVi(p.customerName) || p.customerCode
+      let g = byKey.get(key)
+      if (!g) {
+        g = { key, customerName: p.customerName, items: [], usedTotal: 0, usedColor: 0 }
+        byKey.set(key, g)
+        groups.push(g)
+      }
+      g.items.push(p)
+      g.usedTotal += p.monthUsage.usedTotal
+      g.usedColor += p.monthUsage.usedColor
+    }
+    return groups
+  }, [groupByCustomer, rows])
 
   const toggleSort = (f: SortField) => {
     if (sortField === f) setSortAsc((v) => !v)
@@ -136,6 +308,7 @@ function CountersContent() {
   }
 
   const pushToSct = async (serials: string[], label: string) => {
+    if (serials.length === 0) return
     const ok = await confirm(
       `Đẩy Counter sang Sổ công tác\n\nXác nhận ghi số counter kỳ ${month} của ${label} thẳng vào bảng Thuê / CPC của App Sổ công tác?`,
       { confirmLabel: 'Xác nhận đẩy', danger: false }
@@ -157,6 +330,11 @@ function CountersContent() {
           skippedUnlinked > 0 ? ` (bỏ qua ${skippedUnlinked} máy chưa liên kết Điểm máy)` : ''
         }.`
       )
+      setSelectedSerials((prev) => {
+        const next = new Set(prev)
+        for (const s of serials) next.delete(s)
+        return next
+      })
       await loadData(true)
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi đẩy Sổ công tác')
@@ -176,6 +354,11 @@ function CountersContent() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi xóa máy')
       notify('success', `Đã xóa máy ${p.serial}.`)
+      setSelectedSerials((prev) => {
+        const next = new Set(prev)
+        next.delete(p.serial)
+        return next
+      })
       await loadData(true)
       await refreshMe()
     } catch (e: unknown) {
@@ -189,9 +372,10 @@ function CountersContent() {
       return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
     }
     const headers = [
-      'Mã KH',
-      'Khách hàng',
       'Mã máy',
+      'Khách hàng',
+      'Vị trí đặt máy',
+      'Ngày chốt',
       'Model',
       'Hãng',
       'Serial',
@@ -206,7 +390,8 @@ function CountersContent() {
     const csvRows = sorted.map((p) => [
       p.customerCode,
       p.customerName,
-      p.machineCode,
+      p.location,
+      formatClosingDayLabel(p) || 'Chưa khai',
       p.model,
       p.brand,
       p.serial,
@@ -287,6 +472,153 @@ function CountersContent() {
 
   const perms = me?.permissions
   const summary = data?.summary
+  const showCheckboxCol = Boolean(perms?.closePeriod)
+  const colCount = showCheckboxCol ? 13 : 12
+
+  const pushTargetSerials =
+    activeSelectedSerials.length > 0
+      ? activeSelectedSerials
+      : filteredEligible.map((p) => p.serial)
+
+  const renderPrinterRow = (p: CrPrinterRow) => {
+    const eligible = isPushEligible(p)
+    const checked = eligible && selectedSerials.has(p.serial)
+    const closingLabel = formatClosingDayLabel(p)
+
+    return (
+      <tr key={p.id} className={checked ? 'bg-blue-50/45 hover:bg-blue-50/65' : 'hover:bg-slate-50/80'}>
+        {showCheckboxCol && (
+          <td className="px-3 py-2 text-center align-middle w-9">
+            <input
+              type="checkbox"
+              checked={checked}
+              disabled={!eligible}
+              title={eligible ? 'Chọn máy để đẩy Sổ công tác' : getPushDisabledReason(p)}
+              onChange={() => toggleSelectRow(p.serial)}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+            />
+          </td>
+        )}
+        <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700">{p.customerCode}</td>
+        <td className="px-3 py-2 max-w-[260px]">
+          <div className="font-medium text-slate-900 truncate">{p.customerName}</div>
+          {p.location && (
+            <div className="t2 text-slate-400 flex items-center gap-1 mt-0.5 truncate">
+              <MapPin className="w-3 h-3 shrink-0 text-slate-300" />
+              <span className="truncate">{p.location}</span>
+            </div>
+          )}
+        </td>
+        <td className="px-3 py-2 whitespace-nowrap">
+          <Link
+            href={`/counter/printers/${encodeURIComponent(p.serial)}`}
+            className="font-medium text-slate-900 hover:text-blue-600 inline-flex items-center gap-1.5"
+            title={p.fullModel}
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                p.brand === 'Konica Minolta'
+                  ? 'bg-blue-500'
+                  : p.brand === 'Fujifilm'
+                    ? 'bg-teal-500'
+                    : p.brand === 'Epson'
+                      ? 'bg-violet-500'
+                      : 'bg-slate-400'
+              }`}
+            />
+            <span>{p.model}</span>
+          </Link>
+          <div className="mt-0.5 pl-3.5">
+            {!p.khachHangId ? (
+              <Badge tone="slate">Chưa ghép Sổ CT</Badge>
+            ) : p.machineCode && p.machineCode !== '—' && p.machineCode !== p.customerCode ? (
+              <span className="t2 text-slate-400">{p.machineCode}</span>
+            ) : (
+              <span className="t2 text-slate-400">{p.brand}</span>
+            )}
+          </div>
+        </td>
+        <td className="px-3 py-2 whitespace-nowrap">
+          <div className="text-slate-700">{p.serial}</div>
+          <div className="t2 text-slate-400">{p.ip}</div>
+        </td>
+        <td className="px-3 py-2 text-right tabular-nums font-semibold text-slate-900 bg-blue-50/15 border-l border-slate-100 whitespace-nowrap">
+          {fmtCrNum(p.total)}
+        </td>
+        <td className="px-3 py-2 text-right tabular-nums text-slate-700 bg-blue-50/15 whitespace-nowrap">
+          {fmtCrNum(p.bw)}
+        </td>
+        <td className="px-3 py-2 text-right tabular-nums bg-blue-50/15 border-r border-slate-100 whitespace-nowrap">
+          {p.color > 0 ? (
+            <span className="text-indigo-700 font-medium">{fmtCrNum(p.color)}</span>
+          ) : (
+            <span className="text-slate-300">0</span>
+          )}
+        </td>
+        <td className="px-3 py-2 text-right tabular-nums bg-emerald-50/15 whitespace-nowrap">
+          {p.anomalyNote ? (
+            <Badge tone="rose">Tụt số</Badge>
+          ) : (
+            <span className="font-medium text-emerald-700">+{fmtCrNum(p.monthUsage.usedTotal)}</span>
+          )}
+        </td>
+        <td className="px-3 py-2 text-right tabular-nums bg-emerald-50/15 border-r border-slate-100 whitespace-nowrap">
+          {p.monthUsage.usedColor > 0 ? (
+            <span className="text-indigo-700 font-medium">+{fmtCrNum(p.monthUsage.usedColor)}</span>
+          ) : (
+            <span className="text-slate-300">0</span>
+          )}
+        </td>
+        <td className="px-3 py-2 whitespace-nowrap">
+          <div className="flex flex-col items-start gap-1">
+            {p.closingStatus === 'synced_sct' ? (
+              <Badge tone="emerald">Đã đẩy Sổ CT</Badge>
+            ) : (
+              <Badge tone="amber">Chờ chốt</Badge>
+            )}
+            {closingLabel && <span className="t3 text-slate-400">Chốt: {closingLabel}</span>}
+            {!p.online && <Badge tone="slate">Offline</Badge>}
+          </div>
+        </td>
+        <td className="px-3 py-2 whitespace-nowrap">
+          <div className="t2 text-slate-600">{fmtCrDateTime(p.lastSeenAt)}</div>
+          <div className="t3 text-slate-400">{p.online ? 'Online' : 'Mất tín hiệu'}</div>
+        </td>
+        <td className="px-3 py-2 whitespace-nowrap">
+          <div className="flex items-center justify-end gap-1">
+            <Link
+              href={`/counter/printers/${encodeURIComponent(p.serial)}`}
+              title="Xem chi tiết & Khổ A3"
+              className="h-7 w-7 rounded-md border border-blue-200 bg-white hover:bg-blue-50 text-blue-600 inline-flex items-center justify-center"
+            >
+              <Eye className="w-3.5 h-3.5" />
+            </Link>
+            {perms?.closePeriod && p.closingStatus !== 'synced_sct' && (
+              <button
+                type="button"
+                title={eligible ? 'Đẩy counter vào Sổ công tác' : getPushDisabledReason(p)}
+                disabled={!eligible || pushing}
+                onClick={() => pushToSct([p.serial], `máy ${p.model} (${p.serial})`)}
+                className="h-7 w-7 rounded-md border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-600 inline-flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {perms?.deleteRecords && (
+              <button
+                type="button"
+                title="Xóa máy"
+                onClick={() => handleDelete(p)}
+                className="h-7 w-7 rounded-md border border-rose-200 bg-white hover:bg-rose-50 text-rose-500 inline-flex items-center justify-center cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </td>
+      </tr>
+    )
+  }
 
   return (
     <>
@@ -317,7 +649,8 @@ function CountersContent() {
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             <span>
-              <strong className="font-semibold">{summary?.issuePrinters} máy</strong> đang Offline hoặc tụt counter cần kiểm tra trước khi đẩy Sổ công tác.
+              <strong className="font-semibold">{summary?.issuePrinters} máy</strong> đang Offline hoặc tụt counter cần
+              kiểm tra trước khi đẩy Sổ công tác.
             </span>
           </div>
           <Link href="/counter/alerts" className="font-semibold text-amber-800 hover:underline whitespace-nowrap">
@@ -330,9 +663,9 @@ function CountersContent() {
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-300/80">
         <div className="flex items-center gap-1">
           {[
-            { k: 'all' as TabKey, label: 'Danh sách máy' },
+            { k: 'all' as TabKey, label: 'Danh sách máy', count: printers.length },
             { k: 'pending' as TabKey, label: 'Chờ đẩy Sổ CT', badge: pendingCount },
-            { k: 'synced' as TabKey, label: 'Đã đẩy Sổ CT' },
+            { k: 'synced' as TabKey, label: 'Đã đẩy Sổ CT', count: syncedCount > 0 ? syncedCount : undefined },
           ].map((t) => (
             <button
               key={t.k}
@@ -350,9 +683,11 @@ function CountersContent() {
             >
               <span>{t.label}</span>
               {t.badge ? (
-                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold">
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold">
                   {t.badge}
                 </span>
+              ) : t.count !== undefined ? (
+                <span className="text-[11px] text-slate-400 font-normal">({t.count})</span>
               ) : null}
             </button>
           ))}
@@ -360,13 +695,21 @@ function CountersContent() {
 
         <div className="ml-auto flex items-center gap-2 pb-1">
           <span className="text-xs font-medium text-slate-600">Kỳ</span>
-          <MonthField value={month} onChange={(v) => v && setMonth(v)} />
+          <MonthField
+            value={month}
+            onChange={(v) => {
+              if (!v) return
+              setMonth(v)
+              setSelectedSerials(new Set())
+            }}
+          />
         </div>
       </div>
 
       {/* Main ListFrame */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="p-3 border-b border-slate-100 space-y-2">
+          {/* Toolbar Hàng 1: Search + Bộ lọc gọn (Hãng / Ngày chốt / Kết nối) + Hành động */}
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput
               value={search}
@@ -374,98 +717,182 @@ function CountersContent() {
                 setSearch(v)
                 setPage(1)
               }}
-              placeholder="Tìm mã KH, tên khách, mã máy, serial…"
+              placeholder="Tìm mã máy, tên khách, vị trí, serial, IP…"
               className="w-full sm:w-64"
             />
+
             <select
-              value={customerCodeFilter}
+              value={brandFilter}
               onChange={(e) => {
-                setCustomerCodeFilter(e.target.value)
+                setBrandFilter(e.target.value as BrandFilter)
                 setPage(1)
               }}
+              aria-label="Lọc theo hãng máy"
               className="h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-700 outline-none focus:border-blue-500"
             >
-              <option value="">Tất cả khách hàng</option>
-              {customerCodes.map(([code, name]) => (
-                <option key={code} value={code}>
-                  {code} — {name}
+              <option value="all">Tất cả hãng</option>
+              <option value="Konica Minolta">Konica Minolta</option>
+              <option value="Fujifilm">Fujifilm</option>
+              <option value="Epson">Epson</option>
+            </select>
+
+            <select
+              value={closingDayFilter}
+              onChange={(e) => {
+                setClosingDayFilter(e.target.value)
+                setPage(1)
+              }}
+              aria-label="Lọc theo ngày chốt số"
+              className="h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-700 outline-none focus:border-blue-500"
+            >
+              <option value="all">Tất cả ngày chốt</option>
+              {closingDayOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
 
-            <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
-              {(['all', 'Konica Minolta', 'Fujifilm', 'Epson'] as BrandFilter[]).map((b) => (
-                <button
-                  key={b}
-                  type="button"
-                  onClick={() => {
-                    setBrandFilter(b)
-                    setPage(1)
-                  }}
-                  className={[
-                    'h-[26px] px-2.5 rounded-md text-xs cursor-pointer transition-colors',
-                    brandFilter === b
-                      ? 'bg-white text-blue-700 font-semibold border border-blue-200 shadow-xs'
-                      : 'text-slate-500 font-medium border border-transparent hover:text-slate-800',
-                  ].join(' ')}
-                >
-                  {b === 'all' ? 'Tất cả hãng' : b === 'Konica Minolta' ? 'Konica' : b}
-                </button>
-              ))}
-            </div>
+            <select
+              value={healthFilter}
+              onChange={(e) => {
+                setHealthFilter(e.target.value as HealthFilter)
+                setPage(1)
+              }}
+              aria-label="Lọc theo trạng thái kết nối"
+              className="h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-700 outline-none focus:border-blue-500"
+            >
+              <option value="all">Mọi kết nối</option>
+              <option value="online">Đang Online</option>
+              <option value="issue">Offline / Có lỗi</option>
+            </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="h-9 px-2 text-xs text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                title="Xóa toàn bộ bộ lọc"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Xóa lọc</span>
+              </button>
+            )}
 
             <div className="ml-auto flex items-center gap-1.5 flex-wrap">
               {perms?.exportCsv && (
-                <Button variant="outline" size="sm" onClick={handleExportCsv}>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExportCsv}>
                   <FileSpreadsheet className="w-3.5 h-3.5" />
                   <span>Xuất Excel</span>
                 </Button>
               )}
               {perms?.sendTelegram && (
-                <Button variant="outline" size="sm" disabled={sendingTele} onClick={handleSendTelegram}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={sendingTele}
+                  onClick={handleSendTelegram}
+                >
                   <Send className="w-3.5 h-3.5" />
                   <span>{sendingTele ? 'Đang gửi…' : 'Gửi Telegram'}</span>
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(false)}>
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => loadData(false)}>
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Tải lại</span>
               </Button>
-              {perms?.closePeriod && pendingCount > 0 && (
+              {perms?.closePeriod && pushTargetSerials.length > 0 && (
                 <Button
                   size="sm"
+                  className="gap-1.5"
                   disabled={pushing}
                   onClick={() =>
                     pushToSct(
-                      printers.filter((p) => p.closingStatus !== 'synced_sct' && p.khachHangId && !p.anomalyNote).map((p) => p.serial),
-                      `${pendingCount} máy chờ chốt`
+                      pushTargetSerials,
+                      activeSelectedSerials.length > 0
+                        ? `${activeSelectedSerials.length} máy đã chọn`
+                        : `${filteredEligible.length} máy chờ chốt đang lọc`
                     )
                   }
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
-                  <span>{pushing ? 'Đang đẩy…' : `Đẩy Sổ CT (${pendingCount})`}</span>
+                  <span>
+                    {pushing
+                      ? 'Đang đẩy…'
+                      : activeSelectedSerials.length > 0
+                        ? `Đẩy Sổ CT (${activeSelectedSerials.length} đã chọn)`
+                        : `Đẩy Sổ CT (${filteredEligible.length})`}
+                  </span>
                 </Button>
               )}
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-[11.5px] text-slate-500">
-            <div className="flex items-center gap-2">
-              <span>Hiển thị</span>
-              <select
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value))
-                  setPage(1)
-                }}
-                className="h-7 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-700 outline-none"
+          {/* Toolbar Hàng 2: Phân trang + Gom theo khách + Trạng thái chọn nhiều + Legend */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-500">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <span>Hiển thị</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value))
+                    setPage(1)
+                  }}
+                  className="h-7 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-700 outline-none"
+                >
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+                <span>
+                  dòng · <strong className="font-semibold text-slate-700">{sorted.length}</strong> / {printers.length} máy
+                </span>
+              </div>
+
+              <span className="text-slate-300">|</span>
+
+              <button
+                type="button"
+                onClick={() => setGroupByCustomer((v) => !v)}
+                className={[
+                  'h-7 px-2.5 rounded-md border text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+                  groupByCustomer
+                    ? 'bg-blue-50 text-blue-700 border-blue-200 font-semibold'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 font-medium',
+                ].join(' ')}
               >
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-              </select>
-              <span>dòng · {sorted.length} dòng</span>
+                <Layers className="w-3.5 h-3.5" />
+                <span>Gom theo khách</span>
+              </button>
+
+              {showCheckboxCol && activeSelectedSerials.length > 0 && (
+                <>
+                  <span className="text-slate-300">|</span>
+                  <div className="inline-flex items-center gap-2 text-blue-700 bg-blue-50/80 border border-blue-200/80 rounded-full px-2.5 py-0.5 text-[11px]">
+                    <span className="font-semibold">Đã chọn {activeSelectedSerials.length} máy</span>
+                    {activeSelectedSerials.length < filteredEligible.length && (
+                      <button
+                        type="button"
+                        onClick={selectAllFiltered}
+                        className="underline hover:text-blue-900 cursor-pointer"
+                      >
+                        Chọn cả {filteredEligible.length} máy
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={clearSelection}
+                      className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Bỏ chọn
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
+
             <div className="hidden md:flex items-center gap-3 t2 text-slate-400">
               <span className="inline-flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-blue-500" /> Konica Minolta
@@ -484,9 +911,22 @@ function CountersContent() {
           <table className="w-full border-collapse">
             <thead className="bg-slate-50 text-[10.5px] uppercase tracking-wider text-slate-500">
               <tr className="border-b border-slate-200">
-                <SortTh field="customerCode" label="Mã KH" rowSpan={2} className="align-middle" />
+                {showCheckboxCol && (
+                  <th rowSpan={2} className="px-3 py-2 text-center align-middle w-9">
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      checked={allPageSelected}
+                      disabled={pageEligible.length === 0}
+                      title="Chọn tất cả máy hợp lệ trên trang này"
+                      onChange={toggleSelectPage}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                    />
+                  </th>
+                )}
+                <SortTh field="customerCode" label="Mã máy" rowSpan={2} className="align-middle" />
                 <SortTh field="customer" label="Khách hàng" rowSpan={2} className="align-middle" />
-                <SortTh field="model" label="Máy / Mã máy" rowSpan={2} className="align-middle" />
+                <SortTh field="model" label="Máy" rowSpan={2} className="align-middle" />
                 <th rowSpan={2} className="px-3 py-2 text-left align-middle whitespace-nowrap font-semibold">
                   Serial / IP
                 </th>
@@ -511,134 +951,73 @@ function CountersContent() {
                 </th>
               </tr>
               <tr className="border-b border-slate-200">
-                <SortTh field="total" label="Tổng" align="right" className="bg-blue-50/35 border-l border-slate-200 text-slate-600" />
+                <SortTh
+                  field="total"
+                  label="Tổng"
+                  align="right"
+                  className="bg-blue-50/35 border-l border-slate-200 text-slate-600"
+                />
                 <SortTh field="bw" label="Đen trắng" align="right" className="bg-blue-50/35 text-slate-600" />
-                <SortTh field="color" label="Màu" align="right" className="bg-blue-50/35 border-r border-slate-200 text-slate-600" />
+                <SortTh
+                  field="color"
+                  label="Màu"
+                  align="right"
+                  className="bg-blue-50/35 border-r border-slate-200 text-slate-600"
+                />
                 <SortTh field="usedTotal" label="Tổng kỳ" align="right" className="bg-emerald-50/35 text-slate-600" />
-                <SortTh field="usedColor" label="Màu kỳ" align="right" className="bg-emerald-50/35 border-r border-slate-200 text-slate-600" />
+                <SortTh
+                  field="usedColor"
+                  label="Màu kỳ"
+                  align="right"
+                  className="bg-emerald-50/35 border-r border-slate-200 text-slate-600"
+                />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 t1">
               {loading ? (
                 <tr>
-                  <td colSpan={12} className="px-4 py-10 text-center text-sm text-slate-400">
+                  <td colSpan={colCount} className="px-4 py-10 text-center text-sm text-slate-400">
                     Đang tải dữ liệu counter…
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="px-4 py-10 text-center text-sm text-slate-400">
-                    Chưa có máy photocopy nào. Cài Agent ở máy khách để tự động đồng bộ về đây.
+                  <td colSpan={colCount} className="px-4 py-10 text-center text-sm text-slate-400">
+                    {hasActiveFilters || tab !== 'all'
+                      ? 'Không tìm thấy máy phù hợp với bộ lọc hiện tại.'
+                      : 'Chưa có máy photocopy nào. Cài Agent ở máy khách để tự động đồng bộ về đây.'}
                   </td>
                 </tr>
-              ) : (
-                rows.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50/80">
-                    <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700">{p.customerCode}</td>
-                    <td className="px-3 py-2 max-w-[260px]">
-                      <div className="font-medium text-slate-900 truncate">{p.customerName}</div>
-                      {p.location && (
-                        <div className="t2 text-slate-400 flex items-center gap-1 mt-0.5 truncate">
-                          <MapPin className="w-3 h-3 shrink-0 text-slate-300" />
-                          <span className="truncate">{p.location}</span>
+              ) : groupedRows ? (
+                groupedRows.map((group) => (
+                  <React.Fragment key={group.key}>
+                    <tr className="bg-slate-50/90 border-t border-slate-200/80">
+                      <td colSpan={colCount} className="px-3 py-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-semibold text-slate-800 truncate">{group.customerName}</span>
+                            <Badge tone="slate">{group.items.length} máy</Badge>
+                          </div>
+                          <div className="hidden sm:flex items-center gap-3 text-[11px] text-slate-500 tabular-nums shrink-0">
+                            <span>
+                              Tổng kỳ:{' '}
+                              <strong className="font-semibold text-emerald-700">+{fmtCrNum(group.usedTotal)}</strong>
+                            </span>
+                            {group.usedColor > 0 && (
+                              <span>
+                                Màu kỳ:{' '}
+                                <strong className="font-semibold text-indigo-700">+{fmtCrNum(group.usedColor)}</strong>
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <Link
-                        href={`/counter/printers/${encodeURIComponent(p.serial)}`}
-                        className="font-medium text-slate-900 hover:text-blue-600 inline-flex items-center gap-1.5"
-                        title={p.fullModel}
-                      >
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            p.brand === 'Konica Minolta'
-                              ? 'bg-blue-500'
-                              : p.brand === 'Fujifilm'
-                                ? 'bg-teal-500'
-                                : p.brand === 'Epson'
-                                  ? 'bg-violet-500'
-                                  : 'bg-slate-400'
-                          }`}
-                        />
-                        <span>{p.model}</span>
-                      </Link>
-                      <div className="t2 text-slate-400 pl-3.5">{p.machineCode}</div>
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="text-slate-700">{p.serial}</div>
-                      <div className="t2 text-slate-400">{p.ip}</div>
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold text-slate-900 bg-blue-50/15 border-l border-slate-100 whitespace-nowrap">
-                      {fmtCrNum(p.total)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-700 bg-blue-50/15 whitespace-nowrap">
-                      {fmtCrNum(p.bw)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums bg-blue-50/15 border-r border-slate-100 whitespace-nowrap">
-                      {p.color > 0 ? <span className="text-indigo-700 font-medium">{fmtCrNum(p.color)}</span> : <span className="text-slate-300">0</span>}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums bg-emerald-50/15 whitespace-nowrap">
-                      {p.anomalyNote ? (
-                        <Badge tone="rose">Tụt số</Badge>
-                      ) : (
-                        <span className="font-medium text-emerald-700">+{fmtCrNum(p.monthUsage.usedTotal)}</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums bg-emerald-50/15 border-r border-slate-100 whitespace-nowrap">
-                      {p.monthUsage.usedColor > 0 ? (
-                        <span className="text-indigo-700 font-medium">+{fmtCrNum(p.monthUsage.usedColor)}</span>
-                      ) : (
-                        <span className="text-slate-300">0</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex flex-col items-start gap-1">
-                        {p.closingStatus === 'synced_sct' ? (
-                          <Badge tone="emerald">Đã đẩy Sổ CT</Badge>
-                        ) : (
-                          <Badge tone="amber">Chờ chốt</Badge>
-                        )}
-                        {!p.online && <Badge tone="slate">Offline</Badge>}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="t2 text-slate-600">{fmtCrDateTime(p.lastSeenAt)}</div>
-                      <div className="t3 text-slate-400">{p.online ? 'Online' : 'Mất tín hiệu'}</div>
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1">
-                        <Link
-                          href={`/counter/printers/${encodeURIComponent(p.serial)}`}
-                          title="Xem chi tiết & Khổ A3"
-                          className="h-7 w-7 rounded-md border border-blue-200 bg-white hover:bg-blue-50 text-blue-600 inline-flex items-center justify-center"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </Link>
-                        {perms?.closePeriod && p.closingStatus !== 'synced_sct' && (
-                          <button
-                            type="button"
-                            title="Đẩy counter vào Sổ công tác"
-                            onClick={() => pushToSct([p.serial], `máy ${p.model} (${p.serial})`)}
-                            className="h-7 w-7 rounded-md border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-600 inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <CheckCheck className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {perms?.deleteRecords && (
-                          <button
-                            type="button"
-                            title="Xóa máy"
-                            onClick={() => handleDelete(p)}
-                            className="h-7 w-7 rounded-md border border-rose-200 bg-white hover:bg-rose-50 text-rose-500 inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
+                    {group.items.map(renderPrinterRow)}
+                  </React.Fragment>
                 ))
+              ) : (
+                rows.map(renderPrinterRow)
               )}
             </tbody>
           </table>
