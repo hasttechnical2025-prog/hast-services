@@ -9,6 +9,7 @@ import {
   CR_CONFIGURABLE_ROLES,
   CR_PERMISSION_ROWS,
   DEFAULT_CR_PERMISSIONS,
+  KTV_ENABLED_CR_DEFAULTS,
   type CrConfigurableRole,
   type CrPermKey,
   type CrPermMap,
@@ -88,7 +89,7 @@ function SystemPermissionsContent() {
       admin: { ...DEFAULT_CR_PERMISSIONS.admin },
       tech_admin: { ...DEFAULT_CR_PERMISSIONS.tech_admin },
       staff: { ...DEFAULT_CR_PERMISSIONS.staff },
-      ktv: { ...DEFAULT_CR_PERMISSIONS.ktv },
+      ktv: { ...KTV_ENABLED_CR_DEFAULTS },
     })
     notify('success', 'Đã đặt lại mặc định — bấm Lưu phân quyền để ghi xuống DB.')
   }
@@ -103,7 +104,7 @@ function SystemPermissionsContent() {
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Ma trận phân quyền Counter Reader (Tùy chỉnh)</h2>
             <p className="t2 text-slate-500">
-              Admin tick bật/tắt trực tiếp quyền cho <strong>Tech Admin</strong>, <strong>Staff</strong> và <strong>KTV</strong> — áp dụng cho cả API server, PC và Mobile.
+              Admin tick bật/tắt trực tiếp quyền cho <strong>Tech Admin</strong>, <strong>Staff</strong> và <strong>KTV</strong> — áp dụng cho cả API server, PC và Mobile. Riêng cột <strong>KTV</strong> chỉ áp dụng cho KTV đã bật công tắc <em>Cài Agent &amp; Đọc Counter</em> trong <strong>Hệ thống › Tài khoản</strong>.
             </p>
           </div>
           <div className="flex items-center gap-2">

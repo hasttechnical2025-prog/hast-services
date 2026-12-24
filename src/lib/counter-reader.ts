@@ -141,6 +141,20 @@ export const DEFAULT_CR_PERMISSIONS: Record<'admin' | CrConfigurableRole, CrPerm
   },
 }
 
+/** Quyền mặc định cho KTV ĐÃ ĐƯỢC BẬT công tắc `can_counter_reader` ở Hệ thống › Tài khoản */
+export const KTV_ENABLED_CR_DEFAULTS: CrPermMap = {
+  viewCounters: true,
+  closePeriod: false,
+  exportCsv: false,
+  sendTelegram: false,
+  editMachineMeta: false,
+  manageCustomers: false,
+  deleteRecords: false,
+  downloadAgentConfig: true,
+  resolveAlerts: true,
+  configSystem: false,
+}
+
 export interface CrTelegramConfig {
   enabled: boolean
   chatId: string
@@ -157,30 +171,42 @@ export const DEFAULT_CR_TELEGRAM: CrTelegramConfig = {
   sendOnScheduleClose: true,
 }
 
-export function resolveCrPermissions(role: string, savedJson?: string | null): CrPermMap {
+const ALL_FALSE_CR_PERMS: CrPermMap = {
+  viewCounters: false,
+  closePeriod: false,
+  exportCsv: false,
+  sendTelegram: false,
+  editMachineMeta: false,
+  manageCustomers: false,
+  deleteRecords: false,
+  downloadAgentConfig: false,
+  resolveAlerts: false,
+  configSystem: false,
+}
+
+export function resolveCrPermissions(
+  role: string,
+  savedJson?: string | null,
+  ktvEnabled: boolean = false
+): CrPermMap {
   if (role === 'admin') return { ...DEFAULT_CR_PERMISSIONS.admin }
+  // Riêng KTV: bắt buộc bật công tắc per-user `soct_users.can_counter_reader = true`
+  if (role === 'ktv' && !ktvEnabled) {
+    return { ...ALL_FALSE_CR_PERMS }
+  }
   const base =
-    role === 'tech_admin' || role === 'staff' || role === 'ktv'
-      ? DEFAULT_CR_PERMISSIONS[role]
-      : {
-          viewCounters: false,
-          closePeriod: false,
-          exportCsv: false,
-          sendTelegram: false,
-          editMachineMeta: false,
-          manageCustomers: false,
-          deleteRecords: false,
-          downloadAgentConfig: false,
-          resolveAlerts: false,
-          configSystem: false,
-        }
+    role === 'ktv'
+      ? KTV_ENABLED_CR_DEFAULTS
+      : role === 'tech_admin' || role === 'staff'
+        ? DEFAULT_CR_PERMISSIONS[role]
+        : ALL_FALSE_CR_PERMS
   let saved: Partial<Record<CrConfigurableRole, Partial<CrPermMap>>> = {}
   try {
     saved = JSON.parse(savedJson || '{}')
   } catch {
     saved = {}
   }
-  const overrides = (role === 'tech_admin' || role === 'staff' || role === 'ktv') ? saved[role] || {} : {}
+  const overrides = role === 'tech_admin' || role === 'staff' || role === 'ktv' ? saved[role] || {} : {}
   return {
     ...base,
     ...overrides,
@@ -193,7 +219,8 @@ export function resolveAllCrPermissions(savedJson?: string | null): Record<'admi
     admin: resolveCrPermissions('admin', savedJson),
     tech_admin: resolveCrPermissions('tech_admin', savedJson),
     staff: resolveCrPermissions('staff', savedJson),
-    ktv: resolveCrPermissions('ktv', savedJson),
+    // Hiển thị bộ quyền dành cho nhóm KTV đã bật `can_counter_reader`
+    ktv: resolveCrPermissions('ktv', savedJson, true),
   }
 }
 

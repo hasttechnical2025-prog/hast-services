@@ -19,8 +19,24 @@ export interface CrAuthContext {
 export async function requireCrAuth(requiredPerm?: CrPermKey): Promise<CrAuthContext | null> {
   const session = await requireRole('admin', 'tech_admin', 'staff', 'ktv')
   if (!session) return null
-  const cfg = await getCauHinh()
-  const permissions = resolveCrPermissions(session.role, cfg.cr_role_permissions)
+
+  const [cfg, ktvRow] = await Promise.all([
+    getCauHinh(),
+    session.role === 'ktv'
+      ? supabaseAdmin
+          .from('soct_users')
+          .select('can_counter_reader, is_active')
+          .eq('id', session.id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ])
+
+  const ktvEnabled =
+    session.role === 'ktv'
+      ? Boolean(ktvRow.data && ktvRow.data.is_active !== false && ktvRow.data.can_counter_reader)
+      : false
+
+  const permissions = resolveCrPermissions(session.role, cfg.cr_role_permissions, ktvEnabled)
   if (requiredPerm && !permissions[requiredPerm]) return null
   return { session, permissions }
 }

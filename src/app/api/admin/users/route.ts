@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 const ADMIN_USER_COLS =
-  'id, full_name, role, username, telegram_id, is_active, kd_quan_ly, ma_cham_cong, can_tra_kho, can_bbgd_thue, can_quet_bao_tri'
+  'id, full_name, role, username, telegram_id, is_active, kd_quan_ly, ma_cham_cong, can_tra_kho, can_bbgd_thue, can_quet_bao_tri, can_counter_reader'
 const BASIC_USER_COLS = 'id, full_name, role, is_active'
 
 // Kiểm tra xem tài khoản đã có dữ liệu nghiệp vụ phát sinh chưa (tránh xóa nhầm gây mất lịch sử CASCADE hoặc lỗi FK 23503).
@@ -199,6 +199,7 @@ export async function POST(request: Request) {
         can_tra_kho: role === 'ktv' ? Boolean(body.can_tra_kho) : false,
         can_bbgd_thue: role === 'ktv' ? Boolean(body.can_bbgd_thue) : false,
         can_quet_bao_tri: role === 'ktv' ? body.can_quet_bao_tri !== false : false,
+        can_counter_reader: role === 'ktv' ? Boolean(body.can_counter_reader) : false,
       })
       .select(ADMIN_USER_COLS)
       .single()
@@ -345,6 +346,7 @@ export async function PUT(request: Request) {
       if (body.role !== undefined || body.can_tra_kho !== undefined) updates.can_tra_kho = false
       if (body.role !== undefined || body.can_bbgd_thue !== undefined) updates.can_bbgd_thue = false
       if (body.role !== undefined || body.can_quet_bao_tri !== undefined) updates.can_quet_bao_tri = false
+      if (body.role !== undefined || body.can_counter_reader !== undefined) updates.can_counter_reader = false
     } else {
       if (body.ma_cham_cong !== undefined) {
         const maCc = normalizeMaChamCong(body.ma_cham_cong)
@@ -366,6 +368,7 @@ export async function PUT(request: Request) {
       }
       if (body.can_tra_kho !== undefined) updates.can_tra_kho = Boolean(body.can_tra_kho)
       if (body.can_bbgd_thue !== undefined) updates.can_bbgd_thue = Boolean(body.can_bbgd_thue)
+      if (body.can_counter_reader !== undefined) updates.can_counter_reader = Boolean(body.can_counter_reader)
       if (body.can_quet_bao_tri !== undefined) {
         updates.can_quet_bao_tri = body.can_quet_bao_tri !== false
       } else if (switchedIntoKtv) {

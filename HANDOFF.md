@@ -17,7 +17,7 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-23 · agent: GA · nhánh: `main` · đã commit/push (Mig 125 đã chạy trên Supabase, mặc định chỉ Admin thấy trước để test)
+**Cập nhật lần cuối:** 2026-12-24 · agent: GA · nhánh: `main` · đã commit/push (Mig 126 đã chạy trên Supabase, bật Counter Reader theo từng KTV)
 
 ## 🏗️ Đang làm dở (in-flight)
 - **Không còn việc dở dang chưa commit.** Đã hoàn tất chuẩn hóa nghiệp vụ, sửa lỗi trắng màn và dọn gọn module Counter Reader trên `origin/main` (Mig 125 ĐÃ CHẠY trên Supabase 2026-12-23, `npm run verify` xanh — 25 test files / 200 tests + `check-ui.mjs` 0 lỗi):
@@ -44,5 +44,5 @@
 - [ ] (Tùy chọn) Dọn UI cho phần còn lại: `DatHangTool.tsx`, cụm Kinh doanh (`/lenh-xuat-hang`, `/kho-thue`), mobile (`/ktv`, `/m`).
 
 ## ⚠️ Cảnh báo / đang chờ
-- **Migration SQL:** đã chạy tới `125` (`cr_agent_khach_hang`) trên Supabase — DB production đồng bộ hoàn toàn với thư mục `migrations/`. *(Lưu ý: máy local đã đăng nhập `supabase` CLI với quyền Management API vào project `gdlsyktofnvmzajocfcs`, có thể chạy/kiểm tra SQL trực tiếp bằng `supabase db query --linked`.)*
+- **Migration SQL:** đã chạy tới `126` (`ktv_counter_reader`) trên Supabase — DB production đồng bộ hoàn toàn với thư mục `migrations/`. *(Lưu ý: máy local đã đăng nhập `supabase` CLI với quyền Management API vào project `gdlsyktofnvmzajocfcs`, có thể chạy/kiểm tra SQL trực tiếp bằng `supabase db query --linked`.)*
 - **Commit/push CHỈ khi user yêu cầu.** Push production có cổng duyệt (xem AGENTS.md › Cộng tác).

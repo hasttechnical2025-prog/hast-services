@@ -1757,3 +1757,8 @@ ALTER TABLE public.soct_cr_agents
 CREATE INDEX IF NOT EXISTS idx_soct_cr_agents_kh
   ON public.soct_cr_agents (khach_hang_id)
   WHERE khach_hang_id IS NOT NULL;
+
+
+-- Migration 126: Công tắc bật/tắt Counter Reader cho từng KTV trên /ktv
+ALTER TABLE public.soct_users
+  ADD COLUMN IF NOT EXISTS can_counter_reader BOOLEAN NOT NULL DEFAULT false;

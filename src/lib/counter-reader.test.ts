@@ -40,14 +40,20 @@ describe('counter-reader helpers', () => {
     expect(resolveCrPermissions('admin', '{}').viewCounters).toBe(true)
     expect(resolveCrPermissions('tech_admin', '{}').viewCounters).toBe(false)
     expect(resolveCrPermissions('staff', '{}').viewCounters).toBe(false)
-    expect(resolveCrPermissions('ktv', '{}').viewCounters).toBe(false)
+    // KTV chưa bật can_counter_reader -> khóa hoàn toàn kể cả khi saved có bật
+    expect(resolveCrPermissions('ktv', '{}', false).viewCounters).toBe(false)
+    expect(resolveCrPermissions('ktv', JSON.stringify({ ktv: { viewCounters: true, closePeriod: true } }), false).viewCounters).toBe(false)
+    // KTV đã bật can_counter_reader -> nhận quyền KTV mặc định + overrides
+    expect(resolveCrPermissions('ktv', '{}', true).viewCounters).toBe(true)
+    expect(resolveCrPermissions('ktv', '{}', true).downloadAgentConfig).toBe(true)
+    expect(resolveCrPermissions('ktv', '{}', true).closePeriod).toBe(false)
 
     const saved = JSON.stringify({ staff: { exportCsv: false, downloadAgentConfig: true }, ktv: { closePeriod: true } })
     expect(resolveCrPermissions('admin', saved).configSystem).toBe(true)
     expect(resolveCrPermissions('staff', saved).exportCsv).toBe(false)
     expect(resolveCrPermissions('staff', saved).downloadAgentConfig).toBe(true)
     expect(resolveCrPermissions('staff', saved).configSystem).toBe(false)
-    expect(resolveCrPermissions('ktv', saved).closePeriod).toBe(true)
+    expect(resolveCrPermissions('ktv', saved, true).closePeriod).toBe(true)
   })
 
   it('triggers schedule on fixed date/time and shifts weekend to Friday', () => {
