@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
 import MonthField from '@/components/MonthField'
 import { Badge, SearchInput, StatCard, StatRow, normVi, useToast } from '@/ui'
+import { formatDisplaySerial } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 import { fmtCrDateTime, fmtCrNum, type CrPrinterRow } from './types'
 
@@ -418,7 +419,7 @@ function CountersContent() {
       formatClosingDayLabel(p) || 'Chưa khai',
       p.model,
       p.brand,
-      p.serial,
+      formatDisplaySerial(p.serial, p.brand),
       p.ip,
       p.total,
       p.bw,
@@ -482,7 +483,7 @@ function CountersContent() {
       rowSpan={rowSpan}
       onClick={() => toggleSort(field)}
       className={[
-        'px-3 py-2 cursor-pointer select-none hover:text-slate-900 whitespace-nowrap font-semibold',
+        'px-2.5 py-2 cursor-pointer select-none hover:text-slate-900 whitespace-nowrap font-semibold',
         align === 'right' ? 'text-right' : 'text-left',
         className,
       ].join(' ')}
@@ -508,11 +509,12 @@ function CountersContent() {
     const eligible = isPushEligible(p)
     const checked = eligible && selectedSerials.has(p.serial)
     const closingLabel = formatClosingDayLabel(p)
+    const displaySerial = formatDisplaySerial(p.serial, p.brand)
 
     return (
       <tr key={p.id} className={checked ? 'bg-blue-50/45 hover:bg-blue-50/65' : 'hover:bg-slate-50/80'}>
         {showCheckboxCol && (
-          <td className="px-3 py-2 text-center align-middle w-9">
+          <td className="px-2.5 py-2 text-center align-middle w-9">
             <input
               type="checkbox"
               checked={checked}
@@ -523,8 +525,8 @@ function CountersContent() {
             />
           </td>
         )}
-        <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700">{p.customerCode}</td>
-        <td className="px-3 py-2 max-w-[260px]">
+        <td className="px-2.5 py-2 whitespace-nowrap font-medium text-slate-700">{p.customerCode}</td>
+        <td className="px-2.5 py-2 max-w-[230px]">
           <div className="font-medium text-slate-900 truncate">{p.customerName}</div>
           {p.location && (
             <div className="t2 text-slate-400 flex items-center gap-1 mt-0.5 truncate">
@@ -533,7 +535,7 @@ function CountersContent() {
             </div>
           )}
         </td>
-        <td className="px-3 py-2 whitespace-nowrap">
+        <td className="px-2.5 py-2 whitespace-nowrap">
           <Link
             href={`/counter/printers/${encodeURIComponent(p.serial)}`}
             className="font-medium text-slate-900 hover:text-blue-600 inline-flex items-center gap-1.5"
@@ -562,38 +564,40 @@ function CountersContent() {
             )}
           </div>
         </td>
-        <td className="px-3 py-2 whitespace-nowrap">
-          <div className="text-slate-700">{p.serial}</div>
+        <td className="px-2.5 py-2 whitespace-nowrap">
+          <div className="text-slate-700" title={displaySerial !== p.serial ? `Serial đầy đủ: ${p.serial}` : undefined}>
+            {displaySerial}
+          </div>
           <div className="t2 text-slate-400">{p.ip}</div>
         </td>
-        <td className="px-3 py-2 text-right tabular-nums font-semibold text-slate-900 bg-blue-50/15 border-l border-slate-100 whitespace-nowrap">
+        <td className="px-2.5 py-2 text-right tabular-nums font-semibold text-slate-900 bg-blue-50/15 border-l border-slate-100 whitespace-nowrap">
           {fmtCrNum(p.total)}
         </td>
-        <td className="px-3 py-2 text-right tabular-nums text-slate-700 bg-blue-50/15 whitespace-nowrap">
+        <td className="px-2.5 py-2 text-right tabular-nums text-slate-700 bg-blue-50/15 whitespace-nowrap">
           {fmtCrNum(p.bw)}
         </td>
-        <td className="px-3 py-2 text-right tabular-nums bg-blue-50/15 border-r border-slate-100 whitespace-nowrap">
+        <td className="px-2.5 py-2 text-right tabular-nums bg-blue-50/15 border-r border-slate-100 whitespace-nowrap">
           {p.color > 0 ? (
             <span className="text-indigo-700 font-medium">{fmtCrNum(p.color)}</span>
           ) : (
             <span className="text-slate-300">0</span>
           )}
         </td>
-        <td className="px-3 py-2 text-right tabular-nums bg-emerald-50/15 whitespace-nowrap">
+        <td className="px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 whitespace-nowrap">
           {p.anomalyNote ? (
-            <Badge tone="rose">Tụt số</Badge>
+            <Badge tone="rose" className="text-[10px] px-2 py-[1px]">Tụt số</Badge>
           ) : (
             <span className="font-medium text-emerald-700">+{fmtCrNum(p.monthUsage.usedTotal)}</span>
           )}
         </td>
-        <td className="px-3 py-2 text-right tabular-nums bg-emerald-50/15 border-r border-slate-100 whitespace-nowrap">
+        <td className="px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 border-r border-slate-100 whitespace-nowrap">
           {p.monthUsage.usedColor > 0 ? (
             <span className="text-indigo-700 font-medium">+{fmtCrNum(p.monthUsage.usedColor)}</span>
           ) : (
             <span className="text-slate-300">0</span>
           )}
         </td>
-        <td className="px-3 py-2 whitespace-nowrap">
+        <td className="px-2.5 py-2 whitespace-nowrap">
           <div className="flex flex-col items-start gap-1">
             {p.closingStatus === 'synced_sct' ? (
               <Badge tone="emerald" className="text-[10px] px-2 py-[1px]">Đã đẩy Sổ công tác</Badge>
@@ -610,7 +614,7 @@ function CountersContent() {
             ) : null}
           </div>
         </td>
-        <td className="px-3 py-2 whitespace-nowrap">
+        <td className="px-2.5 py-2 whitespace-nowrap">
           <div className="t2 text-slate-600">{fmtCrDateTime(p.lastSeenAt)}</div>
           <div
             className={[
@@ -631,7 +635,7 @@ function CountersContent() {
                   : 'Mất tín hiệu'}
           </div>
         </td>
-        <td className="px-3 py-2 whitespace-nowrap">
+        <td className="px-2.5 py-2 whitespace-nowrap">
           <div className="flex items-center justify-end gap-1">
             <Link
               href={`/counter/printers/${encodeURIComponent(p.serial)}`}
@@ -960,7 +964,7 @@ function CountersContent() {
             <thead className="bg-slate-50 text-[10.5px] uppercase tracking-wider text-slate-500">
               <tr className="border-b border-slate-200">
                 {showCheckboxCol && (
-                  <th rowSpan={2} className="px-3 py-2 text-center align-middle w-9">
+                  <th rowSpan={2} className="px-2.5 py-2 text-center align-middle w-9">
                     <input
                       ref={selectAllRef}
                       type="checkbox"
@@ -975,26 +979,26 @@ function CountersContent() {
                 <SortTh field="customerCode" label="Mã máy" rowSpan={2} className="align-middle" />
                 <SortTh field="customer" label="Khách hàng" rowSpan={2} className="align-middle" />
                 <SortTh field="model" label="Máy" rowSpan={2} className="align-middle" />
-                <th rowSpan={2} className="px-3 py-2 text-left align-middle whitespace-nowrap font-semibold">
+                <th rowSpan={2} className="px-2.5 py-2 text-left align-middle whitespace-nowrap font-semibold">
                   Serial / IP
                 </th>
                 <th
                   colSpan={3}
-                  className="px-3 py-1.5 text-center font-semibold text-blue-700 bg-blue-50/55 border-x border-slate-200"
+                  className="px-2.5 py-1.5 text-center font-semibold text-blue-700 bg-blue-50/55 border-x border-slate-200"
                 >
                   Counter hiện tại
                 </th>
                 <th
                   colSpan={2}
-                  className="px-3 py-1.5 text-center font-semibold text-emerald-700 bg-emerald-50/55 border-r border-slate-200"
+                  className="px-2.5 py-1.5 text-center font-semibold text-emerald-700 bg-emerald-50/55 border-r border-slate-200"
                 >
                   Sản lượng kỳ
                 </th>
-                <th rowSpan={2} className="px-3 py-2 text-left align-middle whitespace-nowrap font-semibold">
+                <th rowSpan={2} className="px-2.5 py-2 text-left align-middle whitespace-nowrap font-semibold">
                   Trạng thái
                 </th>
                 <SortTh field="lastSeen" label="Cập nhật" rowSpan={2} className="align-middle" />
-                <th rowSpan={2} className="px-3 py-2 text-right align-middle whitespace-nowrap font-semibold">
+                <th rowSpan={2} className="px-2.5 py-2 text-right align-middle whitespace-nowrap font-semibold">
                   Thao tác
                 </th>
               </tr>

@@ -520,9 +520,9 @@ export function MobileCounterView() {
                     : ''}
               </span>
               {showPush && perms?.closePeriod && p.closingStatus !== 'synced_sct' && (
-                <Button size="sm" onClick={() => handlePushSingle(p.serial)}>
+                <Button size="sm" className="h-9 px-3 gap-1.5" onClick={() => handlePushSingle(p.serial)}>
                   <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Đẩy Sổ CT</span>
+                  <span>Đẩy Sổ công tác</span>
                 </Button>
               )}
             </div>
@@ -633,7 +633,7 @@ export function MobileCounterView() {
           )}
 
           {!isKtv && tab === 'primary' && perms?.sendTelegram && (
-            <Button variant="outline" size="sm" className="w-full bg-white" onClick={handleTelegram}>
+            <Button variant="outline" size="sm" className="w-full h-9 gap-1.5 bg-white" onClick={handleTelegram}>
               <Send className="w-3.5 h-3.5" />
               <span>Gửi báo cáo kỳ {data?.summary.month} qua Telegram</span>
             </Button>

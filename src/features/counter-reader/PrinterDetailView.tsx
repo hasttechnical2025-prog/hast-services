@@ -7,6 +7,7 @@ import { ArrowLeft, AlertTriangle, Printer as PrinterIcon, FileText, Palette, Sa
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { Badge, StatCard, StatRow, useToast } from '@/ui'
+import { formatDisplaySerial } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 import { fmtCrDate, fmtCrDateTime, fmtCrNum } from './types'
 
@@ -136,6 +137,7 @@ function PrinterDetailContent({ serial }: { serial: string }) {
 
   const { printer, history } = detail
   const d = printer.details || {}
+  const displaySerial = formatDisplaySerial(printer.serial, printer.brand)
 
   return (
     <>
@@ -151,7 +153,13 @@ function PrinterDetailContent({ serial }: { serial: string }) {
           <Badge tone={printer.brand === 'Konica Minolta' ? 'blue' : printer.brand === 'Fujifilm' ? 'teal' : printer.brand === 'Epson' ? 'violet' : 'slate'}>
             {printer.brand}
           </Badge>
-          <span className="t2 text-slate-600">Serial: {printer.serial} · IP: {printer.ip}</span>
+          <span
+            className="t2 text-slate-600"
+            title={displaySerial !== printer.serial ? `Serial đầy đủ: ${printer.serial}` : undefined}
+          >
+            Serial: {displaySerial}
+            {displaySerial !== printer.serial ? ` (${printer.serial})` : ''} · IP: {printer.ip}
+          </span>
           <span className="t2 text-slate-500">· Cập nhật: {fmtCrDateTime(printer.lastSeenAt)}</span>
         </div>
       </div>
@@ -225,6 +233,11 @@ function PrinterDetailContent({ serial }: { serial: string }) {
               className="h-9 w-full px-2.5 rounded-md border border-slate-300 bg-white text-xs outline-none focus:border-blue-500"
             >
               <option value="">-- Chưa liên kết --</option>
+              {printer.khachHangId && !sctMachines.some((m) => m.id === printer.khachHangId) && (
+                <option value={printer.khachHangId}>
+                  {printer.customerCode} · {printer.customerName} (Đang liên kết)
+                </option>
+              )}
               {sctMachines.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.machineCode} · {m.customerName} ({m.serial || 'chưa có serial'})

@@ -11,6 +11,7 @@ import {
   DEFAULT_CR_ON_DEMAND_LIMITS,
   DEFAULT_CR_PERMISSIONS,
   KTV_ENABLED_CR_DEFAULTS,
+  KTV_MOBILE_ALLOWED_PERMS,
   type CrConfigurableRole,
   type CrOnDemandLimits,
   type CrPermKey,
@@ -53,6 +54,7 @@ function SystemPermissionsContent() {
 
   const toggle = (r: CrConfigurableRole, key: CrPermKey) => {
     if (key === 'configSystem') return
+    if (r === 'ktv' && !KTV_MOBILE_ALLOWED_PERMS.has(key)) return
     setPerms((prev) => ({
       ...prev,
       [r]: { ...prev[r], [key]: !prev[r][key] },
@@ -62,6 +64,11 @@ function SystemPermissionsContent() {
   const handleSave = async () => {
     setSaving(true)
     try {
+      // Hướng A: cột KTV chỉ lưu đúng 3 quyền có trên giao diện Mobile /counter/m
+      const sanitizedKtv = { ...perms.ktv }
+      for (const row of CR_PERMISSION_ROWS) {
+        if (!KTV_MOBILE_ALLOWED_PERMS.has(row.key)) sanitizedKtv[row.key] = false
+      }
       const res = await fetch('/api/counter/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -69,7 +76,7 @@ function SystemPermissionsContent() {
           permissions: {
             tech_admin: perms.tech_admin,
             staff: perms.staff,
-            ktv: perms.ktv,
+            ktv: sanitizedKtv,
           },
           onDemandLimits: {
             cooldownMinutes: Math.max(0, Math.min(1440, Math.trunc(Number(limits.cooldownMinutes) || 0))),
@@ -113,7 +120,7 @@ function SystemPermissionsContent() {
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Ma trận phân quyền Counter Reader (Tùy chỉnh)</h2>
             <p className="t2 text-slate-500">
-              Admin tick bật/tắt trực tiếp quyền cho <strong>Tech Admin</strong>, <strong>Staff</strong> và <strong>KTV</strong> — áp dụng cho cả API server, PC và Mobile. Riêng cột <strong>KTV</strong> chỉ áp dụng cho KTV đã bật công tắc <em>Cài Agent &amp; Đọc Counter</em> trong <strong>Hệ thống › Tài khoản</strong>.
+              Admin tick bật/tắt trực tiếp quyền cho <strong>Tech Admin</strong>, <strong>Staff</strong> và <strong>KTV</strong> — áp dụng cho cả API server, PC và Mobile. Riêng cột <strong>KTV</strong> chỉ áp dụng cho 3 chức năng trên Mobile (<code className="font-mono">/counter/m</code>) của KTV đã bật công tắc trong <strong>Hệ thống › Tài khoản</strong>.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -156,20 +163,34 @@ function SystemPermissionsContent() {
                   <td className="px-3 py-2 text-center">
                     <input type="checkbox" checked disabled className="accent-blue-600 w-4 h-4 opacity-60 cursor-not-allowed" />
                   </td>
-                  {CR_CONFIGURABLE_ROLES.map((r) => (
-                    <td key={r.key} className="px-3 py-2 text-center border-l border-slate-100">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(perms[r.key]?.[row.key])}
-                        disabled={Boolean(row.adminOnly)}
-                        onChange={() => toggle(r.key, row.key)}
-                        className={[
-                          'accent-blue-600 w-4 h-4',
-                          row.adminOnly ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer',
-                        ].join(' ')}
-                      />
-                    </td>
-                  ))}
+                  {CR_CONFIGURABLE_ROLES.map((r) => {
+                    const ktvDesktopOnly = r.key === 'ktv' && !KTV_MOBILE_ALLOWED_PERMS.has(row.key)
+                    if (ktvDesktopOnly) {
+                      return (
+                        <td
+                          key={r.key}
+                          className="px-3 py-2 text-center border-l border-slate-100 text-slate-300 select-none"
+                          title="Chỉ áp dụng trên giao diện PC Office (KTV chỉ dùng Mobile /counter/m)"
+                        >
+                          —
+                        </td>
+                      )
+                    }
+                    return (
+                      <td key={r.key} className="px-3 py-2 text-center border-l border-slate-100">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(perms[r.key]?.[row.key])}
+                          disabled={Boolean(row.adminOnly)}
+                          onChange={() => toggle(r.key, row.key)}
+                          className={[
+                            'accent-blue-600 w-4 h-4',
+                            row.adminOnly ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer',
+                          ].join(' ')}
+                        />
+                      </td>
+                    )
+                  })}
                 </tr>
               ))}
             </tbody>

@@ -160,6 +160,28 @@ export const KTV_ENABLED_CR_DEFAULTS: CrPermMap = {
   configSystem: false,
 }
 
+/** Chỉ 3 quyền này tồn tại trên giao diện Mobile KTV (/counter/m); các quyền còn lại chỉ áp cho PC Office */
+export const KTV_MOBILE_ALLOWED_PERMS: ReadonlySet<CrPermKey> = new Set<CrPermKey>([
+  'viewCounters',
+  'downloadAgentConfig',
+  'resolveAlerts',
+])
+
+/**
+ * Hiển thị Serial khớp với Sổ công tác:
+ * - Fujifilm / Fuji Xerox đọc SNMP ra dạng 14 ký tự (8 ký tự mã máy + 6 chữ số cuối là serial) -> hiển thị 6 số cuối (VD TC101619941677 -> 941677).
+ * - Các hãng khác giữ nguyên serial đầy đủ.
+ */
+export function formatDisplaySerial(serial: string | null | undefined, brand?: string | null): string {
+  const raw = String(serial || '').trim()
+  if (!raw) return '—'
+  const isFuji = /fuji/i.test(String(brand || ''))
+  if (isFuji && /^[A-Z0-9]{8}\d{6}$/i.test(raw)) {
+    return raw.slice(-6)
+  }
+  return raw
+}
+
 export interface CrOnDemandLimits {
   cooldownMinutes: number // 0 = tắt chờ, mặc định 30 (tối đa 1440 = 24h)
   ktvDailyLimit: number // 0 = không giới hạn, mặc định 10 (tối đa 500)

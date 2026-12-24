@@ -22,9 +22,9 @@ import { COUNTER_TOPIC, DATA_EVENT } from '@/lib/realtime'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
 import type { CrDashboardData, CrMeData } from './types'
 
-const DEFAULT_W = 240
-const MIN_W = 180
-const MAX_W = 340
+const DEFAULT_W = 208
+const MIN_W = 176
+const MAX_W = 320
 const STORAGE_KEY = 'cr:sidebar-w'
 
 function getCurrentVnMonth() {
