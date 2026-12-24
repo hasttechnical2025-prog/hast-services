@@ -41,6 +41,7 @@ interface CrSessionContextValue {
   dashMonth: string
   dashAllMachines: boolean
   loadDashboard: (opts?: { month?: string; allMachines?: boolean; silent?: boolean }) => Promise<CrDashboardData | null>
+  patchDashboard: (updater: (prev: CrDashboardData) => CrDashboardData) => void
 }
 
 const CrSessionCtx = createContext<CrSessionContextValue | null>(null)
@@ -105,6 +106,11 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
   const [sideW, setSideW] = useState(DEFAULT_W)
   const sideWRef = useRef(DEFAULT_W)
   const dragRef = useRef<{ sx: number; sw: number } | null>(null)
+  const rtTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const patchDashboard = useCallback((updater: (prev: CrDashboardData) => CrDashboardData) => {
+    setDashboard((prev) => (prev ? updater(prev) : prev))
+  }, [])
 
   useEffect(() => {
     sideWRef.current = sideW
@@ -206,7 +212,7 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
     }
   }, [me, dashboard, loadDashboard])
 
-  // Realtime broadcast: tự cập nhật ngay khi KTV cài đặt, Agent đẩy số hoặc Office thao tác
+  // Realtime broadcast: tự cập nhật (debounce 350ms để tránh refetch đúp khi vừa thao tác)
   const canListenRealtime = Boolean(
     me && me.user.role !== 'ktv' && (me.user.role === 'admin' || me.permissions.viewCounters)
   )
@@ -214,11 +220,19 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
     COUNTER_TOPIC,
     DATA_EVENT,
     () => {
-      loadDashboard({ silent: true })
-      refreshMe()
+      if (rtTimerRef.current) clearTimeout(rtTimerRef.current)
+      rtTimerRef.current = setTimeout(() => {
+        loadDashboard({ silent: true })
+        refreshMe()
+      }, 350)
     },
     canListenRealtime
   )
+  useEffect(() => {
+    return () => {
+      if (rtTimerRef.current) clearTimeout(rtTimerRef.current)
+    }
+  }, [])
 
   if (loading) {
     return (
@@ -340,6 +354,7 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
         dashMonth,
         dashAllMachines,
         loadDashboard,
+        patchDashboard,
       }}
     >
       <div className="v2-shell h-[100dvh] flex overflow-hidden">

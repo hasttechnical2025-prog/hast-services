@@ -9,7 +9,7 @@ import { useCrSession } from './CounterShell'
 import { fmtCrDateTime } from './types'
 
 function AlertsContent() {
-  const { me, refreshMe, dashboard, dashLoading, loadDashboard } = useCrSession()
+  const { me, refreshMe, dashboard, dashLoading, loadDashboard, patchDashboard } = useCrSession()
   const { notify, toastNode } = useToast()
   const [filter, setFilter] = useState<'open' | 'all'>('open')
 
@@ -21,6 +21,19 @@ function AlertsContent() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleResolve = async (id: string) => {
+    const snapshot = dashboard
+    // Optimistic UI: đánh dấu đã xử lý tức thì (0ms)
+    patchDashboard((prev) => {
+      const nextAlerts = prev.alerts.map((a) => (a.id === id ? { ...a, resolved: true } : a))
+      return {
+        ...prev,
+        alerts: nextAlerts,
+        summary: {
+          ...prev.summary,
+          unresolvedAlerts: nextAlerts.filter((a) => !a.resolved).length,
+        },
+      }
+    })
     try {
       const res = await fetch('/api/counter/alerts', {
         method: 'PUT',
@@ -30,9 +43,9 @@ function AlertsContent() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi xử lý cảnh báo')
       notify('success', 'Đã xác nhận xử lý cảnh báo.')
-      await loadDashboard({ silent: true })
-      await refreshMe()
+      void refreshMe()
     } catch (e: unknown) {
+      if (snapshot) patchDashboard(() => snapshot)
       notify('error', e instanceof Error ? e.message : 'Lỗi xử lý cảnh báo')
     }
   }
@@ -144,7 +157,7 @@ function AlertsContent() {
                           </Link>
                         )}
                         {!a.resolved && me?.permissions.resolveAlerts && (
-                          <Button size="sm" onClick={() => handleResolve(a.id)}>
+                          <Button size="sm" className="gap-1.5" onClick={() => handleResolve(a.id)}>
                             <CheckCircle2 className="w-3 h-3" />
                             <span>Đã xử lý</span>
                           </Button>

@@ -30,6 +30,7 @@ export interface CrPrinterRow {
   chotSoCuoiThang: boolean
   isColor: boolean
   online: boolean
+  connectionState: 'online' | 'agent_offline' | 'missing_in_lan' | 'offline'
   lastSeenAt: string
   total: number
   bw: number

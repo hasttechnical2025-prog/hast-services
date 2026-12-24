@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { hashAgentKey, isScheduleDueNow, parseCrSchedule } from '@/lib/counter-reader'
+import { CR_AGENT_ONLINE_MS, hashAgentKey, isScheduleDueNow, parseCrSchedule } from '@/lib/counter-reader'
 import { broadcastCounterChanged } from '@/lib/realtime'
 
 export const runtime = 'nodejs'
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     const keyHash = hashAgentKey(rawKey)
     const { data: agent } = await supabaseAdmin
       .from('soct_cr_agents')
-      .select('id, ma_khach_hang, ten_diem, schedule_json, on_demand_requested_at, last_heartbeat_at, last_sync_at, status')
+      .select('id, ma_khach_hang, ten_diem, schedule_json, on_demand_requested_at, last_heartbeat_at, last_sync_at, last_host, status')
       .eq('agent_key_hash', keyHash)
       .neq('status', 'revoked')
       .single()
@@ -28,13 +28,29 @@ export async function GET(request: Request) {
 
     const host = (request.headers.get('x-agent-host') || '').trim().slice(0, 100) || undefined
     const version = (request.headers.get('x-agent-version') || '').trim().slice(0, 32) || undefined
+    const nowMs = Date.now()
+    const nowIso = new Date(nowMs).toISOString()
 
-    const patch: Record<string, unknown> = { last_heartbeat_at: new Date().toISOString() }
+    const prevBeatMs = agent.last_heartbeat_at ? new Date(String(agent.last_heartbeat_at)).getTime() : 0
+    const wokeFromOffline = prevBeatMs === 0 || nowMs - prevBeatMs > CR_AGENT_ONLINE_MS
+    const hostChanged = Boolean(host && host !== agent.last_host)
+
+    const patch: Record<string, unknown> = { last_heartbeat_at: nowIso }
     if (host) patch.last_host = host
     if (version) patch.agent_version = version
 
     await supabaseAdmin.from('soct_cr_agents').update(patch).eq('id', agent.id)
-    if (!agent.last_heartbeat_at) {
+
+    // Khi Agent vừa tỉnh dậy từ Offline -> Online: tự đóng cảnh báo offline cũ + phát Realtime lên PC/Mobile
+    if (wokeFromOffline) {
+      await supabaseAdmin
+        .from('soct_cr_alerts')
+        .update({ resolved: true, resolved_at: nowIso })
+        .eq('agent_id', agent.id)
+        .eq('type', 'offline')
+        .eq('resolved', false)
+      await broadcastCounterChanged()
+    } else if (hostChanged) {
       await broadcastCounterChanged()
     }
 

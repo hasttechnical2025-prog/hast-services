@@ -85,8 +85,8 @@ function SystemTelegramContent() {
   return (
     <>
       {toastNode}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-2 items-start">
-        <form onSubmit={handleSave} className="xl:col-span-7 bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-2 items-stretch">
+        <form onSubmit={handleSave} className="xl:col-span-7 h-full flex flex-col bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
@@ -133,7 +133,7 @@ function SystemTelegramContent() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Ngưỡng báo máy Offline quá (giờ)
+                    Cảnh báo Telegram khi Agent Offline quá (giờ)
                   </label>
                   <input
                     type="number"
@@ -167,12 +167,12 @@ function SystemTelegramContent() {
                 </label>
               </div>
 
-              <div className="pt-2 border-t border-slate-100 flex justify-end gap-2">
-                <Button type="button" variant="outline" disabled={testing} onClick={handleTest}>
+              <div className="mt-auto pt-3 border-t border-slate-100 flex justify-end gap-2">
+                <Button type="button" variant="outline" className="gap-1.5" disabled={testing} onClick={handleTest}>
                   <Send className="w-3.5 h-3.5" />
                   <span>{testing ? 'Đang gửi…' : 'Gửi tin test'}</span>
                 </Button>
-                <Button type="submit" disabled={saving}>
+                <Button type="submit" className="gap-1.5" disabled={saving}>
                   <Save className="w-3.5 h-3.5" />
                   <span>{saving ? 'Đang lưu…' : 'Lưu cấu hình'}</span>
                 </Button>
@@ -181,7 +181,7 @@ function SystemTelegramContent() {
           )}
         </form>
 
-        <div className="xl:col-span-5 bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-3">
+        <div className="xl:col-span-5 h-full flex flex-col bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-blue-600" />
@@ -189,13 +189,16 @@ function SystemTelegramContent() {
             </div>
             <Badge tone="sky">@HAST_Report_bot</Badge>
           </div>
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 t1 text-slate-700 leading-relaxed">
+          <div className="flex-1 rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 t1 text-slate-700 leading-relaxed">
             <div className="font-semibold text-slate-900">📊 BÁO CÁO COUNTER TỰ ĐỘNG — KỲ 12/2026</div>
             <div>• Tổng số máy: Online / Offline theo thời gian thực</div>
             <div>• Sản lượng Đen trắng &amp; Màu kỳ chốt</div>
             <div className="pt-1 border-t border-slate-200/80 text-amber-800">
               ⚠ Tự cảnh báo khi có máy tụt counter hoặc Agent offline quá {cfg.alertOfflineHours}h.
             </div>
+          </div>
+          <div className="pt-2 border-t border-slate-100 t2 text-slate-400">
+            Trạng thái Online/Offline hiển thị cập nhật sau 40 phút không có Heartbeat · Cron tự kiểm tra &amp; báo Telegram lúc 09:00 sáng (T2–T7).
           </div>
         </div>
       </div>

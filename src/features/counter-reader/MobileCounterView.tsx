@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -44,6 +44,8 @@ export function MobileCounterView() {
   const [me, setMe] = useState<CrMeData | null>(null)
   const [data, setData] = useState<CrDashboardData | null>(null)
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const rtTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [tab, setTab] = useState<MobileTab>('primary')
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
@@ -75,39 +77,52 @@ export function MobileCounterView() {
   const [sendingOnDemand, setSendingOnDemand] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
 
-  const loadAll = useCallback(async () => {
-    setLoading(true)
-    try {
-      const meRes = await fetch('/api/counter/me', { cache: 'no-store' })
-      if (meRes.status === 401) {
-        router.replace('/login')
-        return
-      }
-      const meJson = await meRes.json()
-      if (meJson.data) setMe(meJson.data)
-      if (!meJson.data?.permissions?.viewCounters) return
+  const loadAll = useCallback(
+    async (silent = false) => {
+      if (silent) setRefreshing(true)
+      else setLoading(true)
+      try {
+        const meRes = await fetch('/api/counter/me', { cache: 'no-store' })
+        if (meRes.status === 401) {
+          router.replace('/login')
+          return
+        }
+        const meJson = await meRes.json()
+        if (meJson.data) setMe(meJson.data)
+        if (!meJson.data?.permissions?.viewCounters) return
 
-      const dRes = await fetch('/api/counter/dashboard', { cache: 'no-store' })
-      const dJson = await dRes.json()
-      if (dRes.ok && dJson.data) setData(dJson.data)
-    } finally {
-      setLoading(false)
-    }
-  }, [router])
+        const dRes = await fetch('/api/counter/dashboard', { cache: 'no-store' })
+        const dJson = await dRes.json()
+        if (dRes.ok && dJson.data) setData(dJson.data)
+      } finally {
+        if (silent) setRefreshing(false)
+        else setLoading(false)
+      }
+    },
+    [router]
+  )
 
   useEffect(() => {
-    loadAll()
+    loadAll(false)
   }, [loadAll])
 
-  // Realtime broadcast: tự cập nhật trên điện thoại KTV / Admin khi Agent vừa đẩy số
+  // Realtime broadcast: cập nhật ngầm (silent=true, debounce 350ms -> TUYỆT ĐỐI không reload trắng màn hình!)
   useRealtimeRefetch(
     COUNTER_TOPIC,
     DATA_EVENT,
     () => {
-      loadAll()
+      if (rtTimerRef.current) clearTimeout(rtTimerRef.current)
+      rtTimerRef.current = setTimeout(() => {
+        void loadAll(true)
+      }, 350)
     },
     Boolean(me?.permissions?.viewCounters)
   )
+  useEffect(() => {
+    return () => {
+      if (rtTimerRef.current) clearTimeout(rtTimerRef.current)
+    }
+  }, [])
 
   const role = me?.user.role || 'ktv'
   const perms = me?.permissions
@@ -189,8 +204,8 @@ export function MobileCounterView() {
   const executeConfirmedOnDemand = async () => {
     if (!confirmOnDemand || sendingOnDemand) return
     setSendingOnDemand(true)
+    const target = confirmOnDemand
     try {
-      const target = confirmOnDemand
       const res = await fetch('/api/counter/agents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -201,9 +216,18 @@ export function MobileCounterView() {
         notify('error', j.error || 'Không gửi được lệnh Đọc ngay')
         return
       }
+      const reqIso = String(j.data?.requestedAt || new Date().toISOString())
+      // Optimistic UI: đổi nút sang "Đang chờ đọc…" ngay tức thì, không reload trắng màn hình
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              agents: prev.agents.map((x) => (x.id === target.id ? { ...x, onDemandRequestedAt: reqIso } : x)),
+            }
+          : prev
+      )
       setConfirmOnDemand(null)
       notify('success', `Đã gửi lệnh đọc ngay tới ${target.customerCode} (tối đa 15 phút sẽ cập nhật).`)
-      await loadAll()
     } catch {
       notify('error', 'Lỗi kết nối khi gửi lệnh Đọc ngay')
     } finally {
@@ -212,6 +236,15 @@ export function MobileCounterView() {
   }
 
   const handleResolveAlert = async (id: string) => {
+    const snapshot = data
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            alerts: prev.alerts.map((a) => (a.id === id ? { ...a, resolved: true } : a)),
+          }
+        : prev
+    )
     const res = await fetch('/api/counter/alerts', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -219,7 +252,9 @@ export function MobileCounterView() {
     })
     if (res.ok) {
       notify('success', 'Đã xác nhận xử lý cảnh báo.')
-      loadAll()
+    } else {
+      if (snapshot) setData(snapshot)
+      notify('error', 'Không xử lý được cảnh báo.')
     }
   }
 
@@ -235,8 +270,15 @@ export function MobileCounterView() {
       notify('error', j.error || 'Đẩy Sổ công tác thất bại')
       return
     }
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            printers: prev.printers.map((p) => (p.serial === serial ? { ...p, closingStatus: 'synced_sct' } : p)),
+          }
+        : prev
+    )
     notify('success', 'Đã đẩy số counter sang Sổ công tác.')
-    loadAll()
   }
 
   const handleTelegram = async () => {
@@ -469,7 +511,14 @@ export function MobileCounterView() {
               </div>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="t2 text-slate-400">Kỳ: +{fmtCrNum(p.monthUsage.usedTotal)} · {fmtCrDateTime(p.lastSeenAt)}</span>
+              <span className="t2 text-slate-400">
+                Kỳ: +{fmtCrNum(p.monthUsage.usedTotal)} · {fmtCrDateTime(p.lastSeenAt)}
+                {p.connectionState === 'agent_offline'
+                  ? ' · Agent Offline'
+                  : p.connectionState === 'missing_in_lan'
+                    ? ' · Không thấy LAN'
+                    : ''}
+              </span>
               {showPush && perms?.closePeriod && p.closingStatus !== 'synced_sct' && (
                 <Button size="sm" onClick={() => handlePushSingle(p.serial)}>
                   <CheckCheck className="w-3.5 h-3.5" />
@@ -551,11 +600,12 @@ export function MobileCounterView() {
             )}
             <button
               type="button"
-              onClick={loadAll}
+              onClick={() => loadAll(true)}
+              disabled={refreshing}
               title="Tải lại"
-              className="h-8 w-8 rounded-md border border-slate-200 bg-white inline-flex items-center justify-center text-slate-600 cursor-pointer"
+              className="h-8 w-8 rounded-md border border-slate-200 bg-white inline-flex items-center justify-center text-slate-600 cursor-pointer disabled:opacity-60"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-blue-600' : ''}`} />
             </button>
           </div>
         </header>

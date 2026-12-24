@@ -69,7 +69,7 @@ function getPushDisabledReason(p: CrPrinterRow): string {
 }
 
 function CountersContent() {
-  const { me, refreshMe, dashboard, dashLoading, dashMonth, loadDashboard } = useCrSession()
+  const { me, refreshMe, dashboard, dashLoading, dashMonth, loadDashboard, patchDashboard } = useCrSession()
   const { notify, toastNode } = useToast()
   const { confirm, confirmNode } = useConfirm()
 
@@ -330,12 +330,21 @@ function CountersContent() {
           skippedUnlinked > 0 ? ` (bỏ qua ${skippedUnlinked} máy chưa liên kết Điểm máy)` : ''
         }.`
       )
+      const pushedSet = new Set(serials)
+      patchDashboard((prev) => ({
+        ...prev,
+        printers: prev.printers.map((p) =>
+          pushedSet.has(p.serial) && p.khachHangId && !p.anomalyNote
+            ? { ...p, closingStatus: 'synced_sct', monthUsage: { ...p.monthUsage, syncedToSct: true } }
+            : p
+        ),
+      }))
       setSelectedSerials((prev) => {
         const next = new Set(prev)
         for (const s of serials) next.delete(s)
         return next
       })
-      await loadData(true)
+      void loadData(true)
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi đẩy Sổ công tác')
     } finally {
@@ -349,19 +358,34 @@ function CountersContent() {
       { confirmLabel: 'Xác nhận xóa', danger: true }
     )
     if (!ok) return
+    // Optimistic UI: xóa dòng ngay tức thì (0ms)
+    const snapshot = dashboard
+    patchDashboard((prev) => {
+      const nextPrinters = prev.printers.filter((x) => x.id !== p.id)
+      return {
+        ...prev,
+        printers: nextPrinters,
+        summary: {
+          ...prev.summary,
+          totalPrinters: nextPrinters.length,
+          onlinePrinters: nextPrinters.filter((x) => x.online).length,
+          issuePrinters: nextPrinters.filter((x) => !x.online || Boolean(x.anomalyNote)).length,
+        },
+      }
+    })
+    setSelectedSerials((prev) => {
+      const next = new Set(prev)
+      next.delete(p.serial)
+      return next
+    })
     try {
       const res = await fetch(`/api/counter/printers/${encodeURIComponent(p.serial)}`, { method: 'DELETE' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi xóa máy')
       notify('success', `Đã xóa máy ${p.serial}.`)
-      setSelectedSerials((prev) => {
-        const next = new Set(prev)
-        next.delete(p.serial)
-        return next
-      })
-      await loadData(true)
-      await refreshMe()
+      void refreshMe()
     } catch (e: unknown) {
+      if (snapshot) patchDashboard(() => snapshot)
       notify('error', e instanceof Error ? e.message : 'Lỗi xóa máy')
     }
   }
@@ -530,7 +554,7 @@ function CountersContent() {
           </Link>
           <div className="mt-0.5 pl-3.5">
             {!p.khachHangId ? (
-              <Badge tone="slate">Chưa ghép Sổ công tác</Badge>
+              <Badge tone="slate" className="text-[10px] px-2 py-[1px]">Chưa ghép Sổ công tác</Badge>
             ) : p.machineCode && p.machineCode !== '—' && p.machineCode !== p.customerCode ? (
               <span className="t2 text-slate-400">{p.machineCode}</span>
             ) : (
@@ -572,17 +596,40 @@ function CountersContent() {
         <td className="px-3 py-2 whitespace-nowrap">
           <div className="flex flex-col items-start gap-1">
             {p.closingStatus === 'synced_sct' ? (
-              <Badge tone="emerald">Đã đẩy Sổ công tác</Badge>
+              <Badge tone="emerald" className="text-[10px] px-2 py-[1px]">Đã đẩy Sổ công tác</Badge>
             ) : (
-              <Badge tone="amber">Chờ chốt</Badge>
+              <Badge tone="amber" className="text-[10px] px-2 py-[1px]">Chờ chốt</Badge>
             )}
             {closingLabel && <span className="t3 text-slate-400">Chốt: {closingLabel}</span>}
-            {!p.online && <Badge tone="slate">Offline</Badge>}
+            {p.connectionState === 'missing_in_lan' ? (
+              <Badge tone="rose" className="text-[10px] px-2 py-[1px]">Không thấy LAN</Badge>
+            ) : !p.online ? (
+              <Badge tone="slate" className="text-[10px] px-2 py-[1px]">
+                {p.connectionState === 'agent_offline' ? 'Agent Offline' : 'Offline'}
+              </Badge>
+            ) : null}
           </div>
         </td>
         <td className="px-3 py-2 whitespace-nowrap">
           <div className="t2 text-slate-600">{fmtCrDateTime(p.lastSeenAt)}</div>
-          <div className="t3 text-slate-400">{p.online ? 'Online' : 'Mất tín hiệu'}</div>
+          <div
+            className={[
+              't3',
+              p.connectionState === 'missing_in_lan'
+                ? 'text-rose-600'
+                : p.connectionState === 'agent_offline'
+                  ? 'text-amber-600'
+                  : 'text-slate-400',
+            ].join(' ')}
+          >
+            {p.connectionState === 'online'
+              ? 'Online'
+              : p.connectionState === 'agent_offline'
+                ? 'Agent Offline'
+                : p.connectionState === 'missing_in_lan'
+                  ? 'Không thấy trong LAN'
+                  : 'Mất tín hiệu'}
+          </div>
         </td>
         <td className="px-3 py-2 whitespace-nowrap">
           <div className="flex items-center justify-end gap-1">

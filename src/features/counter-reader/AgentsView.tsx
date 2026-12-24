@@ -16,11 +16,12 @@ import {
   RefreshCw,
   EyeOff,
   RotateCcw,
+  Loader2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { Badge, SearchInput, StatCard, StatRow, normVi, useToast } from '@/ui'
-import { CR_SKIP_REASONS, scheduleFromChotSo, type CrSchedule } from '@/lib/counter-reader'
+import { CR_SKIP_REASONS, formatScheduleSummary, scheduleFromChotSo, type CrSchedule } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 import { ScheduleEditor } from './ScheduleEditor'
 import { fmtCrDate, fmtCrDateTime, type CrAgentRow, type CrSctMachine } from './types'
@@ -39,7 +40,7 @@ function fmtChotSo(m: CrSctMachine): string {
 }
 
 export function AgentsView() {
-  const { me, refreshMe, dashboard, dashLoading, dashAllMachines, loadDashboard } = useCrSession()
+  const { me, refreshMe, dashboard, dashLoading, dashAllMachines, loadDashboard, patchDashboard } = useCrSession()
   const { notify, toastNode } = useToast()
   const { confirm, confirmNode } = useConfirm()
 
@@ -47,6 +48,7 @@ export function AgentsView() {
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
   const [hideOnline, setHideOnline] = useState(false)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
 
   const [activeSort, setActiveSort] = useState<ActiveSort>('code')
   const [activeAsc, setActiveAsc] = useState(true)
@@ -233,24 +235,38 @@ export function AgentsView() {
 
   const handleSaveSchedule = async () => {
     if (!schedTarget || saving) return
+    const target = schedTarget
+    const nextName = schedName.trim() || target.name
+    const nextNotes = schedNotes.trim()
+    const nextSched = schedDraft
+    const snapshot = dashboard
+    // Optimistic UI: cập nhật tên/ghi chú/lịch tức thì (0ms)
+    patchDashboard((prev) => ({
+      ...prev,
+      agents: prev.agents.map((a) =>
+        a.id === target.id
+          ? { ...a, name: nextName, notes: nextNotes, schedule: nextSched, scheduleLabel: formatScheduleSummary(nextSched) }
+          : a
+      ),
+    }))
+    setSchedTarget(null)
     setSaving(true)
     try {
       const res = await fetch('/api/counter/agents', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: schedTarget.id,
-          name: schedName.trim() || schedTarget.name,
-          notes: schedNotes.trim(),
-          schedule: schedDraft,
+          id: target.id,
+          name: nextName,
+          notes: nextNotes,
+          schedule: nextSched,
         }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Không cập nhật được lịch đọc')
-      notify('success', `Đã lưu lịch đọc cho ${schedTarget.customerCode}.`)
-      setSchedTarget(null)
-      await loadDashboard({ silent: true })
+      notify('success', `Đã lưu lịch đọc cho ${target.customerCode}.`)
     } catch (e: unknown) {
+      if (snapshot) patchDashboard(() => snapshot)
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu lịch đọc')
     } finally {
       setSaving(false)
@@ -258,6 +274,15 @@ export function AgentsView() {
   }
 
   const handleOnDemand = async (a: CrAgentRow) => {
+    const k = `ondemand:${a.id}`
+    if (busyKey === k) return
+    setBusyKey(k)
+    const snapshot = dashboard
+    const nowIso = new Date().toISOString()
+    patchDashboard((prev) => ({
+      ...prev,
+      agents: prev.agents.map((x) => (x.id === a.id ? { ...x, onDemandRequestedAt: nowIso } : x)),
+    }))
     try {
       const res = await fetch('/api/counter/agents', {
         method: 'POST',
@@ -267,13 +292,18 @@ export function AgentsView() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi gửi lệnh đọc ngay')
       notify('success', `Đã gửi lệnh đọc đột xuất tới ${a.lastHost || a.customerCode}.`)
-      await loadDashboard({ silent: true })
     } catch (e: unknown) {
+      if (snapshot) patchDashboard(() => snapshot)
       notify('error', e instanceof Error ? e.message : 'Lỗi gửi lệnh')
+    } finally {
+      setBusyKey(null)
     }
   }
 
   const handlePairing = async (a: CrAgentRow) => {
+    const k = `pair:${a.id}`
+    if (busyKey === k) return
+    setBusyKey(k)
     try {
       const res = await fetch('/api/counter/agents', {
         method: 'POST',
@@ -290,6 +320,8 @@ export function AgentsView() {
       })
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi tạo mã 6 số')
+    } finally {
+      setBusyKey(null)
     }
   }
 
@@ -299,13 +331,20 @@ export function AgentsView() {
       { confirmLabel: 'Thu hồi', danger: true }
     )
     if (!ok) return
+    const snapshot = dashboard
+    // Optimistic UI: gỡ trạm ngay lập tức (0ms)
+    patchDashboard((prev) => ({
+      ...prev,
+      agents: prev.agents.filter((x) => x.id !== a.id),
+      sctMachines: prev.sctMachines.map((m) => (m.id === a.khachHangId ? { ...m, hasAgent: false } : m)),
+    }))
     try {
       const res = await fetch(`/api/counter/agents?id=${encodeURIComponent(a.id)}`, { method: 'DELETE' })
       if (!res.ok) throw new Error('Không thể thu hồi Trạm Agent')
       notify('success', `Đã thu hồi Trạm Agent ${a.customerCode}.`)
-      await loadDashboard({ silent: true })
-      await refreshMe()
+      void refreshMe()
     } catch (e: unknown) {
+      if (snapshot) patchDashboard(() => snapshot)
       notify('error', e instanceof Error ? e.message : 'Lỗi thu hồi')
     }
   }
@@ -313,30 +352,53 @@ export function AgentsView() {
   const handleExcludeSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!excludeTarget || saving) return
-    setSaving(true)
+    const target = excludeTarget
+    const reason = excludeReason.trim() || 'Không dùng Agent'
+    const snapshot = dashboard
+    // Optimistic UI: đóng modal và chuyển máy sang tab Đã loại trừ ngay tức thì (0ms)
+    patchDashboard((prev) => ({
+      ...prev,
+      sctMachines: prev.sctMachines.map((m) =>
+        m.id === target.id
+          ? {
+              ...m,
+              excluded: true,
+              excludeReason: reason,
+              excludedAt: new Date().toISOString(),
+              excludedBy: me?.user.full_name || 'Admin',
+            }
+          : m
+      ),
+    }))
+    setExcludeTarget(null)
     try {
       const res = await fetch('/api/counter/agents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'exclude_machine',
-          khachHangId: excludeTarget.id,
-          reason: excludeReason.trim() || 'Không dùng Agent',
+          khachHangId: target.id,
+          reason,
         }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Không loại trừ được điểm máy')
-      notify('success', `Đã loại trừ điểm máy ${excludeTarget.machineCode || excludeTarget.customerName}.`)
-      setExcludeTarget(null)
-      await loadDashboard({ silent: true })
+      notify('success', `Đã loại trừ điểm máy ${target.machineCode || target.customerName}.`)
     } catch (err: unknown) {
+      if (snapshot) patchDashboard(() => snapshot)
       notify('error', err instanceof Error ? err.message : 'Lỗi loại trừ điểm máy')
-    } finally {
-      setSaving(false)
     }
   }
 
   const handleRestoreMachine = async (m: CrSctMachine) => {
+    const snapshot = dashboard
+    // Optimistic UI: khôi phục về danh sách chưa cài Agent ngay tức thì (0ms)
+    patchDashboard((prev) => ({
+      ...prev,
+      sctMachines: prev.sctMachines.map((x) =>
+        x.id === m.id ? { ...x, excluded: false, excludeReason: '', excludedAt: '', excludedBy: '' } : x
+      ),
+    }))
     try {
       const res = await fetch('/api/counter/agents', {
         method: 'POST',
@@ -346,8 +408,8 @@ export function AgentsView() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Không khôi phục được điểm máy')
       notify('success', `Đã khôi phục điểm máy ${m.machineCode || m.customerName} về danh sách chưa cài Agent.`)
-      await loadDashboard({ silent: true })
     } catch (err: unknown) {
+      if (snapshot) patchDashboard(() => snapshot)
       notify('error', err instanceof Error ? err.message : 'Lỗi khôi phục điểm máy')
     }
   }
@@ -600,23 +662,33 @@ export function AgentsView() {
                             <Button
                               variant="outline"
                               size="sm"
+                              disabled={busyKey === `ondemand:${a.id}`}
                               onClick={() => handleOnDemand(a)}
-                              title="Gửi lệnh đọc đột xuất ngay (trong vòng 15 phút)"
+                              title={a.onDemandRequestedAt ? 'Đang chờ Agent đọc (bấm lại để gửi tiếp)' : 'Gửi lệnh đọc đột xuất ngay (trong vòng 15 phút)'}
                               aria-label="Đọc ngay"
-                              className="h-7 w-7 p-0"
+                              className={`h-7 w-7 p-0 ${a.onDemandRequestedAt ? 'border-amber-300 bg-amber-50 text-amber-700' : ''}`}
                             >
-                              <Play className="w-3.5 h-3.5" />
+                              {busyKey === `ondemand:${a.id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5" />
+                              )}
                             </Button>
                           )}
                           {perms?.downloadAgentConfig && (
                             <Button
                               size="sm"
+                              disabled={busyKey === `pair:${a.id}`}
                               onClick={() => handlePairing(a)}
                               title="Tạo mã OTP 6 số cài đặt"
                               aria-label="Lấy mã 6 số"
                               className="h-7 w-7 p-0"
                             >
-                              <KeyRound className="w-3.5 h-3.5" />
+                              {busyKey === `pair:${a.id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <KeyRound className="w-3.5 h-3.5" />
+                              )}
                             </Button>
                           )}
                           {perms?.deleteRecords && (

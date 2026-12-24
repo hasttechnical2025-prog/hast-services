@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { getCauHinh } from '@/lib/config'
-import { requireCrAuth, getCrTelegramConfig } from '@/lib/counter-reader-server'
+import { requireCrAuth } from '@/lib/counter-reader-server'
 import {
+  CR_AGENT_ONLINE_MS,
+  CR_PRINTER_SCAN_MISS_GRACE_MS,
   computeMonthUsage,
   formatScheduleSummary,
+  getNextMonthFirstDate,
   getVietnamMonthKey,
   parseCrExcludedMachines,
   parseCrSchedule,
@@ -23,10 +26,14 @@ export async function GET(request: Request) {
     const monthParam = searchParams.get('month') || ''
     const month = /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : getVietnamMonthKey()
     const allMachines = searchParams.get('allMachines') === '1'
-    const [teleCfg, appCfg] = await Promise.all([getCrTelegramConfig(), getCauHinh()])
+    const appCfg = await getCauHinh()
     const excludedMap = parseCrExcludedMachines(appCfg.cr_excluded_machines)
-    const offlineThresholdMs = Math.max(6, teleCfg.alertOfflineHours || 48) * 3600 * 1000
     const nowMs = Date.now()
+
+    // Cửa sổ đọc readings tối ưu: từ 180 ngày trước đầu kỳ tới hết kỳ `month` (đủ tính baseline đầu kỳ, không kéo lịch sử nhiều năm)
+    const [mY, mM] = month.split('-').map(Number)
+    const readingsStartIso = new Date(Date.UTC(mY, mM - 7, 1)).toISOString().slice(0, 10)
+    const nextMonthStartIso = getNextMonthFirstDate(month)
 
     const canSeeMachines =
       auth.permissions.manageCustomers ||
@@ -53,6 +60,8 @@ export async function GET(request: Request) {
         supabaseAdmin
           .from('soct_cr_readings')
           .select('printer_id, reading_date, total, bw, color, synced_sct_month')
+          .gte('reading_date', readingsStartIso)
+          .lt('reading_date', nextMonthStartIso)
           .order('reading_date', { ascending: true })
           .range(from, to)
       ),
@@ -128,6 +137,19 @@ export async function GET(request: Request) {
       })
     }
 
+    const agentStatusMap = new Map<string, 'online' | 'offline' | 'not_installed'>()
+    for (const a of agents) {
+      const id = String(a.id)
+      const lastBeatMs = Math.max(
+        a.last_heartbeat_at ? new Date(String(a.last_heartbeat_at)).getTime() : 0,
+        a.last_sync_at ? new Date(String(a.last_sync_at)).getTime() : 0
+      )
+      agentStatusMap.set(
+        id,
+        lastBeatMs === 0 ? 'not_installed' : nowMs - lastBeatMs <= CR_AGENT_ONLINE_MS ? 'online' : 'offline'
+      )
+    }
+
     const printerKhSet = new Set<string>()
     const enrichedPrinters = printers.map((p) => {
       const pid = String(p.id)
@@ -135,7 +157,24 @@ export async function GET(request: Request) {
       const kh = p.khach_hang_id ? sctMachineMap.get(String(p.khach_hang_id)) : undefined
       if (p.khach_hang_id) printerKhSet.add(String(p.khach_hang_id))
       const lastMs = p.last_seen_at ? new Date(String(p.last_seen_at)).getTime() : 0
-      const online = lastMs > 0 && nowMs - lastMs <= offlineThresholdMs
+      const agentSt = agent ? agentStatusMap.get(String(agent.id)) || 'offline' : 'offline'
+      const agentSyncMs = agent?.last_sync_at ? new Date(String(agent.last_sync_at)).getTime() : 0
+
+      // Trạng thái kết nối 3 tầng:
+      // 1. Agent tắt/mất mạng (>40p) -> agent_offline
+      // 2. Agent online nhưng lần quét gần nhất không còn thấy máy này trong LAN -> missing_in_lan
+      // 3. Agent online + lần quét gần nhất có thấy máy -> online
+      let connectionState: 'online' | 'agent_offline' | 'missing_in_lan' | 'offline' = 'offline'
+      if (!agent) {
+        connectionState = 'offline'
+      } else if (agentSt !== 'online') {
+        connectionState = 'agent_offline'
+      } else if (agentSyncMs > 0 && lastMs > 0 && agentSyncMs - lastMs > CR_PRINTER_SCAN_MISS_GRACE_MS) {
+        connectionState = 'missing_in_lan'
+      } else if (lastMs > 0) {
+        connectionState = 'online'
+      }
+      const online = connectionState === 'online'
       const usage = computeMonthUsage(readingsByPrinter.get(pid) || [], month)
       const pushedInSct = Boolean(
         usage.syncedToSct || (p.khach_hang_id && sctCounterSet.has(String(p.khach_hang_id)))
@@ -158,6 +197,7 @@ export async function GET(request: Request) {
         chotSoCuoiThang: Boolean(kh?.chot_so_cuoi_thang),
         isColor: Boolean(p.is_color),
         online,
+        connectionState,
         lastSeenAt: String(p.last_seen_at || ''),
         total: Number(p.total) || 0,
         bw: Number(p.bw) || 0,
@@ -179,12 +219,7 @@ export async function GET(request: Request) {
       const khId = a.khach_hang_id ? String(a.khach_hang_id) : null
       const linkedKh = khId ? sctMachineMap.get(khId) : undefined
       const schedule = parseCrSchedule(a.schedule_json)
-      const lastBeatMs = Math.max(
-        a.last_heartbeat_at ? new Date(String(a.last_heartbeat_at)).getTime() : 0,
-        a.last_sync_at ? new Date(String(a.last_sync_at)).getTime() : 0
-      )
-      const agentStatus =
-        lastBeatMs === 0 ? 'not_installed' : nowMs - lastBeatMs <= offlineThresholdMs ? 'online' : 'offline'
+      const agentStatus = agentStatusMap.get(id) || 'not_installed'
 
       return {
         id,

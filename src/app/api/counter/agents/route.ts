@@ -183,6 +183,7 @@ export async function POST(request: Request) {
 
       clearCauHinhCache()
       await logAudit(auth.session, 'Loại trừ điểm máy khỏi Counter Reader', `${khachHangId} · ${reason}`)
+      await broadcastCounterChanged()
       return NextResponse.json({ ok: true })
     }
 
@@ -204,6 +205,7 @@ export async function POST(request: Request) {
 
       clearCauHinhCache()
       await logAudit(auth.session, 'Khôi phục điểm máy Counter Reader', khachHangId)
+      await broadcastCounterChanged()
       return NextResponse.json({ ok: true })
     }
 

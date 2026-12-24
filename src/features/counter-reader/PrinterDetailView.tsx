@@ -43,13 +43,12 @@ interface DetailPayload {
 }
 
 function PrinterDetailContent({ serial }: { serial: string }) {
-  const { me } = useCrSession()
+  const { me, dashboard, loadDashboard, patchDashboard } = useCrSession()
   const router = useRouter()
   const { notify, toastNode } = useToast()
   const { confirm, confirmNode } = useConfirm()
 
   const [detail, setDetail] = useState<DetailPayload | null>(null)
-  const [sctMachines, setSctMachines] = useState<Array<{ id: string; customerCode: string; customerName: string; machineCode: string; serial: string }>>([])
   const [loading, setLoading] = useState(true)
 
   const [khachHangId, setKhachHangId] = useState('')
@@ -57,30 +56,31 @@ function PrinterDetailContent({ serial }: { serial: string }) {
   const [location, setLocation] = useState('')
   const [saving, setSaving] = useState(false)
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    try {
-      const [detRes, dashRes] = await Promise.all([
-        fetch(`/api/counter/printers/${encodeURIComponent(serial)}`, { cache: 'no-store' }),
-        fetch('/api/counter/dashboard', { cache: 'no-store' }),
-      ])
-      const detJson = await detRes.json()
-      if (detRes.ok && detJson.data) {
-        setDetail(detJson.data)
-        setKhachHangId(detJson.data.printer.khachHangId || '')
-        setMachineCode(detJson.data.printer.machineCode === '—' ? '' : detJson.data.printer.machineCode)
-        setLocation(detJson.data.printer.location || '')
+  const sctMachines = dashboard?.sctMachines || []
+
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true)
+      try {
+        const detRes = await fetch(`/api/counter/printers/${encodeURIComponent(serial)}`, { cache: 'no-store' })
+        const detJson = await detRes.json()
+        if (detRes.ok && detJson.data) {
+          setDetail(detJson.data)
+          setKhachHangId(detJson.data.printer.khachHangId || '')
+          setMachineCode(detJson.data.printer.machineCode === '—' ? '' : detJson.data.printer.machineCode)
+          setLocation(detJson.data.printer.location || '')
+        }
+      } finally {
+        if (!silent) setLoading(false)
       }
-      const dashJson = await dashRes.json()
-      if (dashRes.ok && dashJson.data) setSctMachines(dashJson.data.sctMachines || [])
-    } finally {
-      setLoading(false)
-    }
-  }, [serial])
+    },
+    [serial]
+  )
 
   useEffect(() => {
-    loadData()
-  }, [loadData])
+    loadData(false)
+    if (!dashboard) void loadDashboard({ silent: true })
+  }, [loadData]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -94,7 +94,8 @@ function PrinterDetailContent({ serial }: { serial: string }) {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi lưu thông tin')
       notify('success', 'Đã lưu liên kết Sổ công tác & vị trí máy.')
-      await loadData()
+      await loadData(true)
+      void loadDashboard({ silent: true })
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu')
     } finally {
@@ -110,6 +111,10 @@ function PrinterDetailContent({ serial }: { serial: string }) {
     if (!ok) return
     const res = await fetch(`/api/counter/printers/${encodeURIComponent(serial)}`, { method: 'DELETE' })
     if (res.ok) {
+      patchDashboard((prev) => ({
+        ...prev,
+        printers: prev.printers.filter((p) => p.serial !== serial),
+      }))
       notify('success', 'Đã xóa máy photocopy.')
       router.push('/counter/counters')
     }
@@ -247,7 +252,7 @@ function PrinterDetailContent({ serial }: { serial: string }) {
           </div>
           <div className="mt-auto pt-2 flex items-center justify-between gap-2">
             {me?.permissions.deleteRecords ? (
-              <Button type="button" variant="destructive" size="sm" onClick={handleDelete}>
+              <Button type="button" variant="destructive" size="sm" className="gap-1.5" onClick={handleDelete}>
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Xóa</span>
               </Button>
@@ -255,7 +260,7 @@ function PrinterDetailContent({ serial }: { serial: string }) {
               <span />
             )}
             {me?.permissions.editMachineMeta && (
-              <Button type="submit" size="sm" disabled={saving}>
+              <Button type="submit" size="sm" className="gap-1.5" disabled={saving}>
                 <Save className="w-3.5 h-3.5" />
                 <span>{saving ? 'Đang lưu…' : 'Lưu'}</span>
               </Button>

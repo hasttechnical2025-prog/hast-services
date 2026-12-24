@@ -2,6 +2,11 @@ import crypto from 'crypto'
 
 export type CrBrand = 'Konica Minolta' | 'Fujifilm' | 'Epson' | 'Other'
 
+/** Ngưỡng coi Trạm Agent đang Online theo Heartbeat 15 phút (40 phút = ~2.5 chu kỳ, chịu 1 lần rớt mạng thoáng qua) */
+export const CR_AGENT_ONLINE_MS = 40 * 60 * 1000
+/** Nếu Agent vừa quét SNMP thành công mới hơn last_seen_at của máy photo > 2 phút -> máy không còn thấy trong LAN */
+export const CR_PRINTER_SCAN_MISS_GRACE_MS = 2 * 60 * 1000
+
 export interface CrRecurringSlot {
   day: number | 'last' // 1..31 or 'last'
   time: string // "HH:mm" (24h, giờ VN)
