@@ -682,7 +682,7 @@ export function MobileCounterView() {
                     <strong>Báo Tụt counter:</strong> kiểm tra máy photo có vừa thay main/NVRAM hoặc reset counter không, báo Văn phòng rồi bấm <strong>Xác nhận đã xử lý</strong>.
                   </li>
                   <li>
-                    <strong>Khách yêu cầu gỡ bỏ:</strong> xóa thư mục <code className="font-mono bg-slate-100 px-1 rounded">C:\PhotocopyCounterAgent</code> và xóa tác vụ <code className="font-mono bg-slate-100 px-1 rounded">PhotocopyCounterAgent</code> trong Task Scheduler là sạch hoàn toàn.
+                    <strong>Khách yêu cầu gỡ bỏ:</strong> mở <strong>Control Panel → Uninstall a program</strong> (hoặc <em>Settings → Apps</em>), chọn <strong>Photocopy Counter Agent</strong> → bấm <strong>Uninstall</strong> là tự dừng, xóa sạch tác vụ và thư mục cài đặt.
                   </li>
                 </ul>
               </div>

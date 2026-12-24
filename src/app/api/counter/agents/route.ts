@@ -342,6 +342,12 @@ export async function DELETE(request: Request) {
       .single()
     if (error) throw error
 
+    // Gỡ liên kết agent_id khỏi các máy thuộc trạm đã thu hồi để nếu cài lại Trạm mới cho cùng điểm máy thì tự nhận lại mượt mà
+    await supabaseAdmin
+      .from('soct_cr_printers')
+      .update({ agent_id: null })
+      .eq('agent_id', id)
+
     await logAudit(auth.session, 'Thu hồi Trạm Agent', `${data.ma_khach_hang} · ${data.ten_diem}`)
     return NextResponse.json({ ok: true })
   } catch (err: unknown) {

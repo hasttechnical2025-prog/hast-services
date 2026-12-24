@@ -433,6 +433,7 @@ export function AgentsView() {
             <Button
               variant="outline"
               size="sm"
+              className="gap-1.5"
               onClick={() => loadDashboard({ silent: false })}
               disabled={dashLoading}
               title="Làm mới dữ liệu"
@@ -599,10 +600,11 @@ export function AgentsView() {
                               variant="outline"
                               size="sm"
                               onClick={() => openScheduleModal(a)}
-                              title="Chỉnh lịch đọc / ghi chú"
+                              title="Sửa lịch đọc & ghi chú"
+                              aria-label="Sửa lịch đọc & ghi chú"
+                              className="h-7 w-7 p-0"
                             >
                               <CalendarClock className="w-3.5 h-3.5" />
-                              <span>Lịch</span>
                             </Button>
                           )}
                           {perms?.downloadAgentConfig && a.agentStatus === 'online' && (
@@ -610,16 +612,22 @@ export function AgentsView() {
                               variant="outline"
                               size="sm"
                               onClick={() => handleOnDemand(a)}
-                              title="Yêu cầu Agent quét ngay (trong vòng 15 phút)"
+                              title="Gửi lệnh đọc đột xuất ngay (trong vòng 15 phút)"
+                              aria-label="Đọc ngay"
+                              className="h-7 w-7 p-0"
                             >
                               <Play className="w-3.5 h-3.5" />
-                              <span>Đọc ngay</span>
                             </Button>
                           )}
                           {perms?.downloadAgentConfig && (
-                            <Button size="sm" onClick={() => handlePairing(a)}>
+                            <Button
+                              size="sm"
+                              onClick={() => handlePairing(a)}
+                              title="Tạo mã OTP 6 số cài đặt"
+                              aria-label="Lấy mã 6 số"
+                              className="h-7 w-7 p-0"
+                            >
                               <KeyRound className="w-3.5 h-3.5" />
-                              <span>Mã 6 số</span>
                             </Button>
                           )}
                           {perms?.deleteRecords && (
@@ -627,8 +635,9 @@ export function AgentsView() {
                               variant="outline"
                               size="sm"
                               onClick={() => handleRevoke(a)}
-                              title="Thu hồi Agent Key"
-                              className="text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
+                              title="Thu hồi Trạm Agent"
+                              aria-label="Thu hồi Trạm Agent"
+                              className="h-7 w-7 p-0 text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </Button>
@@ -720,15 +729,21 @@ export function AgentsView() {
                                 setExcludeTarget(m)
                                 setExcludeReason(m.counterOnline ? 'Đã lấy qua Email / Zalo' : CR_SKIP_REASONS[0])
                               }}
-                              title="Loại trừ khỏi danh sách cần cài Agent"
-                              className="text-slate-600 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50"
+                              title="Loại trừ (Không dùng Agent)"
+                              aria-label="Loại trừ"
+                              className="h-7 w-7 p-0 text-slate-600 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50"
                             >
                               <EyeOff className="w-3.5 h-3.5" />
-                              <span>Loại trừ</span>
                             </Button>
-                            <Button size="sm" variant="outline" onClick={() => openEnableModal(m)}>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openEnableModal(m)}
+                              title="Bật Trạm Agent cho điểm máy này"
+                              aria-label="Bật Agent"
+                              className="h-7 w-7 p-0 text-blue-600 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50"
+                            >
                               <Plus className="w-3.5 h-3.5" />
-                              <span>Bật Agent</span>
                             </Button>
                           </div>
                         )}
@@ -787,9 +802,15 @@ export function AgentsView() {
                       </td>
                       <td className="px-3 py-2 text-right whitespace-nowrap">
                         {perms?.manageCustomers && (
-                          <Button size="sm" variant="outline" onClick={() => handleRestoreMachine(m)}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleRestoreMachine(m)}
+                            title="Khôi phục về danh sách chưa cài Agent"
+                            aria-label="Khôi phục"
+                            className="h-7 w-7 p-0 text-blue-600 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50"
+                          >
                             <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Khôi phục</span>
                           </Button>
                         )}
                       </td>

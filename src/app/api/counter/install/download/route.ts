@@ -84,12 +84,36 @@ export async function POST(request: Request) {
     )
 
     const configBase64 = Buffer.from(configJson, 'utf8').toString('base64')
+    const vbsContent =
+      [
+        'Set WshShell = CreateObject("WScript.Shell")',
+        'WshShell.CurrentDirectory = "C:\\PhotocopyCounterAgent"',
+        'WshShell.Run """C:\\PhotocopyCounterAgent\\PhotocopyAgent.exe""", 0, False',
+      ].join('\r\n') + '\r\n'
+    const vbsBase64 = Buffer.from(vbsContent, 'ascii').toString('base64')
+    const uninstallContent =
+      [
+        '@echo off',
+        'title Go bo Photocopy Counter Agent',
+        'echo ============================================================',
+        'echo   DANG GO BO PHOTOCOPY COUNTER AGENT...',
+        'echo ============================================================',
+        'taskkill /F /IM PhotocopyAgent.exe >nul 2>&1',
+        'schtasks /Delete /TN "PhotocopyCounterAgent" /F >nul 2>&1',
+        'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent" /f >nul 2>&1',
+        'echo.',
+        'echo [DONE] Da go bo hoan toan Photocopy Counter Agent!',
+        'echo.',
+        'start "" /b cmd /c "timeout /t 2 /nobreak >nul & rmdir /s /q C:\\PhotocopyCounterAgent"',
+        'pause',
+      ].join('\r\n') + '\r\n'
+    const uninstallBase64 = Buffer.from(uninstallContent, 'ascii').toString('base64')
     const safeCode = String(agent.ma_khach_hang || 'SITE').replace(/[^A-Za-z0-9_-]/g, '')
 
     const downloadBinaryBlock = hasBinaryRelease
       ? [
           'echo [2/3] Dang tai PhotocopyAgent.exe tu may chu bao mat...',
-          `powershell -NoProfile -Command "Invoke-WebRequest -Uri '${serverUrl}/api/counter/agent/binary' -Headers @{'x-agent-key'='${rawKey}'} -OutFile '%INSTALL_DIR%\\PhotocopyAgent.exe'"`,
+          `powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri '${serverUrl}/api/counter/agent/binary' -Headers @{'x-agent-key'='${rawKey}'} -OutFile '%INSTALL_DIR%\\PhotocopyAgent.exe'"`,
           'if %ERRORLEVEL% NEQ 0 (',
           '  echo [LOI] Khong tai duoc PhotocopyAgent.exe. Kiem tra ket noi Internet hoac chay lai.',
           '  pause',
@@ -121,25 +145,33 @@ export async function POST(request: Request) {
       '',
       downloadBinaryBlock,
       '',
-      'echo [3/3] Dang dang ky tu dong chay ngam cung Windows...',
+      'echo [3/3] Dang dang ky tu dong chay ngam va muc Go bo (Control Panel)...',
       'set "VBS=%INSTALL_DIR%\\run-hidden.vbs"',
-      'if exist "%INSTALL_DIR%\\PhotocopyAgent.exe" (',
-      '  echo Set WshShell = CreateObject("WScript.Shell") > "%VBS%"',
-      '  echo WshShell.CurrentDirectory = "C:\\PhotocopyCounterAgent" >> "%VBS%"',
-      '  echo WshShell.Run "C:\\PhotocopyCounterAgent\\PhotocopyAgent.exe", 0, False >> "%VBS%"',
-      '  schtasks /Create /TN "PhotocopyCounterAgent" /TR "wscript.exe \\"%VBS%\\"" /SC ONLOGON /F >nul 2>&1',
-      '  echo Dang quet thu may photocopy lan dau...',
-      '  "%INSTALL_DIR%\\PhotocopyAgent.exe" --once',
-      '  wscript.exe "%VBS%"',
-      ') else (',
-      '  echo [LUU Y] Da ghi xong C:\\PhotocopyCounterAgent\\config.json.',
-      '  echo Hay chep PhotocopyAgent.exe (hoac bo agent) vao C:\\PhotocopyCounterAgent roi chay lai file nay.',
-      ')',
+      'set "UNINST=%INSTALL_DIR%\\uninstall.cmd"',
+      `powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%UNINST%', [Convert]::FromBase64String('${uninstallBase64}'))"`,
+      'set "REG_KEY=HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent"',
+      'reg add "%REG_KEY%" /v DisplayName /t REG_SZ /d "Photocopy Counter Agent" /f >nul 2>&1',
+      'reg add "%REG_KEY%" /v Publisher /t REG_SZ /d "HAST Services" /f >nul 2>&1',
+      'reg add "%REG_KEY%" /v DisplayVersion /t REG_SZ /d "2.0.1" /f >nul 2>&1',
+      'reg add "%REG_KEY%" /v InstallLocation /t REG_SZ /d "C:\\PhotocopyCounterAgent" /f >nul 2>&1',
+      'reg add "%REG_KEY%" /v UninstallString /t REG_SZ /d "cmd.exe /c \\"C:\\PhotocopyCounterAgent\\uninstall.cmd\\"" /f >nul 2>&1',
+      'reg add "%REG_KEY%" /v NoModify /t REG_DWORD /d 1 /f >nul 2>&1',
+      'reg add "%REG_KEY%" /v NoRepair /t REG_DWORD /d 1 /f >nul 2>&1',
+      'if not exist "%INSTALL_DIR%\\PhotocopyAgent.exe" goto :NO_EXE',
+      `powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%VBS%', [Convert]::FromBase64String('${vbsBase64}'))"`,
+      'schtasks /Create /TN "PhotocopyCounterAgent" /TR "wscript.exe \\"%VBS%\\"" /SC ONLOGON /F >nul 2>&1',
+      'echo Dang quet thu may photocopy lan dau...',
+      '"%INSTALL_DIR%\\PhotocopyAgent.exe" --once',
+      'wscript.exe "%VBS%"',
+      'goto :AFTER_EXE',
+      ':NO_EXE',
+      'echo [LUU Y] Da ghi xong C:\\PhotocopyCounterAgent\\config.json.',
+      'echo Hay chep PhotocopyAgent.exe vao C:\\PhotocopyCounterAgent roi chay lai file nay.',
+      ':AFTER_EXE',
       '',
       'echo.',
       'echo [DONE] Cai dat thanh cong! Co the dong cua so nay.',
-      'echo De go bo bat ky luc nao: xoa thu muc C:\\PhotocopyCounterAgent va chay:',
-      'echo   schtasks /Delete /TN "PhotocopyCounterAgent" /F',
+      'echo De go bo bat ky luc nao: mo Control Panel - Uninstall a program - chon "Photocopy Counter Agent".',
       'echo.',
       'pause',
     ].join('\r\n')
