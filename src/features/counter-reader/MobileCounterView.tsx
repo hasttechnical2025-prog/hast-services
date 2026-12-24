@@ -92,10 +92,10 @@ export function MobileCounterView() {
 
   const unconfiguredSites = useMemo(() => {
     const list = (data?.sctMachines || []).filter((m) => !m.hasAgent && !m.hasPrinter)
-    if (!q) return list.slice(0, 15)
-    return list
-      .filter((m) => normVi(`${m.machineCode} ${m.customerName} ${m.diaChi} ${m.model} ${m.serial}`).includes(q))
-      .slice(0, 20)
+    if (!q) return list
+    return list.filter((m) =>
+      normVi(`${m.machineCode} ${m.customerName} ${m.diaChi} ${m.model} ${m.serial}`).includes(q)
+    )
   }, [data?.sctMachines, q])
 
   const openAlerts = useMemo(() => (data?.alerts || []).filter((a) => !a.resolved), [data?.alerts])
@@ -232,7 +232,7 @@ export function MobileCounterView() {
     : isStaff
       ? [
           { k: 'primary' as MobileTab, label: 'Chốt kỳ', icon: CheckCheck, badge: 0 },
-          { k: 'second' as MobileTab, label: 'Khách hàng', icon: Building2, badge: 0 },
+          { k: 'second' as MobileTab, label: 'Trạm Agent', icon: Building2, badge: 0 },
           { k: 'third' as MobileTab, label: 'Cảnh báo', icon: Bell, badge: openAlerts.length },
         ]
       : [
@@ -293,7 +293,7 @@ export function MobileCounterView() {
               </div>
               <div className="text-sm font-semibold text-slate-900">{m.customerName}</div>
               <div className="t2 text-slate-500 truncate">{m.model || '—'} · {m.diaChi || '—'}</div>
-              <Button size="sm" variant="outline" className="w-full" onClick={() => handleOtpFromSite(m.id)}>
+              <Button size="sm" variant="outline" className="w-full gap-1.5" onClick={() => handleOtpFromSite(m.id)}>
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>Bật Agent &amp; Lấy mã 6 số</span>
               </Button>
