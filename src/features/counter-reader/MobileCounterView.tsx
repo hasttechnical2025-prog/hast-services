@@ -292,14 +292,13 @@ export function MobileCounterView() {
                   <div className="text-[11px] text-slate-500 truncate mt-0.5">
                     {a.viTriDatMay || 'Chưa khai vị trí đặt máy'}
                   </div>
-                  <div className="t3 text-slate-400 mt-0.5">Lịch: {a.scheduleLabel} · {a.printerCount} máy</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">Lịch: {a.scheduleLabel} · {a.printerCount} máy</div>
                 </div>
               </div>
               <div className="flex items-center gap-2 pt-1">
                 {showOtp && perms?.downloadAgentConfig && (
                   <Button
-                    size="sm"
-                    className="flex-1 gap-1.5"
+                    className="flex-1 h-10 text-[13px] font-medium gap-1.5"
                     onClick={() =>
                       setConfirmOtp({
                         kind: 'agent',
@@ -312,13 +311,13 @@ export function MobileCounterView() {
                       })
                     }
                   >
-                    <KeyRound className="w-3.5 h-3.5" />
+                    <KeyRound className="w-4 h-4" />
                     <span>Lấy mã 6 số</span>
                   </Button>
                 )}
                 {showOnDemand && perms?.downloadAgentConfig && a.agentStatus === 'online' && (
-                  <Button variant="outline" size="sm" className="flex-1" onClick={() => handleOnDemand(a)}>
-                    <Play className="w-3.5 h-3.5" />
+                  <Button variant="outline" className="flex-1 h-10 text-[13px] font-medium gap-1.5" onClick={() => handleOnDemand(a)}>
+                    <Play className="w-4 h-4" />
                     <span>Đọc ngay</span>
                   </Button>
                 )}
@@ -347,9 +346,8 @@ export function MobileCounterView() {
                 {m.viTriDatMay || 'Chưa khai vị trí đặt máy'}
               </div>
               <Button
-                size="sm"
                 variant="outline"
-                className="w-full gap-1.5"
+                className="w-full h-10 text-[13px] font-medium gap-1.5 mt-0.5"
                 onClick={() =>
                   setConfirmOtp({
                     kind: 'site',
@@ -362,7 +360,7 @@ export function MobileCounterView() {
                   })
                 }
               >
-                <KeyRound className="w-3.5 h-3.5" />
+                <KeyRound className="w-4 h-4" />
                 <span>Bật Agent &amp; Lấy mã 6 số</span>
               </Button>
             </div>
@@ -459,8 +457,8 @@ export function MobileCounterView() {
               <span>{al.message}</span>
             </p>
             {perms?.resolveAlerts && (
-              <Button size="sm" className="w-full" onClick={() => handleResolveAlert(al.id)}>
-                <CheckCircle2 className="w-3.5 h-3.5" />
+              <Button className="w-full h-10 text-[13px] font-medium gap-1.5" onClick={() => handleResolveAlert(al.id)}>
+                <CheckCircle2 className="w-4 h-4" />
                 <span>Xác nhận đã xử lý</span>
               </Button>
             )}
@@ -786,17 +784,16 @@ export function MobileCounterView() {
             <div className="flex gap-2 pt-1">
               <Button
                 variant="outline"
-                size="sm"
-                className="flex-1"
+                className="flex-1 h-10 text-[13px] font-medium gap-1.5"
                 onClick={() => {
                   navigator.clipboard?.writeText(otpModal.code)
                   notify('success', 'Đã copy mã 6 số.')
                 }}
               >
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="w-4 h-4" />
                 <span>Copy</span>
               </Button>
-              <Button size="sm" className="flex-1" onClick={() => setOtpModal(null)}>
+              <Button className="flex-1 h-10 text-[13px] font-medium" onClick={() => setOtpModal(null)}>
                 Xong
               </Button>
             </div>
