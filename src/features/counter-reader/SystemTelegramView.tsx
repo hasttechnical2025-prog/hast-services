@@ -69,11 +69,12 @@ function SystemTelegramContent() {
       const res = await fetch('/api/counter/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'test' }),
+        body: JSON.stringify({ type: 'test', chatId: cfg.chatId.trim() }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gửi test thất bại')
-      notify('success', 'Đã gửi tin kiểm tra qua @HAST_Report_bot.')
+      const target = cfg.chatId.trim() ? `Chat ID ${cfg.chatId.trim()}` : 'nhóm mặc định'
+      notify('success', `Đã gửi tin kiểm tra tới ${target} qua @HAST_Report_bot.`)
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi gửi test')
     } finally {

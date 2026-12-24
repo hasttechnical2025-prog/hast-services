@@ -91,6 +91,7 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
       type?: 'test' | 'summary'
+      chatId?: string
       month?: string
       totalPrinters?: number
       onlinePrinters?: number
@@ -125,9 +126,10 @@ export async function POST(request: Request) {
         `Người gửi: ${escapeHtml(auth.session.full_name)}`
     }
 
-    const res = await sendCrTelegram(html)
+    const overrideChatId = body.type === 'test' && body.chatId !== undefined ? String(body.chatId).trim() : undefined
+    const res = await sendCrTelegram(html, overrideChatId)
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 })
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, chatId: res.chatId })
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Lỗi gửi Telegram' },

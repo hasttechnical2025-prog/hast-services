@@ -39,10 +39,14 @@ export async function getCrTelegramConfig(): Promise<CrTelegramConfig> {
   }
 }
 
-export async function sendCrTelegram(html: string): Promise<{ ok: boolean; error?: string }> {
+export async function sendCrTelegram(
+  html: string,
+  overrideChatId?: string
+): Promise<{ ok: boolean; chatId?: string; error?: string }> {
   const tcfg = await getCrTelegramConfig()
-  if (!tcfg.enabled) return { ok: false, error: 'Thông báo Telegram đang tắt trong Cài đặt.' }
+  if (!overrideChatId && !tcfg.enabled) return { ok: false, error: 'Thông báo Telegram đang tắt trong Cài đặt.' }
   const chatId = (
+    (overrideChatId ?? '') ||
     tcfg.chatId ||
     process.env.TELEGRAM_GROUP_CHAT_ID ||
     process.env.TELEGRAM_GROUP_ID ||
@@ -51,7 +55,9 @@ export async function sendCrTelegram(html: string): Promise<{ ok: boolean; error
   ).trim()
   if (!chatId) return { ok: false, error: 'Chưa cấu hình Chat ID / Group ID Telegram.' }
   const res = await sendTelegramMessage(chatId, html)
-  return res.success ? { ok: true } : { ok: false, error: 'Gửi Telegram thất bại (kiểm tra TELEGRAM_BOT_TOKEN & Chat ID).' }
+  return res.success
+    ? { ok: true, chatId }
+    : { ok: false, error: 'Gửi Telegram thất bại (kiểm tra TELEGRAM_BOT_TOKEN & Chat ID).' }
 }
 
 /**
