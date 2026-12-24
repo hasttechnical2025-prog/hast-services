@@ -87,8 +87,10 @@ export async function POST(request: Request) {
     const vbsContent =
       [
         'Set WshShell = CreateObject("WScript.Shell")',
-        'WshShell.CurrentDirectory = "C:\\PhotocopyCounterAgent"',
-        'WshShell.Run """C:\\PhotocopyCounterAgent\\PhotocopyAgent.exe""", 0, False',
+        'Dim appDir',
+        'appDir = WshShell.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\\PhotocopyCounterAgent"',
+        'WshShell.CurrentDirectory = appDir',
+        'WshShell.Run """" & appDir & "\\PhotocopyAgent.exe""", 0, False',
       ].join('\r\n') + '\r\n'
     const vbsBase64 = Buffer.from(vbsContent, 'ascii').toString('base64')
     const uninstallContent =
@@ -99,12 +101,13 @@ export async function POST(request: Request) {
         'echo   DANG GO BO PHOTOCOPY COUNTER AGENT...',
         'echo ============================================================',
         'taskkill /F /IM PhotocopyAgent.exe >nul 2>&1',
+        'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v "PhotocopyCounterAgent" /f >nul 2>&1',
         'schtasks /Delete /TN "PhotocopyCounterAgent" /F >nul 2>&1',
         'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent" /f >nul 2>&1',
         'echo.',
         'echo [DONE] Da go bo hoan toan Photocopy Counter Agent!',
         'echo.',
-        'start "" /b cmd /c "timeout /t 2 /nobreak >nul & rmdir /s /q C:\\PhotocopyCounterAgent"',
+        'start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep 2; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $env:LOCALAPPDATA \'PhotocopyCounterAgent\'), \'C:\\PhotocopyCounterAgent\'"',
         'pause',
       ].join('\r\n') + '\r\n'
     const uninstallBase64 = Buffer.from(uninstallContent, 'ascii').toString('base64')
@@ -113,14 +116,29 @@ export async function POST(request: Request) {
     const downloadBinaryBlock = hasBinaryRelease
       ? [
           'echo [2/3] Dang tai PhotocopyAgent.exe tu may chu bao mat...',
-          `powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri '${serverUrl}/api/counter/agent/binary' -Headers @{'x-agent-key'='${rawKey}'} -OutFile '%INSTALL_DIR%\\PhotocopyAgent.exe'"`,
+          `powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri '${serverUrl}/api/counter/agent/binary' -Headers @{'x-agent-key'='${rawKey}'} -OutFile (Join-Path $env:INSTALL_DIR 'PhotocopyAgent.exe')"`,
           'if %ERRORLEVEL% NEQ 0 (',
           '  echo [LOI] Khong tai duoc PhotocopyAgent.exe. Kiem tra ket noi Internet hoac chay lai.',
           '  pause',
           '  exit /b 1',
           ')',
         ].join('\r\n')
-      : 'echo [2/3] Kiem tra goi Agent da cai san tai C:\\PhotocopyCounterAgent...'
+      : 'echo [2/3] Kiem tra goi Agent da cai san tai %INSTALL_DIR%...'
+
+    const registerPsCmd =
+      `$q=[char]34; $d=$env:INSTALL_DIR; ` +
+      `$u='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent'; ` +
+      `New-Item -Path $u -Force | Out-Null; ` +
+      `Set-ItemProperty $u DisplayName 'Photocopy Counter Agent'; ` +
+      `Set-ItemProperty $u Publisher 'MFP Counter Services'; ` +
+      `Set-ItemProperty $u DisplayVersion '2.0.1'; ` +
+      `Set-ItemProperty $u InstallLocation $d; ` +
+      `Set-ItemProperty $u UninstallString ('cmd.exe /c ' + $q + $q + (Join-Path $d 'uninstall.cmd') + $q + $q); ` +
+      `Set-ItemProperty $u NoModify 1 -Type DWord; ` +
+      `Set-ItemProperty $u NoRepair 1 -Type DWord; ` +
+      `$r='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; ` +
+      `New-Item -Path $r -Force | Out-Null; ` +
+      `Set-ItemProperty $r PhotocopyCounterAgent ('wscript.exe ' + $q + (Join-Path $d 'run-hidden.vbs') + $q)`
 
     const script = [
       '@echo off',
@@ -130,19 +148,21 @@ export async function POST(request: Request) {
       'echo ============================================================',
       `echo   CAI DAT AGENT DOC COUNTER TU DONG (${safeCode})`,
       'echo   Chi doc so Counter may photocopy (Konica / Fujifilm / Epson)',
+      'echo   Che do tai khoan thuong (khong can quyen Windows Admin)',
       'echo ============================================================',
       'echo.',
-      'set "INSTALL_DIR=C:\\PhotocopyCounterAgent"',
+      'set "INSTALL_DIR=%LOCALAPPDATA%\\PhotocopyCounterAgent"',
       'if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"',
       '',
       'echo [0/3] Kiem tra va dung phien ban Agent cu (neu co)...',
       'taskkill /F /IM PhotocopyAgent.exe >nul 2>&1',
+      'schtasks /Delete /TN "PhotocopyCounterAgent" /F >nul 2>&1',
       'timeout /t 1 /nobreak >nul',
       '',
       'echo [1/3] Dang ghi cau hinh cho diem khach hang...',
-      `powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%INSTALL_DIR%\\config.json', [Convert]::FromBase64String('${configBase64}'))"`,
+      `powershell -NoProfile -Command "[IO.File]::WriteAllBytes((Join-Path $env:INSTALL_DIR 'config.json'), [Convert]::FromBase64String('${configBase64}'))"`,
       'if %ERRORLEVEL% NEQ 0 (',
-      '  echo [LOI] Khong ghi duoc file config.json vao C:\\PhotocopyCounterAgent.',
+      '  echo [LOI] Khong ghi duoc file config.json vao %INSTALL_DIR%.',
       '  pause',
       '  exit /b 1',
       ')',
@@ -151,26 +171,17 @@ export async function POST(request: Request) {
       '',
       'echo [3/3] Dang dang ky tu dong chay ngam va muc Go bo (Control Panel)...',
       'set "VBS=%INSTALL_DIR%\\run-hidden.vbs"',
-      'set "UNINST=%INSTALL_DIR%\\uninstall.cmd"',
-      `powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%UNINST%', [Convert]::FromBase64String('${uninstallBase64}'))"`,
-      'set "REG_KEY=HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent"',
-      'reg add "%REG_KEY%" /v DisplayName /t REG_SZ /d "Photocopy Counter Agent" /f >nul 2>&1',
-      'reg add "%REG_KEY%" /v Publisher /t REG_SZ /d "MFP Counter Services" /f >nul 2>&1',
-      'reg add "%REG_KEY%" /v DisplayVersion /t REG_SZ /d "2.0.1" /f >nul 2>&1',
-      'reg add "%REG_KEY%" /v InstallLocation /t REG_SZ /d "C:\\PhotocopyCounterAgent" /f >nul 2>&1',
-      'reg add "%REG_KEY%" /v UninstallString /t REG_SZ /d "cmd.exe /c \\"C:\\PhotocopyCounterAgent\\uninstall.cmd\\"" /f >nul 2>&1',
-      'reg add "%REG_KEY%" /v NoModify /t REG_DWORD /d 1 /f >nul 2>&1',
-      'reg add "%REG_KEY%" /v NoRepair /t REG_DWORD /d 1 /f >nul 2>&1',
+      `powershell -NoProfile -Command "[IO.File]::WriteAllBytes((Join-Path $env:INSTALL_DIR 'uninstall.cmd'), [Convert]::FromBase64String('${uninstallBase64}'))"`,
+      `powershell -NoProfile -Command "[IO.File]::WriteAllBytes((Join-Path $env:INSTALL_DIR 'run-hidden.vbs'), [Convert]::FromBase64String('${vbsBase64}'))"`,
+      `powershell -NoProfile -Command "${registerPsCmd}"`,
       'if not exist "%INSTALL_DIR%\\PhotocopyAgent.exe" goto :NO_EXE',
-      `powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%VBS%', [Convert]::FromBase64String('${vbsBase64}'))"`,
-      'schtasks /Create /TN "PhotocopyCounterAgent" /TR "wscript.exe \\"%VBS%\\"" /SC ONLOGON /F >nul 2>&1',
       'echo Dang quet thu may photocopy lan dau...',
       '"%INSTALL_DIR%\\PhotocopyAgent.exe" --once',
       'wscript.exe "%VBS%"',
       'goto :AFTER_EXE',
       ':NO_EXE',
-      'echo [LUU Y] Da ghi xong C:\\PhotocopyCounterAgent\\config.json.',
-      'echo Hay chep PhotocopyAgent.exe vao C:\\PhotocopyCounterAgent roi chay lai file nay.',
+      'echo [LUU Y] Da ghi xong %INSTALL_DIR%\\config.json.',
+      'echo Hay chep PhotocopyAgent.exe vao %INSTALL_DIR% roi chay lai file nay.',
       ':AFTER_EXE',
       '',
       'echo.',

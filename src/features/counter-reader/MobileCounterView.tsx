@@ -724,7 +724,7 @@ export function MobileCounterView() {
                 <div className="font-semibold text-slate-900">B. Xử lý nhanh khi gặp cảnh báo / gỡ bỏ</div>
                 <ul className="list-disc pl-4 space-y-1">
                   <li>
-                    <strong>Báo Offline:</strong> kiểm tra máy tính cài Agent có tắt nguồn, mất mạng, hay bị phần mềm diệt virus chặn <code className="font-mono bg-slate-100 px-1 rounded">C:\PhotocopyCounterAgent\PhotocopyAgent.exe</code>. Nếu chuyển sang máy tính khác → lấy mã 6 số mới cài lại <span className="text-slate-500">(sẽ tự thay thế khóa máy cũ)</span>.
+                    <strong>Báo Offline:</strong> kiểm tra máy tính cài Agent có tắt nguồn, mất mạng, hay bị phần mềm diệt virus chặn <code className="font-mono bg-slate-100 px-1 rounded">%LOCALAPPDATA%\PhotocopyCounterAgent\PhotocopyAgent.exe</code>. Nếu chuyển sang máy tính khác → lấy mã 6 số mới cài lại <span className="text-slate-500">(sẽ tự thay thế khóa máy cũ)</span>.
                   </li>
                   <li>
                     <strong>Báo Tụt counter:</strong> kiểm tra máy photo có vừa thay main/NVRAM hoặc reset counter không, báo Văn phòng rồi bấm <strong>Xác nhận đã xử lý</strong>.
