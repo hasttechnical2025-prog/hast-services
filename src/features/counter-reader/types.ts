@@ -58,6 +58,8 @@ export interface CrAgentRow {
   customerCode: string
   machineCode: string
   name: string
+  model: string
+  viTriDatMay: string
   address: string
   notes: string
   schedule: CrSchedule

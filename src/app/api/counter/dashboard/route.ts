@@ -168,6 +168,8 @@ export async function GET(request: Request) {
         customerCode: String(linkedKh?.ma_may || a.ma_khach_hang),
         machineCode: String(linkedKh?.ma_may || a.ma_khach_hang),
         name: String(a.ten_diem || linkedKh?.ten_khach_hang || ''),
+        model: String(linkedKh?.model || ''),
+        viTriDatMay: String(linkedKh?.vi_tri_dat_may || ''),
         address: String(linkedKh?.dia_chi || a.dia_chi || ''),
         notes: String(a.ghi_chu || ''),
         schedule,

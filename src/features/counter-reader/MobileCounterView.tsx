@@ -81,20 +81,24 @@ export function MobileCounterView() {
   const filteredPrinters = useMemo(() => {
     const list = data?.printers || []
     if (!q) return list
-    return list.filter((p) => normVi(`${p.customerCode} ${p.customerName} ${p.machineCode} ${p.model} ${p.serial} ${p.ip}`).includes(q))
+    return list.filter((p) =>
+      normVi(`${p.customerCode} ${p.customerName} ${p.machineCode} ${p.model} ${p.serial} ${p.ip} ${p.location}`).includes(q)
+    )
   }, [data?.printers, q])
 
   const activeAgents = useMemo(() => {
     const list = (data?.agents || []).filter((a) => a.status === 'active')
     if (!q) return list
-    return list.filter((a) => normVi(`${a.customerCode} ${a.name} ${a.address}`).includes(q))
+    return list.filter((a) =>
+      normVi(`${a.customerCode} ${a.name} ${a.model} ${a.viTriDatMay} ${a.address}`).includes(q)
+    )
   }, [data?.agents, q])
 
   const unconfiguredSites = useMemo(() => {
     const list = (data?.sctMachines || []).filter((m) => !m.hasAgent && !m.hasPrinter)
     if (!q) return list
     return list.filter((m) =>
-      normVi(`${m.machineCode} ${m.customerName} ${m.diaChi} ${m.model} ${m.serial}`).includes(q)
+      normVi(`${m.machineCode} ${m.customerName} ${m.viTriDatMay} ${m.diaChi} ${m.model} ${m.serial}`).includes(q)
     )
   }, [data?.sctMachines, q])
 
@@ -257,8 +261,14 @@ export function MobileCounterView() {
                       {a.agentStatus === 'online' ? 'Online' : a.agentStatus === 'offline' ? 'Offline' : 'Chưa cài'}
                     </Badge>
                   </div>
-                  <div className="text-sm font-semibold text-slate-900 mt-1">{a.name}</div>
-                  <div className="t2 text-slate-500">Lịch: {a.scheduleLabel} · {a.printerCount} máy</div>
+                  <div className="text-[13px] font-semibold text-slate-900 mt-1 leading-snug">
+                    {a.name}
+                    {a.model && <span className="font-medium text-slate-500"> · {a.model}</span>}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                    {a.viTriDatMay || 'Chưa khai vị trí đặt máy'}
+                  </div>
+                  <div className="t3 text-slate-400 mt-0.5">Lịch: {a.scheduleLabel} · {a.printerCount} máy</div>
                 </div>
               </div>
               <div className="flex items-center gap-2 pt-1">
@@ -291,8 +301,13 @@ export function MobileCounterView() {
                 <Badge tone="blue">{m.machineCode || 'Chưa mã'}</Badge>
                 <Badge tone="slate">{m.loaiHd || 'Thuê/CPC'}</Badge>
               </div>
-              <div className="text-sm font-semibold text-slate-900">{m.customerName}</div>
-              <div className="t2 text-slate-500 truncate">{m.model || '—'} · {m.diaChi || '—'}</div>
+              <div className="text-[13px] font-semibold text-slate-900 leading-snug">
+                {m.customerName}
+                {m.model && <span className="font-medium text-slate-500"> · {m.model}</span>}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {m.viTriDatMay || 'Chưa khai vị trí đặt máy'}
+              </div>
               <Button size="sm" variant="outline" className="w-full gap-1.5" onClick={() => handleOtpFromSite(m.id)}>
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>Bật Agent &amp; Lấy mã 6 số</span>
@@ -328,10 +343,13 @@ export function MobileCounterView() {
                   </Badge>
                   <span className="t2 font-medium text-slate-500">{p.customerCode} · {p.machineCode}</span>
                 </div>
-                <Link href={`/counter/printers/${encodeURIComponent(p.serial)}`} className="text-sm font-semibold text-slate-900 block mt-0.5">
-                  {p.model}
+                <Link href={`/counter/printers/${encodeURIComponent(p.serial)}`} className="text-[13px] font-semibold text-slate-900 block mt-1 leading-snug">
+                  {p.customerName}
+                  {p.model && <span className="font-medium text-slate-500"> · {p.model}</span>}
                 </Link>
-                <div className="t2 text-slate-500 truncate">{p.customerName}</div>
+                <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                  {p.location || 'Chưa khai vị trí đặt máy'}
+                </div>
               </div>
               <Badge tone={p.closingStatus === 'synced_sct' ? 'emerald' : 'amber'}>
                 {p.closingStatus === 'synced_sct' ? 'Đã đẩy' : 'Chờ chốt'}
