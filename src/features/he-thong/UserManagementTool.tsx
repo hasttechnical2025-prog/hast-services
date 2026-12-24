@@ -17,6 +17,7 @@ import {
   Printer,
   ChevronUp,
   ChevronDown,
+  Check,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -85,7 +86,17 @@ const EMPTY_FORM: FormState = {
   can_counter_reader: false,
 }
 
-type UserSortCol = 'full_name' | 'username' | 'role' | 'telegram' | 'active'
+type UserSortCol =
+  | 'full_name'
+  | 'username'
+  | 'role'
+  | 'ma_cham_cong'
+  | 'can_quet_bao_tri'
+  | 'can_bbgd_thue'
+  | 'can_tra_kho'
+  | 'can_counter_reader'
+  | 'telegram'
+  | 'active'
 
 function roleBadgeClass(role: string): string {
   switch (role) {
@@ -164,13 +175,24 @@ export function UserManagementTool({
 
   const sortedUsers = useMemo(() => {
     const list = [...filtered]
+    const ktvFlag = (u: UserRow, ok: boolean) => (u.role === 'ktv' ? (ok ? 2 : 1) : 0)
     list.sort((a, b) => {
       let cmp = 0
       if (sortCol === 'full_name') cmp = compareVi(a.full_name || '', b.full_name || '')
       else if (sortCol === 'username') cmp = compareVi(a.username || '', b.username || '')
       else if (sortCol === 'role') cmp = compareVi(roleLabel(a.role), roleLabel(b.role))
+      else if (sortCol === 'ma_cham_cong') cmp = compareVi(a.ma_cham_cong || '', b.ma_cham_cong || '')
+      else if (sortCol === 'can_quet_bao_tri')
+        cmp = ktvFlag(a, a.can_quet_bao_tri !== false) - ktvFlag(b, b.can_quet_bao_tri !== false)
+      else if (sortCol === 'can_bbgd_thue')
+        cmp = ktvFlag(a, Boolean(a.can_bbgd_thue)) - ktvFlag(b, Boolean(b.can_bbgd_thue))
+      else if (sortCol === 'can_tra_kho')
+        cmp = ktvFlag(a, Boolean(a.can_tra_kho)) - ktvFlag(b, Boolean(b.can_tra_kho))
+      else if (sortCol === 'can_counter_reader')
+        cmp = ktvFlag(a, Boolean(a.can_counter_reader)) - ktvFlag(b, Boolean(b.can_counter_reader))
       else if (sortCol === 'telegram') cmp = (a.telegram_id ? 1 : 0) - (b.telegram_id ? 1 : 0)
       else cmp = (a.is_active !== false ? 1 : 0) - (b.is_active !== false ? 1 : 0)
+      if (cmp === 0) cmp = compareVi(a.full_name || '', b.full_name || '')
       return sortAsc ? cmp : -cmp
     })
     return list
@@ -522,22 +544,22 @@ export function UserManagementTool({
         }
       >
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide border-b border-slate-200 select-none">
-              <tr>
+          <table className="w-full text-left text-sm text-slate-600 border-collapse">
+            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wide select-none">
+              <tr className="border-b border-slate-200">
                 {(
                   [
                     ['full_name', 'Họ Tên', 'text-left'],
                     ['username', 'Tên đăng nhập', 'text-left'],
-                    ['role', 'Quyền hạn', 'text-left'],
-                    ['telegram', 'Telegram', 'text-center'],
-                    ['active', 'Trạng thái', 'text-center'],
+                    ['role', 'Vai trò', 'text-left'],
+                    ['ma_cham_cong', 'Mã CC', 'text-center'],
                   ] as const
                 ).map(([k, lbl, align]) => (
                   <th
                     key={k}
+                    rowSpan={2}
                     onClick={() => toggleSort(k)}
-                    className={`px-4 py-2 whitespace-nowrap cursor-pointer hover:bg-slate-100 ${align} ${sortCol === k ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                    className={`px-3 py-2 align-middle whitespace-nowrap cursor-pointer hover:bg-slate-100 ${align} ${sortCol === k ? 'text-blue-600 bg-blue-50/60' : ''}`}
                   >
                     <span className="inline-flex items-center gap-1">
                       {lbl}
@@ -545,13 +567,60 @@ export function UserManagementTool({
                     </span>
                   </th>
                 ))}
-                <th className="px-4 py-2 text-right">Thao tác</th>
+                <th
+                  colSpan={4}
+                  className="px-3 py-1.5 text-center font-semibold text-blue-700 bg-blue-50/55 border-x border-slate-200 whitespace-nowrap"
+                >
+                  Quyền KTV
+                </th>
+                {(
+                  [
+                    ['telegram', 'Telegram', 'text-center'],
+                    ['active', 'Trạng thái', 'text-center'],
+                  ] as const
+                ).map(([k, lbl, align]) => (
+                  <th
+                    key={k}
+                    rowSpan={2}
+                    onClick={() => toggleSort(k)}
+                    className={`px-3 py-2 align-middle whitespace-nowrap cursor-pointer hover:bg-slate-100 ${align} ${sortCol === k ? 'text-blue-600 bg-blue-50/60' : ''}`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {lbl}
+                      {sortCol === k && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+                    </span>
+                  </th>
+                ))}
+                <th rowSpan={2} className="px-3 py-2 align-middle text-right whitespace-nowrap">
+                  Thao tác
+                </th>
+              </tr>
+              <tr className="border-b border-slate-200">
+                {(
+                  [
+                    ['can_quet_bao_tri', 'Quét BT', 'border-l border-slate-200'],
+                    ['can_bbgd_thue', 'BBGĐ thuê', ''],
+                    ['can_tra_kho', 'Tra kho', ''],
+                    ['can_counter_reader', 'Counter', 'border-r border-slate-200'],
+                  ] as const
+                ).map(([k, lbl, borderCls]) => (
+                  <th
+                    key={k}
+                    onClick={() => toggleSort(k)}
+                    className={`px-2.5 py-1.5 text-center whitespace-nowrap cursor-pointer hover:bg-blue-50/70 bg-blue-50/30 text-slate-600 ${borderCls} ${sortCol === k ? 'text-blue-700 bg-blue-100/60' : ''}`}
+                  >
+                    <span className="inline-flex items-center justify-center gap-0.5">
+                      {lbl}
+                      {sortCol === k && (sortAsc ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}
+                    </span>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {paged.pageItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">
+                  <td colSpan={11} className="px-4 py-10 text-center text-sm text-slate-400">
                     {hasFilters ? 'Không tìm thấy tài khoản khớp bộ lọc.' : 'Chưa có tài khoản nào.'}
                   </td>
                 </tr>
@@ -561,10 +630,27 @@ export function UserManagementTool({
                   const isSelf = u.id === currentUser?.id
                   const rowBusy = busyId === u.id
                   const showTelegram = canUseTelegram(u)
+                  const isKtv = u.role === 'ktv'
+
+                  const renderPermCell = (allowed: boolean, title: string, extraCls = '') => (
+                    <td className={`px-2.5 py-2 text-center bg-blue-50/10 ${extraCls}`}>
+                      {isKtv ? (
+                        allowed ? (
+                          <span title={title} className="inline-flex items-center justify-center">
+                            <Check className="w-4 h-4 text-emerald-600" strokeWidth={2.5} aria-label={title} />
+                          </span>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )
+                      ) : (
+                        <span className="text-slate-200">—</span>
+                      )}
+                    </td>
+                  )
 
                   return (
                     <tr key={u.id} className={`hover:bg-slate-50 ${!active ? 'opacity-65' : ''}`}>
-                      <td className="px-4 py-2 font-medium text-slate-800 whitespace-nowrap">
+                      <td className="px-3 py-2 font-medium text-slate-800 whitespace-nowrap">
                         <span>{u.full_name}</span>
                         {isSelf && (
                           <span className="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
@@ -572,11 +658,11 @@ export function UserManagementTool({
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-2 font-mono text-xs whitespace-nowrap">
+                      <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">
                         {u.username || <span className="text-slate-400 italic">N/A</span>}
                       </td>
-                      <td className="px-4 py-2">
-                        <div className="flex items-center flex-wrap gap-1">
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
                           <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${roleBadgeClass(u.role)}`}>
                             {roleLabel(u.role)}
                           </span>
@@ -588,57 +674,31 @@ export function UserManagementTool({
                               QL
                             </span>
                           )}
-                          {u.role === 'ktv' &&
-                            (u.ma_cham_cong ? (
-                              <span
-                                className="px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                title="Mã chấm công"
-                              >
-                                {u.ma_cham_cong}
-                              </span>
-                            ) : (
-                              <span
-                                className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200"
-                                title="Chưa gắn mã chấm công"
-                              >
-                                Chưa có mã CC
-                              </span>
-                            ))}
-                          {u.role === 'ktv' && u.can_quet_bao_tri !== false && (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200"
-                              title="Được Quét sổ bảo trì trên /ktv"
-                            >
-                              Quét BT
-                            </span>
-                          )}
-                          {u.role === 'ktv' && u.can_bbgd_thue && (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200"
-                              title="Được Lập biên bản giám định máy thuê trên /ktv"
-                            >
-                              BBGĐ thuê
-                            </span>
-                          )}
-                          {u.role === 'ktv' && u.can_tra_kho && (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-sky-50 text-sky-700 border border-sky-200"
-                              title="Được Tra cứu hàng hóa trên /ktv"
-                            >
-                              Tra kho
-                            </span>
-                          )}
-                          {u.role === 'ktv' && u.can_counter_reader && (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              title="Được Cài Agent & Đọc Counter trên /ktv"
-                            >
-                              Counter
-                            </span>
-                          )}
                         </div>
                       </td>
-                      <td className="px-4 py-2 text-center whitespace-nowrap">
+                      <td className="px-3 py-2 text-center whitespace-nowrap">
+                        {isKtv ? (
+                          u.ma_cham_cong ? (
+                            <span className="font-medium text-slate-700" title="Mã chấm công">
+                              {u.ma_cham_cong}
+                            </span>
+                          ) : (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200"
+                              title="Chưa gắn mã chấm công"
+                            >
+                              Chưa có
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                      {renderPermCell(u.can_quet_bao_tri !== false, 'Quét sổ bảo trì trên /ktv', 'border-l border-slate-100')}
+                      {renderPermCell(Boolean(u.can_bbgd_thue), 'Lập biên bản giám định máy thuê trên /ktv')}
+                      {renderPermCell(Boolean(u.can_tra_kho), 'Tra cứu hàng hóa trên /ktv')}
+                      {renderPermCell(Boolean(u.can_counter_reader), 'Cài Agent & Đọc Counter trên /ktv', 'border-r border-slate-100')}
+                      <td className="px-3 py-2 text-center whitespace-nowrap">
                         {showTelegram ? (
                           u.telegram_id ? (
                             <div className="inline-flex items-center gap-1">
