@@ -44,7 +44,7 @@ export function ScheduleEditor({
     const invalid = parts.filter((p) => !isValidCrTarget(p))
     if (invalid.length > 0) {
       setTargetError(
-        `Địa chỉ không hợp lệ: ${invalid.join(', ')}. Nhập dạng IP (192.168.2.200), dải /24 (192.168.2.0/24) hoặc khoảng (192.168.2.10-50).`
+        `Địa chỉ không hợp lệ: ${invalid.join(', ')}. Nhập IP (192.168.20.50), dải CIDR /24·/23·/22 (192.168.20.0/24) hoặc khoảng (192.168.20.10-50).`
       )
       return
     }
@@ -59,7 +59,11 @@ export function ScheduleEditor({
 
   const removeTarget = (idx: number) => {
     const next = targets.filter((_, i) => i !== idx)
-    onChange({ ...value, targets: next })
+    onChange({
+      ...value,
+      targets: next,
+      ...(next.length === 0 ? { onlyCustomTargets: false } : {}),
+    })
   }
 
   const addRecurring = () => {
@@ -306,19 +310,19 @@ export function ScheduleEditor({
         </label>
       </div>
 
-      {/* IP / Dải mạng đích từ xa (dùng khi máy photo khác lớp mạng /24 hoặc chia VLAN) */}
+      {/* IP / Dải mạng đích & SNMP Community từ xa (dùng cho Agent v2.4.0+ khi khác VLAN hoặc đổi Community) */}
       <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
             <Network className="w-3.5 h-3.5 text-teal-600" />
-            <span>IP / Dải mạng đích (tùy chọn — khi máy photo khác lớp LAN)</span>
+            <span>Cấu hình quét mạng từ xa (IP / Dải mạng đích &amp; SNMP Community)</span>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
           {targets.length === 0 ? (
             <span className="t2 text-slate-400">
-              Để trống = Agent tự quét dải /24 của PC khách
+              Để trống = Agent tự quét LAN &amp; cổng TCP/IP Printer Ports trên Windows
             </span>
           ) : (
             targets.map((t, idx) => (
@@ -343,7 +347,7 @@ export function ScheduleEditor({
         </div>
 
         {!disabled && (
-          <div className="space-y-1.5 pt-0.5">
+          <div className="space-y-2 pt-0.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <input
                 type="text"
@@ -352,7 +356,7 @@ export function ScheduleEditor({
                   setTargetInput(e.target.value)
                   if (targetError) setTargetError('')
                 }}
-                placeholder="VD: 192.168.2.200 hoặc 192.168.2.0/24"
+                placeholder="VD: 192.168.20.50 hoặc 192.168.20.0/24 (/23, /22)"
                 className="h-8 flex-1 min-w-[200px] px-2.5 rounded-md border border-slate-300 bg-white font-mono text-xs text-slate-800 outline-none focus:border-blue-500"
               />
               <Button type="button" variant="outline" size="sm" onClick={addTargets}>
@@ -361,8 +365,44 @@ export function ScheduleEditor({
               </Button>
             </div>
             {targetError && <p className="t2 text-rose-600">{targetError}</p>}
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center pt-1 border-t border-slate-200/70">
+              <div className="sm:col-span-5">
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  SNMP Read Community Name
+                </label>
+                <input
+                  type="text"
+                  maxLength={64}
+                  value={value.community ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[\r\n\t]/g, '')
+                    onChange({ ...value, community: v || undefined })
+                  }}
+                  placeholder="public (mặc định)"
+                  className="h-8 w-full px-2.5 rounded-md border border-slate-300 bg-white font-mono text-xs text-slate-800 outline-none focus:border-blue-500"
+                />
+              </div>
+              <div className="sm:col-span-7 sm:pt-4">
+                <label
+                  className={`flex items-center gap-2 text-xs ${
+                    targets.length === 0 ? 'text-slate-400 cursor-not-allowed' : 'text-slate-700 cursor-pointer'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={disabled || targets.length === 0}
+                    checked={Boolean(value.onlyCustomTargets && targets.length > 0)}
+                    onChange={(e) => onChange({ ...value, onlyCustomTargets: e.target.checked })}
+                    className="accent-blue-600 w-3.5 h-3.5"
+                  />
+                  <span>Chỉ quét các IP / dải đã khai báo (không quét LAN)</span>
+                </label>
+              </div>
+            </div>
+
             <p className="t3 text-slate-400">
-              Dùng khi PC đặt Agent và máy photo ở khác VLAN/lớp mạng (VD: PC 192.168.1.x, máy photo 192.168.2.200). Có thể nhập nhiều IP cách nhau bởi dấu phẩy.
+              Agent v2.4.0+ tự nhận cấu hình này ở nhịp Heartbeat tiếp theo (≤15p) — không cần KTV quay lại máy khách.
             </p>
           </div>
         )}

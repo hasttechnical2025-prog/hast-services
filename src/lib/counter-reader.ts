@@ -22,8 +22,12 @@ export interface CrSchedule {
   specificDates: CrSpecificDateSlot[]
   catchUpMissed: boolean
   shiftWeekendToFriday: boolean
-  /** IPv4 / dải mạng đích tùy chọn (VD: ["192.168.2.200", "192.168.2.0/24"]) khi máy photo khác lớp mạng LAN */
+  /** IPv4 / dải mạng đích tùy chọn (VD: ["192.168.20.50", "192.168.20.0/24", "192.168.20.0/23"]) */
   targets?: string[]
+  /** SNMP Read Community Name tùy chỉnh (mặc định "public") */
+  community?: string
+  /** Nếu true và có targets -> Agent chỉ quét các IP/dải khai báo, không tự quét subnet LAN */
+  onlyCustomTargets?: boolean
 }
 
 function isValidOctet(n: number): boolean {
@@ -31,16 +35,16 @@ function isValidOctet(n: number): boolean {
 }
 
 /**
- * Validate 1 địa chỉ/dải mạng đích khớp với `expandTargetSpec` của Agent:
- * - IPv4 đơn: `192.168.2.200`
- * - CIDR /24: `192.168.2.0/24`
- * - Dải IP cùng /24: `192.168.2.10-254`
+ * Validate 1 địa chỉ/dải mạng đích khớp với `expandTargetSpec` của Agent v2.4.0+:
+ * - IPv4 đơn: `192.168.20.50`
+ * - CIDR /24, /23, /22: `192.168.20.0/24`, `192.168.20.0/23`, `192.168.20.0/22`
+ * - Dải IP cùng /24: `192.168.20.10-254`
  */
 export function isValidCrTarget(raw: string): boolean {
   const s = String(raw || '').trim()
   if (!s || s.length > 40) return false
 
-  const cidr = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/24$/)
+  const cidr = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(22|23|24)$/)
   if (cidr) {
     return [1, 2, 3, 4].every((i) => isValidOctet(Number(cidr[i])))
   }
@@ -64,6 +68,14 @@ export function isValidCrTarget(raw: string): boolean {
   }
 
   return false
+}
+
+export function normalizeSnmpCommunity(raw: unknown): string {
+  const clean = String(raw ?? '')
+    .trim()
+    .replace(/[\r\n\t\0]/g, '')
+    .slice(0, 64)
+  return clean || 'public'
 }
 
 export function parseCrTargets(raw: unknown): string[] {
@@ -473,10 +485,10 @@ export interface CrAgentReleaseConfig {
 
 export const DEFAULT_CR_AGENT_RELEASE: CrAgentReleaseConfig = {
   scope: 'off',
-  version: '2.3.0',
-  sha256: '6f0ce942463178588768a24eb8e39495159947123d14fd9a7100ad1e7d79b0cb',
+  version: '2.4.0',
+  sha256: '7a9f8ee0064175bf640e3e2540c4ab9002628fe69a37b5f51764d8f8cc7d2612',
   canaryCodes: ['99999'],
-  notes: '',
+  notes: 'Tự đọc IP từ Windows TCP/IP Printer Ports (khác VLAN), hỗ trợ /23 & /22, nhận targets & SNMP Community từ xa',
   updatedAt: '',
   updatedBy: '',
 }
@@ -629,12 +641,16 @@ export function parseCrSchedule(raw: unknown): CrSchedule {
         .map((s) => ({ date: String(s.date), time: String(s.time) }))
     : []
   const targets = parseCrTargets(obj.targets)
+  const community = normalizeSnmpCommunity(obj.community)
+  const onlyCustomTargets = Boolean(obj.onlyCustomTargets) && targets.length > 0
   return {
     recurring,
     specificDates,
     catchUpMissed: obj.catchUpMissed !== false,
     shiftWeekendToFriday: obj.shiftWeekendToFriday !== false,
     ...(targets.length > 0 ? { targets } : {}),
+    ...(community !== 'public' ? { community } : {}),
+    ...(onlyCustomTargets ? { onlyCustomTargets: true } : {}),
   }
 }
 

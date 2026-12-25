@@ -54,6 +54,11 @@ export async function POST(request: Request) {
       agentHost?: string
       agentVersion?: string
       printers?: IncomingPrinter[]
+      scanInfo?: {
+        lanSubnets?: string[]
+        winPrinterIps?: string[]
+        remoteTargets?: string[]
+      }
     }
 
     const nowIso = new Date().toISOString()

@@ -1,6 +1,6 @@
-import { parseCrSchedule } from './counter-reader'
+import { normalizeSnmpCommunity, parseCrSchedule } from './counter-reader'
 
-export const AGENT_DISPLAY_VERSION = '2.3.0'
+export const AGENT_DISPLAY_VERSION = '2.4.0'
 export const NODE_WIN_X86_URL = 'https://nodejs.org/dist/v22.24.0/win-x86/node.exe'
 export const NODE_WIN_X86_SHA256 =
   '028b5b7034737b404997f65a9f594100d8cd39e0f138e0aaa56f2c991d16909d'
@@ -22,6 +22,7 @@ export function sanitizeInstallCode(customerCode: string): string {
 
 export function buildAgentConfigJson(params: CounterInstallScriptParams): string {
   const parsedSchedule = parseCrSchedule(params.schedule)
+  const targets = parsedSchedule.targets || []
   return JSON.stringify(
     {
       customerCode: params.customerCode,
@@ -29,10 +30,11 @@ export function buildAgentConfigJson(params: CounterInstallScriptParams): string
       serverUrl: params.serverUrl,
       agentKey: params.agentKey,
       schedule: params.schedule,
-      community: 'public',
+      community: normalizeSnmpCommunity(parsedSchedule.community),
       onlySupportedBrands: true,
-      autoDetectLan: true,
-      targets: parsedSchedule.targets || [],
+      autoDetectLan: !parsedSchedule.onlyCustomTargets,
+      onlyCustomTargets: Boolean(parsedSchedule.onlyCustomTargets && targets.length > 0),
+      targets,
     },
     null,
     2

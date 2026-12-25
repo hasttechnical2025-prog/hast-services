@@ -4,6 +4,7 @@ import {
   CR_AGENT_ONLINE_MS,
   hashAgentKey,
   isScheduleDueNow,
+  normalizeSnmpCommunity,
   parseCrSchedule,
   resolveAgentUpdatePayload,
 } from '@/lib/counter-reader'
@@ -76,12 +77,16 @@ export async function GET(request: Request) {
       effectiveVersion
     )
 
+    const targets = schedule.targets || []
+
     return NextResponse.json({
       ok: true,
       customerCode: agent.ma_khach_hang,
       customerName: agent.ten_diem,
       schedule,
-      targets: schedule.targets || [],
+      targets,
+      community: normalizeSnmpCommunity(schedule.community),
+      onlyCustomTargets: Boolean(schedule.onlyCustomTargets && targets.length > 0),
       shouldScanNow: onDemand || dueCheck.due,
       reason: onDemand ? 'Yêu cầu đọc đột xuất từ Web' : dueCheck.reason || null,
       ...(updatePayload ? { update: updatePayload } : {}),

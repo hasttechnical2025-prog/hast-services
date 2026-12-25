@@ -360,7 +360,27 @@ function SystemAgentUpdateContent() {
                 </div>
               )}
 
-              <div className="mt-auto pt-3 border-t border-slate-100 flex justify-end gap-2">
+              <div className="mt-auto pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                {(normalizeSemver(release.version) !== DEFAULT_CR_AGENT_RELEASE.version ||
+                  shaClean !== DEFAULT_CR_AGENT_RELEASE.sha256) ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setRelease((r) => ({
+                        ...r,
+                        version: DEFAULT_CR_AGENT_RELEASE.version,
+                        sha256: DEFAULT_CR_AGENT_RELEASE.sha256,
+                        notes: DEFAULT_CR_AGENT_RELEASE.notes,
+                      }))
+                    }
+                  >
+                    Điền nhanh v{DEFAULT_CR_AGENT_RELEASE.version}
+                  </Button>
+                ) : (
+                  <span />
+                )}
                 <Button type="submit" className="gap-1.5" disabled={saving}>
                   <Save className="w-3.5 h-3.5" />
                   <span>{saving ? 'Đang lưu…' : 'Lưu cấu hình phát hành'}</span>

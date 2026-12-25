@@ -631,9 +631,15 @@ export function AgentsView() {
                         {a.schedule.targets && a.schedule.targets.length > 0 && (
                           <div
                             className="t3 text-teal-700 font-mono truncate max-w-[210px] mt-0.5"
-                            title={`IP / dải mạng đích: ${a.schedule.targets.join(', ')}`}
+                            title={`IP / dải mạng đích: ${a.schedule.targets.join(', ')}${a.schedule.onlyCustomTargets ? ' (chỉ quét IP đích)' : ''}`}
                           >
-                            IP đích: {a.schedule.targets.join(', ')}
+                            {a.schedule.onlyCustomTargets ? 'Chỉ quét: ' : 'IP đích: '}
+                            {a.schedule.targets.join(', ')}
+                          </div>
+                        )}
+                        {a.schedule.community && a.schedule.community !== 'public' && (
+                          <div className="t3 text-indigo-600 font-mono truncate max-w-[210px]">
+                            SNMP: {a.schedule.community}
                           </div>
                         )}
                       </td>

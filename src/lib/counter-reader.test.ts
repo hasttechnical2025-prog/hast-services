@@ -260,24 +260,35 @@ describe('counter-reader helpers', () => {
     expect(uninst).not.toMatch(/taskkill.*node\.exe/i)
   })
 
-  it('validates and preserves remote IP/subnet targets in schedule and config.json', () => {
-    expect(isValidCrTarget('192.168.2.200')).toBe(true)
-    expect(isValidCrTarget('192.168.2.0/24')).toBe(true)
+  it('validates and preserves remote IP/subnet targets (/22-/24), SNMP community, and onlyCustomTargets', () => {
+    expect(isValidCrTarget('192.168.20.50')).toBe(true)
+    expect(isValidCrTarget('192.168.20.0/24')).toBe(true)
+    expect(isValidCrTarget('192.168.20.0/23')).toBe(true)
+    expect(isValidCrTarget('192.168.20.0/22')).toBe(true)
+    expect(isValidCrTarget('192.168.20.0/16')).toBe(false)
     expect(isValidCrTarget('192.168.2.10-254')).toBe(true)
     expect(isValidCrTarget('192.168.999.1')).toBe(false)
     expect(isValidCrTarget('192.168.2.50-10')).toBe(false)
     expect(isValidCrTarget('evil;rm -rf')).toBe(false)
 
-    expect(parseCrTargets('192.168.2.200, 192.168.2.0/24; bad-ip, 192.168.2.200')).toEqual([
-      '192.168.2.200',
-      '192.168.2.0/24',
+    expect(parseCrTargets('192.168.20.50, 192.168.20.0/23; bad-ip, 192.168.20.50')).toEqual([
+      '192.168.20.50',
+      '192.168.20.0/23',
     ])
 
     const sched = parseCrSchedule({
       recurring: [{ day: 25, time: '16:30' }],
-      targets: ['192.168.2.200', 'invalid'],
+      targets: ['192.168.20.50', '192.168.20.0/22', 'invalid'],
+      community: '  mirai_ro  ',
+      onlyCustomTargets: true,
     })
-    expect(sched.targets).toEqual(['192.168.2.200'])
+    expect(sched.targets).toEqual(['192.168.20.50', '192.168.20.0/22'])
+    expect(sched.community).toBe('mirai_ro')
+    expect(sched.onlyCustomTargets).toBe(true)
+
+    // onlyCustomTargets is ignored if targets is empty
+    const emptyTargetsSched = parseCrSchedule({ recurring: [{ day: 25, time: '16:30' }], onlyCustomTargets: true })
+    expect(emptyTargetsSched.onlyCustomTargets).toBeUndefined()
 
     const cfgJson = JSON.parse(
       buildAgentConfigJson({
@@ -289,6 +300,9 @@ describe('counter-reader helpers', () => {
         hasBinaryRelease: true,
       })
     )
-    expect(cfgJson.targets).toEqual(['192.168.2.200'])
+    expect(cfgJson.targets).toEqual(['192.168.20.50', '192.168.20.0/22'])
+    expect(cfgJson.community).toBe('mirai_ro')
+    expect(cfgJson.onlyCustomTargets).toBe(true)
+    expect(cfgJson.autoDetectLan).toBe(false)
   })
 })
