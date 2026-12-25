@@ -42,6 +42,7 @@ export async function GET(request: Request) {
     const prevBeatMs = agent.last_heartbeat_at ? new Date(String(agent.last_heartbeat_at)).getTime() : 0
     const wokeFromOffline = prevBeatMs === 0 || nowMs - prevBeatMs > CR_AGENT_ONLINE_MS
     const hostChanged = Boolean(host && host !== agent.last_host)
+    const versionChanged = Boolean(version && version !== agent.agent_version)
 
     const patch: Record<string, unknown> = { last_heartbeat_at: nowIso }
     if (host) patch.last_host = host
@@ -49,7 +50,7 @@ export async function GET(request: Request) {
 
     await supabaseAdmin.from('soct_cr_agents').update(patch).eq('id', agent.id)
 
-    // Khi Agent vừa tỉnh dậy từ Offline -> Online: tự đóng cảnh báo offline cũ + phát Realtime lên PC/Mobile
+    // Khi Agent tỉnh dậy từ Offline, đổi máy, hoặc vừa nâng cấp phiên bản -> phát Realtime lên PC/Mobile
     if (wokeFromOffline) {
       await supabaseAdmin
         .from('soct_cr_alerts')
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
         .eq('type', 'offline')
         .eq('resolved', false)
       await broadcastCounterChanged()
-    } else if (hostChanged) {
+    } else if (hostChanged || versionChanged) {
       await broadcastCounterChanged()
     }
 

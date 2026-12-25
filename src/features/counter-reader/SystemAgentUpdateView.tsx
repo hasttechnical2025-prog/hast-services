@@ -26,6 +26,8 @@ import { useCrSession } from './CounterShell'
 import { fmtCrDateTime, type CrAgentRow } from './types'
 
 const MIN_AUTO_UPDATE_VERSION = '2.2.0'
+const HEARTBEAT_INTERVAL_MS = 15 * 60 * 1000
+const UPDATE_APPLY_GRACE_MS = 60 * 1000
 
 function scopeMeta(scope: CrAgentReleaseScope): { label: string; tone: 'slate' | 'amber' | 'emerald' } {
   if (scope === 'canary') return { label: 'Thử nghiệm (Canary)', tone: 'amber' }
@@ -33,10 +35,48 @@ function scopeMeta(scope: CrAgentReleaseScope): { label: string; tone: 'slate' |
   return { label: 'Đang tắt', tone: 'slate' }
 }
 
+function formatPendingUpdateLabel(agent: CrAgentRow, nowMs: number, isCanary: boolean): {
+  label: string
+  tone: 'sky' | 'amber'
+  isOnlinePending: boolean
+} {
+  if (agent.agentStatus === 'offline') {
+    return {
+      label: isCanary ? 'Chờ máy bật (Canary)' : 'Chờ máy bật để cập nhật',
+      tone: 'amber',
+      isOnlinePending: false,
+    }
+  }
+  const baseIso = agent.lastHeartbeatAt || agent.lastSyncAt
+  const baseMs = baseIso ? new Date(baseIso).getTime() : 0
+  if (!baseMs || !Number.isFinite(baseMs)) {
+    return {
+      label: isCanary ? 'Chờ cập nhật (Canary)' : 'Chờ cập nhật',
+      tone: 'sky',
+      isOnlinePending: true,
+    }
+  }
+
+  let nextMs = baseMs + HEARTBEAT_INTERVAL_MS
+  if (nowMs >= nextMs && nowMs - nextMs <= UPDATE_APPLY_GRACE_MS) {
+    return { label: 'Đang cập nhật…', tone: 'sky', isOnlinePending: true }
+  }
+  while (nextMs <= nowMs) nextMs += HEARTBEAT_INTERVAL_MS
+  const remSec = Math.max(0, Math.ceil((nextMs - nowMs) / 1000))
+  const mm = String(Math.floor(remSec / 60)).padStart(2, '0')
+  const ss = String(remSec % 60).padStart(2, '0')
+  return {
+    label: `Chờ cập nhật · ~${mm}:${ss}`,
+    tone: 'sky',
+    isOnlinePending: true,
+  }
+}
+
 function getAgentUpdateState(
   agent: CrAgentRow,
-  release: CrAgentReleaseConfig
-): { label: string; tone: 'emerald' | 'sky' | 'amber' | 'slate' } {
+  release: CrAgentReleaseConfig,
+  nowMs: number
+): { label: string; tone: 'emerald' | 'sky' | 'amber' | 'slate'; isOnlinePending?: boolean } {
   if (agent.agentStatus === 'not_installed' || !agent.agentVersion) {
     return { label: 'Chưa cài / chưa báo bản', tone: 'slate' }
   }
@@ -58,10 +98,10 @@ function getAgentUpdateState(
     const code = agent.customerCode.trim().toLowerCase()
     const inCanary = release.canaryCodes.some((c) => c.trim().toLowerCase() === code)
     return inCanary
-      ? { label: 'Đang chờ tự cập nhật (Canary)', tone: 'sky' }
+      ? formatPendingUpdateLabel(agent, nowMs, true)
       : { label: 'Ngoài phạm vi thử nghiệm', tone: 'slate' }
   }
-  return { label: 'Đang chờ tự cập nhật', tone: 'sky' }
+  return formatPendingUpdateLabel(agent, nowMs, false)
 }
 
 function SystemAgentUpdateContent() {
@@ -72,6 +112,7 @@ function SystemAgentUpdateContent() {
   const [canaryInput, setCanaryInput] = useState('99999')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
 
   useEffect(() => {
     if (me?.user.role !== 'admin') {
@@ -137,6 +178,18 @@ function SystemAgentUpdateContent() {
       ).length,
     [installedAgents]
   )
+
+  const hasPendingOnlineUpdate = useMemo(
+    () => activeAgents.some((a) => Boolean(getAgentUpdateState(a, liveReleasePreview, nowMs).isOnlinePending)),
+    [activeAgents, liveReleasePreview, nowMs]
+  )
+
+  // Đếm ngược thuần phía trình duyệt (0 egress / 0 API request) khi có trạm Online đang chờ cập nhật
+  useEffect(() => {
+    if (!hasPendingOnlineUpdate) return
+    const timer = setInterval(() => setNowMs(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [hasPendingOnlineUpdate])
 
   if (me?.user.role !== 'admin') {
     return (
@@ -305,7 +358,7 @@ function SystemAgentUpdateContent() {
                 <div className="sm:col-span-8">
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-medium text-slate-600">
-                      Mã SHA-256 của <code>agent.cjs</code> (v2.3.0+)
+                      Mã SHA-256 của <code>agent.cjs</code>
                     </label>
                     <span className={`t3 tabular-nums ${shaOk ? 'text-emerald-600' : 'text-slate-400'}`}>
                       {shaLen}/64 hex
@@ -458,7 +511,7 @@ function SystemAgentUpdateContent() {
                 </tr>
               ) : (
                 activeAgents.map((a) => {
-                  const st = getAgentUpdateState(a, liveReleasePreview)
+                  const st = getAgentUpdateState(a, liveReleasePreview, nowMs)
                   return (
                     <tr key={a.id} className="hover:bg-slate-50/80">
                       <td className="px-3 py-2 font-medium text-slate-800 whitespace-nowrap font-mono">
@@ -489,7 +542,9 @@ function SystemAgentUpdateContent() {
                         </Badge>
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">
-                        <Badge tone={st.tone}>{st.label}</Badge>
+                        <Badge tone={st.tone} className="tabular-nums">
+                          {st.label}
+                        </Badge>
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap t2 text-slate-500">
                         {fmtCrDateTime(a.lastHeartbeatAt || a.lastSyncAt)}
