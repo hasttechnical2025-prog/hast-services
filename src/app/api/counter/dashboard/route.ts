@@ -202,7 +202,7 @@ export async function GET(request: Request) {
         total: Number(p.total) || 0,
         bw: Number(p.bw) || 0,
         color: Number(p.color) || 0,
-        details: (p.details_json || {}) as Record<string, number | undefined>,
+        details: (p.details_json || {}) as Record<string, unknown>,
         anomalyNote: p.anomaly_note ? String(p.anomaly_note) : null,
         monthUsage: usage,
         closingStatus: pushedInSct ? 'synced_sct' : 'pending',

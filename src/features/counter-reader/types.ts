@@ -13,6 +13,43 @@ export interface CrMeData {
   onDemandLimits?: CrOnDemandLimits
 }
 
+export type CrSupplyStatus = 'ok' | 'low' | 'empty' | 'unknown'
+export type CrSupplyColor = 'k' | 'c' | 'm' | 'y'
+export type CrSupplyCategory = 'toner' | 'drum' | 'developer' | 'fuser' | 'waste' | 'other'
+
+export interface CrTonerChannel {
+  percent: number | null
+  status: CrSupplyStatus
+  name?: string
+}
+
+export interface CrTonerMap {
+  k?: CrTonerChannel
+  c?: CrTonerChannel
+  m?: CrTonerChannel
+  y?: CrTonerChannel
+}
+
+export interface CrSupplyItem {
+  category: CrSupplyCategory
+  color: CrSupplyColor | null
+  name: string
+  percent: number | null
+  status: CrSupplyStatus
+}
+
+export interface CrPrinterDetails {
+  copyBw?: number
+  printBw?: number
+  copyColor?: number
+  printColor?: number
+  largeTotal?: number
+  largeColor?: number
+  largeBw?: number
+  toner?: CrTonerMap
+  supplies?: CrSupplyItem[]
+}
+
 export interface CrPrinterRow {
   id: string
   serial: string
@@ -35,15 +72,7 @@ export interface CrPrinterRow {
   total: number
   bw: number
   color: number
-  details: {
-    copyBw?: number
-    printBw?: number
-    copyColor?: number
-    printColor?: number
-    largeTotal?: number
-    largeColor?: number
-    largeBw?: number
-  }
+  details: CrPrinterDetails
   anomalyNote: string | null
   monthUsage: {
     monthKey: string

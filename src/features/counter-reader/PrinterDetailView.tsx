@@ -9,7 +9,8 @@ import { useConfirm } from '@/components/ConfirmDialog'
 import { Badge, StatCard, StatRow, useToast } from '@/ui'
 import { formatDisplaySerial } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
-import { fmtCrDate, fmtCrDateTime, fmtCrNum } from './types'
+import { fmtCrDate, fmtCrDateTime, fmtCrNum, type CrPrinterDetails } from './types'
+import { ConsumablesCard } from './ConsumablesWidgets'
 
 interface DetailPayload {
   printer: {
@@ -24,10 +25,11 @@ interface DetailPayload {
     fullModel: string
     ip: string
     location: string
+    isColor?: boolean
     total: number
     bw: number
     color: number
-    details: Record<string, number | undefined>
+    details: CrPrinterDetails
     anomalyNote: string | null
     lastSeenAt: string
   }
@@ -281,6 +283,9 @@ function PrinterDetailContent({ serial }: { serial: string }) {
           </div>
         </form>
       </div>
+
+      {/* Vật tư tiêu hao (Consumables: Mực K/C/M/Y, Trống, Sấy, Hộp mực thải) */}
+      <ConsumablesCard details={printer.details} isColor={Boolean(printer.isColor || printer.color > 0)} />
 
       {/* Daily History */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">

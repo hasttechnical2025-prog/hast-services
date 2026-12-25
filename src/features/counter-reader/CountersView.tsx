@@ -26,10 +26,11 @@ import { Badge, SearchInput, StatCard, StatRow, normVi, useToast } from '@/ui'
 import { formatDisplaySerial } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 import { fmtCrDateTime, fmtCrNum, type CrPrinterRow } from './types'
+import { TonerMiniStrip, hasLowConsumable } from './ConsumablesWidgets'
 
 type TabKey = 'all' | 'pending' | 'synced'
 type BrandFilter = 'all' | 'Konica Minolta' | 'Fujifilm' | 'Epson'
-type HealthFilter = 'all' | 'online' | 'issue'
+type HealthFilter = 'all' | 'online' | 'issue' | 'low_supply'
 type SortField =
   | 'customerCode'
   | 'customer'
@@ -150,6 +151,7 @@ function CountersContent() {
       if (closingDayFilter !== 'all' && getClosingDayKey(p) !== closingDayFilter) return false
       if (healthFilter === 'online' && !p.online) return false
       if (healthFilter === 'issue' && p.online && !p.anomalyNote) return false
+      if (healthFilter === 'low_supply' && !hasLowConsumable(p.details)) return false
       if (q) {
         const hay = normVi(
           `${p.customerCode} ${p.customerName} ${p.machineCode} ${p.model} ${p.brand} ${p.serial} ${p.ip} ${p.location}`
@@ -591,6 +593,7 @@ function CountersContent() {
               <span className="t2 text-slate-400">{p.brand}</span>
             )}
           </div>
+          <TonerMiniStrip details={p.details} isColor={p.isColor} />
         </td>
         <td className="px-2.5 py-2 whitespace-nowrap">
           <div className="text-slate-700" title={displaySerial !== p.serial ? `Serial đầy đủ: ${p.serial}` : undefined}>
@@ -845,6 +848,7 @@ function CountersContent() {
               <option value="all">Mọi kết nối</option>
               <option value="online">Đang Online</option>
               <option value="issue">Offline / Có lỗi</option>
+              <option value="low_supply">Sắp hết mực / vật tư</option>
             </select>
 
             {hasActiveFilters && (
