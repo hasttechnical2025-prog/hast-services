@@ -258,11 +258,11 @@ export function isGithubBinaryConfigured(): boolean {
  * Resolve a fresh 60-second signed AWS S3 download URL from a GitHub Private Release (0đ, no Visa!).
  * Requires env: CR_AGENT_GH_REPO ("owner/repo"), CR_AGENT_GH_TOKEN, CR_AGENT_GH_ASSET (default "PhotocopyAgent.exe")
  */
-export async function resolveGithubPrivateReleaseUrl(): Promise<string | null> {
+export async function resolveGithubPrivateReleaseUrl(requestedAsset?: string): Promise<string | null> {
   const repo = (process.env.CR_AGENT_GH_REPO || '').trim()
   const token = (process.env.CR_AGENT_GH_TOKEN || '').trim()
-  const assetName = (process.env.CR_AGENT_GH_ASSET || 'PhotocopyAgent.exe').trim()
-  if (!repo || !token) return null
+  const assetName = (requestedAsset || process.env.CR_AGENT_GH_ASSET || 'PhotocopyAgent.exe').trim()
+  if (!repo || !token || !assetName) return null
 
   try {
     const relRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {

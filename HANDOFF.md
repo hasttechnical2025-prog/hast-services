@@ -17,12 +17,16 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-25 (chiều) · agent: GA · nhánh: `main` · đã verify xanh (`tsc` + 204 tests + `check-ui.mjs`)
+**Cập nhật lần cuối:** 2026-12-25 (chiều) · agent: GA · nhánh: `main` · đã verify xanh (`tsc` + 205 tests + `check-ui.mjs`)
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Không còn việc dở dang.** Toàn bộ đợt nâng cấp **Counter Reader (Agent v2.2.0 + Cảnh báo mực PC Mig 129 + Auto-Update từ xa)** và **Chuẩn hóa 3 số lẻ (Mig 128) + Khóa Kanban Cột 1** đã hoàn thiện, chạy migration trên Supabase và sẵn sàng vận hành:
-  - **Counter Reader — Agent v2.2.0 + Cảnh báo mực PC (Mig 129) + Auto-Update từ xa:**
-    - **Agent Windows 32-bit universal (`D:\Claude Code\App PhotocopyCounter Reader`, v2.2.0):** bản **32-bit x86 (`win-x86`, Node.js v22 LTS SEA, 73,92 MB, SHA-256 `cc540d48c1f6c807d91f681013d9a82510d705961f1aff63561ae98a23f60235`)** đã up lên GitHub Private Release `hasttechnical2025-prog/hast-counter-agent`; `DisplayVersion` trong bộ cài `.cmd` (`/api/counter/install/download`) đã nâng lên **`2.2.0`**.
+- **Đang chờ user upload `agent.cjs` v2.3.0 lên GitHub Private Release & test live trên Win 11 Smart App Control.** Code phía Sổ công tác cho bộ cài v2.3.0 đã hoàn tất và verify xanh (chưa commit/push):
+  - **Bộ cài Agent v2.3.0 vượt Windows 11 Smart App Control (`src/lib/counter-installer.ts`, `/api/counter/install/ps`, `/api/counter/agent/binary`, `/counter/install`):**
+    - Chuyển kiến trúc chạy sang **`node.exe` 32-bit chính chủ** (`https://nodejs.org/dist/v22.24.0/win-x86/node.exe`, SHA-256 `028b5b70...6909d`, chữ ký số OpenJS Foundation / Microsoft) + **`agent.cjs` v2.3.0** (354,8 KB, SHA-256 `6f0ce942...b0cb`).
+    - `GET /api/counter/agent/binary`: hỗ trợ `?asset=agent.cjs` (whitelist chặt chỉ nhận `agent.cjs` hoặc `PhotocopyAgent.exe`, mặc định giữ `PhotocopyAgent.exe` tương thích ngược v2.2.0).
+    - Cổng `https://setup.hasttech.app`: sau khi khách tick Đồng ý → cấp **Cách 1 (Khuyên dùng — Win 11 & Win 10): lệnh cài 1 dòng PowerShell** (~164 ký tự, gọn dưới giới hạn 259 ký tự của `Win + R`, kèm `SecurityProtocol=3072` TLS 1.2) gọi `GET /api/counter/install/ps?t=<token>` (đốt token 1 lần atomic + xóa ngay `sealedKey` tạm trong `temp_site_name`, 0 migration) + **Cách 2 (Dự phòng Win 10): tải file `.cmd`**.
+    - Kịch bản cài (`installPs1` & `installCmd`): ép TLS 1.2; dừng sạch bản cũ (`PhotocopyAgent.exe` + PID trong `agent.pid` + đúng `node.exe` theo `ExecutablePath`, không giết nhầm Node khác); chỉ tải `node.exe` khi thiếu hoặc sai SHA-256; tải `agent.cjs`; chạy thử `--once`; đăng ký `HKCU\Run` trực tiếp qua `powershell.exe` + `Start-Process ... node.exe` (**bỏ hẳn `.vbs`** cho Win 11 24H2+); gỡ bỏ Control Panel qua `uninstall.ps1` (`DisplayVersion = '2.3.0'`, Publisher `MFP Counter Services`).
+  - **Counter Reader — Cảnh báo mực PC (Mig 129) + Auto-Update từ xa + Phối màu Phương án A (đã push `88ed3b1`):**
     - **Cảnh báo mực & vật tư tiêu hao — Migration 129 (ĐÃ CHẠY trên Supabase, Kiểu 2 — chỉ tab Cảnh báo PC, không gửi Telegram):** mở rộng CHECK constraint `soct_cr_alerts.type` thêm `'low_toner'` & `'supply_alert'`. `POST /api/counter/agent/report` tự đồng bộ cảnh báo cho các máy **đã ghép Sổ công tác**: báo mực ≤ ngưỡng (mặc định **`15%`**, Admin chỉnh được `5..50%` trong *Hệ thống › Telegram & Cảnh báo* — lưu ngay tự đánh giá lại toàn bộ máy), hộp mực thải đầy/gần đầy và vật tư báo `empty` (0%); chống spam trùng & chống mở lại trong 7 ngày sau khi Office xác nhận *Đã xử lý* (trừ khi tụt từ `amber` → `rose`), tự động đóng khi máy nạp mực mới (`> ngưỡng + 10%`). Tab `Cảnh báo` bổ sung bộ lọc loại (*Mực & Vật tư / Offline & Tụt counter*); `ConsumablesWidgets` đồng bộ màu cảnh báo theo đúng ngưỡng Admin cấu hình; KTV Mobile giữ nguyên 0 cảnh báo.
     - **Cấu hình đẩy Auto-Update từ xa (0 migration, Admin-only):** thêm mục **Hệ thống › Cập nhật Agent** (`/counter/system/agent-update`, `SystemAgentUpdateView.tsx`, lưu `soct_cau_hinh.cr_agent_release`): chọn chế độ **Tắt · Thử nghiệm (Canary: 99999) · Toàn bộ trạm**, nhập phiên bản mục tiêu + `SHA-256` (64 hex), xem bảng tiến độ phiên bản live từng trạm (phân biệt trạm `< v2.2.0` cần cài đè `.cmd` 1 lần vs trạm `v2.2.0+` tự cập nhật). `GET /api/counter/agent/schedule` so semver chặt (chỉ nâng bản, không downgrade) và trả thêm `update: { version, sha256 }` đúng phạm vi.
     - **Hoàn thiện thị giác bảng `Chốt counter` (`CountersView.tsx`):** đổi chấm tròn cạnh tên model & chú thích từ màu hãng sang **đèn trạng thái kết nối thật** (🟢 Online · 🟡 Agent Offline · 🔴 Không thấy LAN); áp **Phương án A** tách biệt màu nhóm khách hàng (xanh băng nhạt + vạch trái xanh dương), dòng `Không thấy trong LAN` (hồng phớt + làm mờ chữ/số, không vạch trái) và dòng `Agent Offline` (hổ phách phớt + làm mờ nhẹ, không vạch trái).
@@ -45,9 +49,9 @@
 
 ## ✅ Việc cần làm tiếp
 - [x] Chạy Migrations 124, 125, 126, 127, 128, **129** trên Supabase production.
-- [x] Upload `PhotocopyAgent.exe` **v2.2.0** (32-bit + mực/vật tư + Auto-Update) lên GitHub Private Release, cập nhật `DisplayVersion = 2.2.0`, hoàn thiện **Cảnh báo mực PC (Mig 129)** và **Hệ thống › Cập nhật Agent (Auto-Update)**.
+- [x] Code xong bộ cài **Agent v2.3.0 (`node.exe` chính chủ + `agent.cjs` 355 KB + lệnh PowerShell 1 dòng vượt Win 11 Smart App Control + `uninstall.ps1`)**.
+- [ ] User upload `agent.cjs` v2.3.0 lên GitHub Private Release (Latest), commit + push bản nâng cấp Sổ công tác, rồi test cài thực tế trên Win 11 64-bit có Smart App Control.
 - [ ] Admin hoàn tất training KTV trên điểm test `99999` và mở dần công tắc `Counter` cho từng KTV / bật quyền cho `tech_admin`, `staff` khi sẵn sàng.
-- [ ] (Tùy chọn lâu dài cho Win 11 mới có bật **Smart App Control**) Cân nhắc ký số Authenticode qua **Microsoft Trusted Signing** (~10 USD/tháng) cho `PhotocopyAgent.exe` + bộ cài `.exe`/`.msi` (trước mắt ở điểm gặp Win 11 SAC: cài trên 1 PC khác trong cùng LAN).
 - [ ] Nhớ xoay mới GitHub Fine-grained PAT (`CR_AGENT_GH_TOKEN`, hạn 90 ngày, tạo 2026-12-24 → hết hạn khoảng cuối tháng 03/2027).
 - [ ] (Tùy chọn) Dọn UI cho phần còn lại: `DatHangTool.tsx`, cụm Kinh doanh (`/lenh-xuat-hang`, `/kho-thue`), mobile (`/ktv`, `/m`).
 

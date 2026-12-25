@@ -305,7 +305,7 @@ function SystemAgentUpdateContent() {
                 <div className="sm:col-span-8">
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-medium text-slate-600">
-                      Mã SHA-256 của <code>PhotocopyAgent.exe</code>
+                      Mã SHA-256 của <code>agent.cjs</code> (v2.3.0+)
                     </label>
                     <span className={`t3 tabular-nums ${shaOk ? 'text-emerald-600' : 'text-slate-400'}`}>
                       {shaLen}/64 hex
@@ -378,7 +378,7 @@ function SystemAgentUpdateContent() {
           </div>
           <ol className="space-y-2.5 t1 text-slate-700 list-decimal pl-4 leading-relaxed">
             <li>
-              Build bản 32-bit mới (<code>PhotocopyAgent.exe</code>), lấy mã <strong>SHA-256</strong> và upload lên{' '}
+              Build bản mới (<code>agent.cjs</code> ~355 KB), lấy mã <strong>SHA-256</strong> và upload lên{' '}
               <strong>GitHub Private Release</strong> (Latest).
             </li>
             <li>

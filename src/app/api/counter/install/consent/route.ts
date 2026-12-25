@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { generateAgentKey, generateDownloadToken } from '@/lib/counter-reader'
-import { sealInstallSecret } from '@/lib/counter-reader-server'
+import { buildOneLinePsCommand, sanitizeInstallCode } from '@/lib/counter-installer'
+import { getCounterServerUrl, sealInstallSecret } from '@/lib/counter-reader-server'
 import { broadcastCounterChanged } from '@/lib/realtime'
 
 export const runtime = 'nodejs'
@@ -78,13 +79,23 @@ export async function POST(request: Request) {
     }
 
     const sealedKey = sealInstallSecret(freshKey.raw)
-    const safeCode = String(updatedAgent.ma_khach_hang || 'SITE').replace(/[^A-Za-z0-9_-]/g, '')
+    // Lưu tạm AES-256-GCM sealedKey (không phải khóa thô) vào cột temp_site_name để lệnh 1 dòng Win+R ngắn gọn (~160 ký tự);
+    // bị xóa trắng (NULL) ngay khi token 1 lần được dùng ở /install/ps hoặc /install/download.
+    await supabaseAdmin
+      .from('soct_cr_install_codes')
+      .update({ temp_site_name: sealedKey })
+      .eq('id', claimed.id)
+
+    const safeCode = sanitizeInstallCode(String(updatedAgent.ma_khach_hang || 'SITE'))
+    const serverUrl = getCounterServerUrl()
+    const psCommand = buildOneLinePsCommand(serverUrl, tokenCore)
     await broadcastCounterChanged()
 
     return NextResponse.json({
       data: {
         downloadToken: tokenCore,
         sealedKey,
+        psCommand,
         filename: `CaiDat-Counter-${safeCode}.cmd`,
         expiresAt: downloadExpiresAt,
       },

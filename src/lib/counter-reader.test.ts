@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import {
+  ALLOWED_BINARY_ASSETS,
+  AGENT_DISPLAY_VERSION,
+  NODE_WIN_X86_SHA256,
+  NODE_WIN_X86_URL,
+  buildInstallCmd,
+  buildInstallPs1,
+  buildOneLinePsCommand,
+  buildUninstallPs1,
+} from './counter-installer'
+import {
   compareSemver,
   computeMonthUsage,
   evaluateConsumableAlerts,
@@ -198,5 +208,50 @@ describe('counter-reader helpers', () => {
     expect(parseCrTelegramConfig(JSON.stringify({ tonerAlertThreshold: 22 })).tonerAlertThreshold).toBe(22)
     expect(parseCrTelegramConfig(JSON.stringify({ tonerAlertThreshold: 99 })).tonerAlertThreshold).toBe(50)
     expect(parseCrTelegramConfig(JSON.stringify({ tonerAlertThreshold: 1 })).tonerAlertThreshold).toBe(5)
+  })
+
+  it('builds Win 11 SAC-safe PowerShell + CMD installers using signed node.exe and agent.cjs v2.3.0', () => {
+    expect(ALLOWED_BINARY_ASSETS.has('agent.cjs')).toBe(true)
+    expect(ALLOWED_BINARY_ASSETS.has('PhotocopyAgent.exe')).toBe(true)
+    expect(ALLOWED_BINARY_ASSETS.has('../secret.env')).toBe(false)
+
+    const oneLiner = buildOneLinePsCommand('https://setup.hasttech.app', '123456789012345678901234')
+    expect(oneLiner.length).toBeLessThan(200) // safely under Windows Win+R 259-char cap
+    expect(oneLiner).toContain('SecurityProtocol=3072')
+    expect(oneLiner).toContain('/api/counter/install/ps?t=123456789012345678901234')
+
+    const params = {
+      customerCode: '99999',
+      customerName: 'TEST Counter',
+      serverUrl: 'https://setup.hasttech.app',
+      agentKey: 'ak_test_key_123456',
+      schedule: { recurring: [{ day: 25, time: '16:30' }], specificDates: [], catchUpMissed: true, shiftWeekendToFriday: true },
+      hasBinaryRelease: true,
+    }
+
+    const ps1 = buildInstallPs1(params)
+    expect(ps1).toContain('[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12')
+    expect(ps1).toContain(NODE_WIN_X86_URL)
+    expect(ps1).toContain(NODE_WIN_X86_SHA256)
+    expect(ps1).toContain('/api/counter/agent/binary?asset=agent.cjs')
+    expect(ps1).toContain(`'${AGENT_DISPLAY_VERSION}'`)
+    expect(ps1).toContain('uninstall.ps1')
+    expect(ps1).not.toContain('wscript.exe')
+    expect(ps1).not.toMatch(/taskkill.*node\.exe/i)
+
+    const cmd = buildInstallCmd(params)
+    expect(cmd).toContain('SecurityProtocolType]::Tls12')
+    expect(cmd).toContain(NODE_WIN_X86_URL)
+    expect(cmd).toContain(NODE_WIN_X86_SHA256)
+    expect(cmd).toContain('/api/counter/agent/binary?asset=agent.cjs')
+    expect(cmd).toContain(`DisplayVersion '${AGENT_DISPLAY_VERSION}'`)
+    expect(cmd).toContain('uninstall.ps1')
+    expect(cmd).not.toContain('wscript.exe')
+    expect(cmd).not.toMatch(/taskkill.*node\.exe/i)
+
+    const uninst = buildUninstallPs1()
+    expect(uninst).toContain('agent.pid')
+    expect(uninst).toContain('PhotocopyCounterAgent')
+    expect(uninst).not.toMatch(/taskkill.*node\.exe/i)
   })
 })

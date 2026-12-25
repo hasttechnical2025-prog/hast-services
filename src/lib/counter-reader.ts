@@ -413,8 +413,8 @@ export interface CrAgentReleaseConfig {
 
 export const DEFAULT_CR_AGENT_RELEASE: CrAgentReleaseConfig = {
   scope: 'off',
-  version: '2.2.0',
-  sha256: 'cc540d48c1f6c807d91f681013d9a82510d705961f1aff63561ae98a23f60235',
+  version: '2.3.0',
+  sha256: '6f0ce942463178588768a24eb8e39495159947123d14fd9a7100ad1e7d79b0cb',
   canaryCodes: ['99999'],
   notes: '',
   updatedAt: '',
@@ -604,7 +604,7 @@ export function generatePairingCode(): string {
 }
 
 export function generateDownloadToken(): string {
-  return crypto.randomBytes(24).toString('base64url')
+  return crypto.randomBytes(18).toString('base64url')
 }
 
 export const CR_SKIP_REASONS = [

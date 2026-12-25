@@ -11,6 +11,9 @@ import {
   AlertTriangle,
   Loader2,
   RotateCcw,
+  Copy,
+  Check,
+  Terminal,
 } from 'lucide-react'
 
 type VerifiedSite = {
@@ -24,13 +27,22 @@ type VerifiedSite = {
   alreadyInstalled?: boolean
 }
 
+type PreparedInstall = {
+  downloadToken: string
+  sealedKey: string
+  psCommand: string
+  filename: string
+  expiresAt: string
+}
+
 /**
  * PUBLIC isolated 2-step installer portal for customer PCs (/counter/install).
  * - Requires ZERO soct_session login on the customer's computer.
  * - NEVER lists other customers and NEVER allows unauthenticated site creation.
  * - Step 1: KTV enters 6-digit OTP generated on KTV's authenticated phone (/counter/m, 10-min expiry).
  * - Step 2: Customer representative enters Department/Unit (>= 3 chars, NO personal PII) + agrees.
- * - Step 3: Downloads 1-click installer via POST -> Blob (zero key/token in URL or Browser History!).
+ * - Step 3: Provides 1-line PowerShell command (Win 11 Smart App Control safe, 1-time 5-min token)
+ *           + backup .cmd download (Win 10 fallback).
  */
 export default function CounterInstallPortalPage() {
   const [otpCode, setOtpCode] = useState('')
@@ -42,7 +54,12 @@ export default function CounterInstallPortalPage() {
   const [agreed, setAgreed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [consentError, setConsentError] = useState<string | null>(null)
+
+  const [prepared, setPrepared] = useState<PreparedInstall | null>(null)
+  const [copiedPs, setCopiedPs] = useState(false)
+  const [downloadingCmd, setDownloadingCmd] = useState(false)
   const [downloadedFile, setDownloadedFile] = useState<string | null>(null)
+  const [cmdError, setCmdError] = useState<string | null>(null)
 
   // Lớp bảo vệ thứ 2: chặn mọi lời mời cài PWA trên trình duyệt khách hàng (Edge/Chrome)
   useEffect(() => {
@@ -97,41 +114,82 @@ export default function CounterInstallPortalPage() {
         }),
       })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json.data?.downloadToken || !json.data?.sealedKey) {
+      if (!res.ok || !json.data?.downloadToken || !json.data?.sealedKey || !json.data?.psCommand) {
         setConsentError(json.error || 'Không thể tạo bộ cài đặt.')
         return
       }
 
-      const filename = String(json.data.filename || 'CaiDat-Counter.cmd')
-      const dlRes = await fetch('/api/counter/install/download', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: json.data.downloadToken,
-          sealedKey: json.data.sealedKey,
-        }),
+      setPrepared({
+        downloadToken: String(json.data.downloadToken),
+        sealedKey: String(json.data.sealedKey),
+        psCommand: String(json.data.psCommand),
+        filename: String(json.data.filename || 'CaiDat-Counter.cmd'),
+        expiresAt: String(json.data.expiresAt || ''),
       })
-      if (!dlRes.ok) {
-        const msg = await dlRes.text().catch(() => '')
-        setConsentError(msg || 'Không thể tải bộ cài đặt 1 lần.')
-        return
-      }
-
-      const blob = await dlRes.blob()
-      const blobUrl = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = blobUrl
-      a.download = filename
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000)
-
-      setDownloadedFile(filename)
     } catch {
       setConsentError('Lỗi kết nối máy chủ khi lưu xác nhận.')
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleCopyPsCommand = async () => {
+    if (!prepared) return
+    try {
+      await navigator.clipboard.writeText(prepared.psCommand)
+      setCopiedPs(true)
+      setTimeout(() => setCopiedPs(false), 3000)
+    } catch {
+      // Fallback select + copy
+      const ta = document.createElement('textarea')
+      ta.value = prepared.psCommand
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.focus()
+      ta.select()
+      try {
+        document.execCommand('copy')
+        setCopiedPs(true)
+        setTimeout(() => setCopiedPs(false), 3000)
+      } finally {
+        ta.remove()
+      }
+    }
+  }
+
+  const handleDownloadCmd = async () => {
+    if (!prepared || downloadingCmd) return
+    setDownloadingCmd(true)
+    setCmdError(null)
+    try {
+      const dlRes = await fetch('/api/counter/install/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: prepared.downloadToken,
+          sealedKey: prepared.sealedKey,
+        }),
+      })
+      if (!dlRes.ok) {
+        const msg = await dlRes.text().catch(() => '')
+        setCmdError(msg || 'Không thể tải file .cmd (mã 1 lần có thể đã dùng hoặc hết hạn 5 phút).')
+        return
+      }
+      const blob = await dlRes.blob()
+      const blobUrl = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = blobUrl
+      a.download = prepared.filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000)
+      setDownloadedFile(prepared.filename)
+    } catch {
+      setCmdError('Lỗi kết nối khi tải file .cmd.')
+    } finally {
+      setDownloadingCmd(false)
     }
   }
 
@@ -142,7 +200,10 @@ export default function CounterInstallPortalPage() {
     setAgreed(false)
     setVerifyError(null)
     setConsentError(null)
+    setPrepared(null)
+    setCopiedPs(false)
     setDownloadedFile(null)
+    setCmdError(null)
   }
 
   return (
@@ -154,7 +215,7 @@ export default function CounterInstallPortalPage() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/logo.png"
-              alt="HAST"
+              alt="Logo"
               className="w-9 h-9 object-contain rounded-lg border border-slate-200 bg-white p-1 shrink-0"
             />
             <div className="min-w-0">
@@ -181,11 +242,11 @@ export default function CounterInstallPortalPage() {
                 </span>
                 Xác thực bằng mã OTP 6 số (KTV cấp)
               </h2>
-              {verified && !downloadedFile && (
+              {verified && !prepared && (
                 <button
                   type="button"
                   onClick={resetAll}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-blue-600"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-blue-600 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Nhập lại mã khác
                 </button>
@@ -212,13 +273,13 @@ export default function CounterInstallPortalPage() {
                     <button
                       type="submit"
                       disabled={!canVerify || verifying}
-                      className="h-10 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 transition"
+                      className="h-10 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer"
                     >
                       {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Xác thực'}
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    Mã 6 số do kỹ thuật viên HAST cung cấp trực tiếp (hiệu lực 10 phút, dùng 1 lần).
+                    Mã 6 số do kỹ thuật viên cung cấp trực tiếp (hiệu lực 10 phút, dùng 1 lần).
                   </p>
                 </div>
 
@@ -256,11 +317,11 @@ export default function CounterInstallPortalPage() {
                   <CheckCircle2 className="w-5 h-5 text-blue-600 shrink-0" />
                 </div>
 
-                {verified.alreadyInstalled && !downloadedFile && (
+                {verified.alreadyInstalled && !prepared && (
                   <div className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                     <span>
-                      Điểm khách hàng này <b>đang có Agent hoạt động</b>. Bấm tải bộ cài mới sẽ thay thế khóa kết nối (Agent cũ sẽ ngừng gửi số).
+                      Điểm khách hàng này <b>đang có Agent hoạt động</b>. Bấm tiếp tục sẽ thay thế khóa kết nối (Agent cũ sẽ ngừng gửi số).
                     </span>
                   </div>
                 )}
@@ -289,11 +350,11 @@ export default function CounterInstallPortalPage() {
                 <b>Tuyệt đối KHÔNG</b> đọc nội dung tài liệu in/scan, không truy cập dữ liệu máy tính, không chụp màn hình hay theo dõi người dùng.
               </li>
               <li>
-                Chỉ gửi số liệu đúng theo lịch chốt đã thỏa thuận. Khách hàng có thể <b>gỡ cài đặt bất kỳ lúc nào</b>.
+                Chỉ gửi số liệu đúng theo lịch chốt đã thỏa thuận. Khách hàng có thể <b>gỡ cài đặt bất kỳ lúc nào</b> trong Control Panel.
               </li>
             </ul>
 
-            {!downloadedFile ? (
+            {!prepared ? (
               <form onSubmit={handleConsentAndPrepare} data-allow-enter className="space-y-3 pt-1">
                 <div>
                   <label className="text-xs font-semibold text-slate-700 block mb-1">
@@ -333,40 +394,135 @@ export default function CounterInstallPortalPage() {
                 <button
                   type="submit"
                   disabled={!canConsent}
-                  className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
+                  className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   {submitting ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" /> Đang tạo bộ cài 1 lần...
+                      <Loader2 className="w-4 h-4 animate-spin" /> Đang tạo lệnh cài đặt 1 lần...
                     </>
                   ) : (
                     <>
-                      <Download className="w-4 h-4" /> Đồng ý &amp; Tải bộ cài đặt 1-click
+                      <Terminal className="w-4 h-4" /> Đồng ý &amp; Tạo lệnh cài đặt
                     </>
                   )}
                 </button>
               </form>
             ) : (
-              <div className="rounded-lg border border-emerald-300 bg-white p-4 space-y-2">
+              <div className="rounded-xl border border-emerald-300 bg-white p-4 space-y-4">
                 <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700">
                   <CheckCircle2 className="w-5 h-5 shrink-0" />
-                  Đã lưu biên bản xác nhận &amp; tải bộ cài đặt!
+                  Đã lưu xác nhận! Chọn cách cài đặt bên dưới:
                 </div>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Mã tải 1 lần đã tự hủy (không lưu khóa trong lịch sử trình duyệt). KTV mở file{' '}
-                  <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">
-                    {downloadedFile}
-                  </code>{' '}
-                  vừa tải về, bấm đúp để cài đặt tự động (không cần copy-paste cấu hình).
-                </p>
-                <div className="pt-1 flex items-center justify-between gap-2">
+
+                {/* CÁCH 1: Lệnh 1 dòng PowerShell (Khuyên dùng cho Win 11 & Win 10) */}
+                <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-900">
+                      <Terminal className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>Cách 1: Lệnh cài nhanh 1 dòng (Khuyên dùng — Win 11 &amp; Win 10)</span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[11px] font-medium">
+                      Hiệu lực 5 phút · 1 lần
+                    </span>
+                  </div>
+
+                  <div className="rounded-lg bg-slate-900 text-slate-100 p-2.5 font-mono text-[11px] leading-relaxed break-all select-all">
+                    {prepared.psCommand}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyPsCommand}
+                    className={`w-full h-10 rounded-lg text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      copiedPs ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'
+                    }`}
+                  >
+                    {copiedPs ? (
+                      <>
+                        <Check className="w-4 h-4" /> Đã copy lệnh! Bấm Win + R → Ctrl + V → Enter
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" /> Copy lệnh cài đặt
+                      </>
+                    )}
+                  </button>
+
+                  <ol className="text-xs text-slate-700 space-y-1 list-decimal pl-4 leading-relaxed">
+                    <li>
+                      Bấm nút <b>Copy lệnh cài đặt</b> ở trên.
+                    </li>
+                    <li>
+                      Bấm tổ hợp phím{' '}
+                      <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px]">
+                        Win + R
+                      </kbd>{' '}
+                      (hoặc mở <b>PowerShell</b>), bấm{' '}
+                      <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px]">
+                        Ctrl + V
+                      </kbd>{' '}
+                      rồi nhấn{' '}
+                      <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px]">
+                        Enter
+                      </kbd>
+                      .
+                    </li>
+                    <li>
+                      Chờ khoảng 15–30 giây tới khi hiện <b>[DONE] Cai dat thanh cong!</b> rồi nhấn Enter để đóng.
+                    </li>
+                  </ol>
+                </div>
+
+                {/* CÁCH 2: Tải file .cmd (Dự phòng cho Windows 10) */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-medium text-slate-700">
+                      Cách 2 (Dự phòng Windows 10): Tải file cài đặt <code>.cmd</code>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={downloadingCmd || Boolean(downloadedFile)}
+                      onClick={handleDownloadCmd}
+                      className="h-8 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      {downloadingCmd ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang tải...
+                        </>
+                      ) : downloadedFile ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Đã tải {downloadedFile}
+                        </>
+                      ) : (
+                        <>
+                          <Download className="w-3.5 h-3.5" /> Tải file .cmd
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {cmdError && (
+                    <div className="flex items-start gap-2 rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-xs text-rose-700">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{cmdError}</span>
+                    </div>
+                  )}
+
+                  {downloadedFile && (
+                    <p className="text-[11px] text-slate-600">
+                      Mở file <code className="font-mono bg-white px-1 py-0.5 rounded border border-slate-200">{downloadedFile}</code> vừa tải về và bấm đúp để cài đặt.
+                    </p>
+                  )}
+                </div>
+
+                <div className="pt-1 flex items-center justify-between gap-2 border-t border-slate-100">
                   <span className="text-[11px] text-slate-400">
-                    Có thể đóng tab trình duyệt này sau khi cài xong.
+                    Dùng Cách 1 hoặc Cách 2 xong mã 1 lần sẽ tự hủy.
                   </span>
                   <button
                     type="button"
                     onClick={resetAll}
-                    className="text-xs font-semibold text-blue-600 hover:underline"
+                    className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
                   >
                     Cài cho điểm khác
                   </button>
