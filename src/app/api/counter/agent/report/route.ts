@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { getCrTelegramConfig, sendCrTelegram } from '@/lib/counter-reader-server'
+import { getCrTelegramConfig, sendCrTelegram, syncPrinterConsumableAlerts } from '@/lib/counter-reader-server'
 import { broadcastCounterChanged } from '@/lib/realtime'
 import {
   escapeHtml,
@@ -199,6 +199,15 @@ export async function POST(request: Request) {
           )
         }
       }
+
+      // Cảnh báo mực & vật tư tiêu hao (chỉ tab Cảnh báo PC cho máy đã ghép Sổ công tác, không gửi Telegram)
+      await syncPrinterConsumableAlerts({
+        printerId: savedPrinter.id,
+        agentId: agent.id,
+        khachHangId,
+        details: item.details,
+        threshold: teleCfg.tonerAlertThreshold,
+      })
 
       syncedCount++
     }

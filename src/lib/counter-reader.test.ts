@@ -1,13 +1,21 @@
 import { describe, it, expect } from 'vitest'
 import {
+  compareSemver,
   computeMonthUsage,
+  evaluateConsumableAlerts,
+  extractConsumableAlertKey,
   formatScheduleSummary,
   getNextMonthFirstDate,
   getPrevMonthKey,
   hashAgentKey,
   isScheduleDueNow,
   isValidPrinterSerial,
+  isValidSemver,
+  isValidSha256,
+  parseCrAgentRelease,
   parseCrExcludedMachines,
+  parseCrTelegramConfig,
+  resolveAgentUpdatePayload,
   resolveCrPermissions,
   scheduleFromChotSo,
   shortenModelName,
@@ -114,5 +122,81 @@ describe('counter-reader helpers', () => {
     )
     expect(parsed['kh-1']?.reason).toBe('IT khách không cho cài')
     expect(parsed['kh-2']?.reason).toBe('Đã lấy qua Email')
+  })
+
+  it('evaluates consumable alerts with custom toner threshold, waste rules, and hysteresis', () => {
+    const details = {
+      toner: {
+        k: { percent: 18, status: 'ok', name: 'Black Toner' },
+        c: { percent: 0, status: 'empty', name: 'Cyan Toner' },
+        m: { percent: null, status: 'low', name: 'Magenta Toner' }, // Fuji Xerox style
+        y: { percent: 60, status: 'ok', name: 'Yellow Toner' },
+      },
+      supplies: [
+        { category: 'waste', color: null, name: 'Waste Toner Box', percent: 10, status: 'low' },
+        { category: 'drum', color: 'k', name: 'Drum K', percent: 8, status: 'low' }, // ignored unless empty
+        { category: 'developer', color: 'k', name: 'Dev K', percent: 0, status: 'empty' }, // alerted (empty)
+      ],
+    }
+
+    // Default threshold 15%: k (18%) is neither active nor healthy (within 15..25 hysteresis band)
+    const r15 = evaluateConsumableAlerts(details, 15, 10)
+    expect(r15.active.map((a) => `${a.key}:${a.severity}`)).toEqual([
+      'Mực Xanh (C):rose',
+      'Mực Đỏ (M):amber',
+      'Hộp mực thải:amber',
+      'Cụm từ — Dev K:rose',
+    ])
+    expect(r15.healthyKeys.has('Mực Vàng (Y)')).toBe(true)
+    expect(r15.healthyKeys.has('Mực Đen (K)')).toBe(false)
+
+    // Raised threshold 20%: k (18%) triggers amber low_toner
+    const r20 = evaluateConsumableAlerts(details, 20, 10)
+    expect(r20.active.some((a) => a.key === 'Mực Đen (K)' && a.severity === 'amber')).toBe(true)
+
+    // With hysteresis = 0 at threshold 15%: k (18%) is marked healthy so stale alerts auto-resolve
+    const r15Zero = evaluateConsumableAlerts(details, 15, 0)
+    expect(r15Zero.healthyKeys.has('Mực Đen (K)')).toBe(true)
+    expect(extractConsumableAlertKey('Mực Đen (K): còn 12% (≤ ngưỡng 15%)')).toBe('Mực Đen (K)')
+  })
+
+  it('validates semver, sha256, and resolves Agent Auto-Update safely without downgrade', () => {
+    const validSha = 'cc540d48c1f6c807d91f681013d9a82510d705961f1aff63561ae98a23f60235'
+    expect(isValidSemver('2.3.0')).toBe(true)
+    expect(isValidSemver('v2.3.0')).toBe(true)
+    expect(isValidSemver('2.3')).toBe(false)
+    expect(isValidSha256(validSha)).toBe(true)
+    expect(isValidSha256('abc')).toBe(false)
+    expect(compareSemver('2.3.0', '2.2.0')).toBe(1)
+    expect(compareSemver('2.2.0', '2.2.0')).toBe(0)
+    expect(compareSemver('2.1.9', '2.2.0')).toBe(-1)
+
+    const canaryCfg = parseCrAgentRelease(
+      JSON.stringify({ scope: 'canary', version: '2.3.0', sha256: validSha, canaryCodes: ['99999'] })
+    )
+    expect(resolveAgentUpdatePayload(canaryCfg, '99999', '2.2.0')).toEqual({
+      version: '2.3.0',
+      sha256: validSha,
+    })
+    // Non-canary station blocked
+    expect(resolveAgentUpdatePayload(canaryCfg, '36288', '2.2.0')).toBeNull()
+    // Already up-to-date or newer -> never downgrade
+    expect(resolveAgentUpdatePayload(canaryCfg, '99999', '2.3.0')).toBeNull()
+    expect(resolveAgentUpdatePayload(canaryCfg, '99999', '2.4.0')).toBeNull()
+
+    // Rollout all -> any station < 2.3.0 gets update
+    const allCfg = { ...canaryCfg, scope: 'all' as const }
+    expect(resolveAgentUpdatePayload(allCfg, '36288', '2.2.0')).toEqual({
+      version: '2.3.0',
+      sha256: validSha,
+    })
+
+    // Off -> nobody gets update
+    expect(resolveAgentUpdatePayload({ ...canaryCfg, scope: 'off' }, '99999', '2.2.0')).toBeNull()
+
+    // Telegram config clamps tonerAlertThreshold cleanly
+    expect(parseCrTelegramConfig(JSON.stringify({ tonerAlertThreshold: 22 })).tonerAlertThreshold).toBe(22)
+    expect(parseCrTelegramConfig(JSON.stringify({ tonerAlertThreshold: 99 })).tonerAlertThreshold).toBe(50)
+    expect(parseCrTelegramConfig(JSON.stringify({ tonerAlertThreshold: 1 })).tonerAlertThreshold).toBe(5)
   })
 })

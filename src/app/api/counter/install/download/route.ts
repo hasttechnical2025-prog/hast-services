@@ -131,7 +131,7 @@ export async function POST(request: Request) {
       `New-Item -Path $u -Force | Out-Null; ` +
       `Set-ItemProperty $u DisplayName 'Photocopy Counter Agent'; ` +
       `Set-ItemProperty $u Publisher 'MFP Counter Services'; ` +
-      `Set-ItemProperty $u DisplayVersion '2.0.1'; ` +
+      `Set-ItemProperty $u DisplayVersion '2.2.0'; ` +
       `Set-ItemProperty $u InstallLocation $d; ` +
       `Set-ItemProperty $u UninstallString ('cmd.exe /c ' + $q + $q + (Join-Path $d 'uninstall.cmd') + $q + $q); ` +
       `Set-ItemProperty $u NoModify 1 -Type DWord; ` +

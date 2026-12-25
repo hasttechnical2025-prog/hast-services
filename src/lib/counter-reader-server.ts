@@ -4,8 +4,12 @@ import { getCauHinh } from '@/lib/config'
 import { sendTelegramMessage } from '@/lib/telegram'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import {
-  DEFAULT_CR_TELEGRAM,
+  evaluateConsumableAlerts,
+  extractConsumableAlertKey,
+  parseCrAgentRelease,
+  parseCrTelegramConfig,
   resolveCrPermissions,
+  type CrAgentReleaseConfig,
   type CrPermKey,
   type CrPermMap,
   type CrTelegramConfig,
@@ -43,16 +47,140 @@ export async function requireCrAuth(requiredPerm?: CrPermKey): Promise<CrAuthCon
 
 export async function getCrTelegramConfig(): Promise<CrTelegramConfig> {
   const cfg = await getCauHinh()
-  let parsed: Partial<CrTelegramConfig> = {}
-  try {
-    parsed = JSON.parse(cfg.cr_telegram_config || '{}')
-  } catch {
-    parsed = {}
+  return parseCrTelegramConfig(cfg.cr_telegram_config)
+}
+
+export async function getCrAgentReleaseConfig(): Promise<CrAgentReleaseConfig> {
+  const cfg = await getCauHinh()
+  return parseCrAgentRelease(cfg.cr_agent_release)
+}
+
+const RESOLVED_CONSUMABLE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * Đồng bộ cảnh báo mực & vật tư cho 1 máy photo vào `soct_cr_alerts` (CHỈ tab Cảnh báo PC, KHÔNG bắn Telegram).
+ * - Chỉ áp cho máy đã ghép điểm Sổ công tác (`khachHangId != null`).
+ * - Chống trùng theo khóa mục (`Mực Đen (K)`, `Hộp mực thải`, ...).
+ * - Nếu Office đã bấm "Đã xử lý" trong 7 ngày gần nhất: không mở lại trùng trừ khi tụt từ `amber` xuống `rose` (hết hẳn).
+ * - Tự động đóng cảnh báo khi máy đã nạp mực / thay vật tư mới trở lại bình thường.
+ */
+export async function syncPrinterConsumableAlerts(params: {
+  printerId: string
+  agentId: string | null
+  khachHangId: string | null
+  details: unknown
+  threshold: number
+  hysteresis?: number
+}): Promise<boolean> {
+  const { printerId, agentId, khachHangId, details, threshold, hysteresis = 10 } = params
+  if (!khachHangId) return false
+
+  const { active, healthyKeys } = evaluateConsumableAlerts(details, threshold, hysteresis)
+  if (active.length === 0 && healthyKeys.size === 0) return false
+
+  const nowMs = Date.now()
+  const nowIso = new Date(nowMs).toISOString()
+  const recentResolvedCutoff = new Date(nowMs - RESOLVED_CONSUMABLE_COOLDOWN_MS).toISOString()
+
+  const { data: existingRows } = await supabaseAdmin
+    .from('soct_cr_alerts')
+    .select('id, type, severity, message, resolved, resolved_at')
+    .eq('printer_id', printerId)
+    .in('type', ['low_toner', 'supply_alert'])
+    .or(`resolved.eq.false,resolved_at.gte.${recentResolvedCutoff}`)
+
+  const openByKey = new Map<
+    string,
+    { id: string; severity: string; message: string; type: string }
+  >()
+  const recentResolvedByKey = new Map<string, { severity: string; resolvedAt: string }>()
+
+  for (const row of (existingRows || []) as Array<{
+    id: string
+    type: string
+    severity: string
+    message: string
+    resolved: boolean
+    resolved_at: string | null
+  }>) {
+    const key = extractConsumableAlertKey(row.message)
+    if (!key) continue
+    if (!row.resolved) {
+      openByKey.set(key, {
+        id: row.id,
+        severity: row.severity,
+        message: row.message,
+        type: row.type,
+      })
+    } else if (row.resolved_at) {
+      const prev = recentResolvedByKey.get(key)
+      if (!prev || row.resolved_at > prev.resolvedAt) {
+        recentResolvedByKey.set(key, { severity: row.severity, resolvedAt: row.resolved_at })
+      }
+    }
   }
-  return {
-    ...DEFAULT_CR_TELEGRAM,
-    ...parsed,
+
+  let changed = false
+
+  // 1. Tự đóng cảnh báo cho các mục đã nạp mực / thay mới trở lại OK
+  const idsToResolve: string[] = []
+  for (const [key, openRow] of openByKey.entries()) {
+    if (healthyKeys.has(key)) {
+      idsToResolve.push(openRow.id)
+    }
   }
+  if (idsToResolve.length > 0) {
+    await supabaseAdmin
+      .from('soct_cr_alerts')
+      .update({ resolved: true, resolved_at: nowIso })
+      .in('id', idsToResolve)
+    changed = true
+  }
+
+  // 2. Tạo mới hoặc cập nhật in-place các mục đang dưới ngưỡng / hết hẳn
+  const toInsert: Array<{
+    type: 'low_toner' | 'supply_alert'
+    severity: 'amber' | 'rose'
+    printer_id: string
+    agent_id: string | null
+    message: string
+  }> = []
+
+  for (const item of active) {
+    const open = openByKey.get(item.key)
+    if (open) {
+      if (open.message !== item.message || open.severity !== item.severity) {
+        await supabaseAdmin
+          .from('soct_cr_alerts')
+          .update({ message: item.message, severity: item.severity })
+          .eq('id', open.id)
+        changed = true
+      }
+      continue
+    }
+
+    const recent = recentResolvedByKey.get(item.key)
+    if (recent) {
+      // Đã xác nhận xử lý gần đây -> chỉ báo lại nếu leo thang từ sắp hết (amber) lên hết hẳn (rose)
+      const escalatedToEmpty = recent.severity === 'amber' && item.severity === 'rose'
+      if (!escalatedToEmpty) continue
+    }
+
+    toInsert.push({
+      type: item.type,
+      severity: item.severity,
+      printer_id: printerId,
+      agent_id: agentId,
+      message: item.message,
+    })
+  }
+
+  if (toInsert.length > 0) {
+    await supabaseAdmin.from('soct_cr_alerts').insert(toInsert)
+    changed = true
+  }
+
+  return changed
 }
 
 export async function sendCrTelegram(

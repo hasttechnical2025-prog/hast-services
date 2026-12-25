@@ -111,6 +111,7 @@ function CountersContent() {
   }, [month, dashboard, loadDashboard])
 
   const printers = data?.printers || []
+  const tonerThreshold = data?.summary.tonerAlertThreshold ?? 15
   const pendingCount = useMemo(
     () => printers.filter((p) => p.closingStatus !== 'synced_sct').length,
     [printers]
@@ -151,7 +152,7 @@ function CountersContent() {
       if (closingDayFilter !== 'all' && getClosingDayKey(p) !== closingDayFilter) return false
       if (healthFilter === 'online' && !p.online) return false
       if (healthFilter === 'issue' && p.online && !p.anomalyNote) return false
-      if (healthFilter === 'low_supply' && !hasLowConsumable(p.details)) return false
+      if (healthFilter === 'low_supply' && !hasLowConsumable(p.details, tonerThreshold)) return false
       if (q) {
         const hay = normVi(
           `${p.customerCode} ${p.customerName} ${p.machineCode} ${p.model} ${p.brand} ${p.serial} ${p.ip} ${p.location}`
@@ -160,7 +161,7 @@ function CountersContent() {
       }
       return true
     })
-  }, [printers, tab, brandFilter, closingDayFilter, healthFilter, deferredSearch])
+  }, [printers, tab, brandFilter, closingDayFilter, healthFilter, deferredSearch, tonerThreshold])
 
   const sorted = useMemo(() => {
     const arr = [...filtered]
@@ -611,7 +612,7 @@ function CountersContent() {
               </span>
             )}
           </div>
-          <TonerMiniStrip details={p.details} isColor={p.isColor} />
+          <TonerMiniStrip details={p.details} isColor={p.isColor} tonerThreshold={tonerThreshold} />
         </td>
         <td className="px-2.5 py-2 whitespace-nowrap">
           <div className="text-slate-700" title={displaySerial !== p.serial ? `Serial đầy đủ: ${p.serial}` : undefined}>

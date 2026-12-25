@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { CR_AGENT_ONLINE_MS, hashAgentKey, isScheduleDueNow, parseCrSchedule } from '@/lib/counter-reader'
+import {
+  CR_AGENT_ONLINE_MS,
+  hashAgentKey,
+  isScheduleDueNow,
+  parseCrSchedule,
+  resolveAgentUpdatePayload,
+} from '@/lib/counter-reader'
+import { getCrAgentReleaseConfig } from '@/lib/counter-reader-server'
 import { broadcastCounterChanged } from '@/lib/realtime'
 
 export const runtime = 'nodejs'
@@ -19,7 +26,7 @@ export async function GET(request: Request) {
     const keyHash = hashAgentKey(rawKey)
     const { data: agent } = await supabaseAdmin
       .from('soct_cr_agents')
-      .select('id, ma_khach_hang, ten_diem, schedule_json, on_demand_requested_at, last_heartbeat_at, last_sync_at, last_host, status')
+      .select('id, ma_khach_hang, ten_diem, schedule_json, on_demand_requested_at, last_heartbeat_at, last_sync_at, last_host, agent_version, status')
       .eq('agent_key_hash', keyHash)
       .neq('status', 'revoked')
       .single()
@@ -61,6 +68,13 @@ export async function GET(request: Request) {
           new Date(agent.on_demand_requested_at).getTime() > new Date(agent.last_sync_at).getTime())
     )
     const dueCheck = isScheduleDueNow(schedule, agent.last_sync_at)
+    const releaseCfg = await getCrAgentReleaseConfig()
+    const effectiveVersion = version || (agent.agent_version ? String(agent.agent_version) : null)
+    const updatePayload = resolveAgentUpdatePayload(
+      releaseCfg,
+      String(agent.ma_khach_hang || ''),
+      effectiveVersion
+    )
 
     return NextResponse.json({
       ok: true,
@@ -69,6 +83,7 @@ export async function GET(request: Request) {
       schedule,
       shouldScanNow: onDemand || dueCheck.due,
       reason: onDemand ? 'Yêu cầu đọc đột xuất từ Web' : dueCheck.reason || null,
+      ...(updatePayload ? { update: updatePayload } : {}),
     })
   } catch (err: unknown) {
     return NextResponse.json(

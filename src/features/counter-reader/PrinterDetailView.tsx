@@ -285,7 +285,11 @@ function PrinterDetailContent({ serial }: { serial: string }) {
       </div>
 
       {/* Vật tư tiêu hao (Consumables: Mực K/C/M/Y, Trống, Sấy, Hộp mực thải) */}
-      <ConsumablesCard details={printer.details} isColor={Boolean(printer.isColor || printer.color > 0)} />
+      <ConsumablesCard
+        details={printer.details}
+        isColor={Boolean(printer.isColor || printer.color > 0)}
+        tonerThreshold={dashboard?.summary.tonerAlertThreshold ?? 15}
+      />
 
       {/* Daily History */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">

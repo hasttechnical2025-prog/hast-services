@@ -75,6 +75,7 @@ function resolveBreadcrumb(pathname: string): string {
   }
   if (pathname.startsWith('/counter/alerts')) return 'Cảnh báo'
   if (pathname.startsWith('/counter/system/telegram')) return 'Hệ thống › Telegram & Cảnh báo'
+  if (pathname.startsWith('/counter/system/agent-update')) return 'Hệ thống › Cập nhật Agent'
   if (pathname.startsWith('/counter/system/permissions')) return 'Hệ thống › Phân quyền'
   return 'Chốt counter'
 }
@@ -338,6 +339,7 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
 
   const systemSubNav = [
     { href: '/counter/system/telegram', label: 'Telegram & Cảnh báo' },
+    { href: '/counter/system/agent-update', label: 'Cập nhật Agent' },
     { href: '/counter/system/permissions', label: 'Phân quyền' },
   ]
 

@@ -91,8 +91,8 @@ export const CR_PERMISSION_ROWS: Array<{ key: CrPermKey; label: string; group: s
   { key: 'manageCustomers', label: 'Thêm / sửa điểm khách hàng & lịch đọc counter', group: 'Dữ liệu' },
   { key: 'deleteRecords', label: 'Xóa máy / thu hồi Agent Key', group: 'Dữ liệu' },
   { key: 'downloadAgentConfig', label: 'Tạo mã 6 số cài đặt / tải bộ cài & đọc đột xuất', group: 'Kỹ thuật' },
-  { key: 'resolveAlerts', label: 'Xác nhận đã xử lý cảnh báo (Offline / Tụt counter)', group: 'Kỹ thuật' },
-  { key: 'configSystem', label: 'Cấu hình Telegram & Phân quyền Counter Reader', group: 'Hệ thống', adminOnly: true },
+  { key: 'resolveAlerts', label: 'Xác nhận đã xử lý cảnh báo (Offline / Tụt counter / Sắp hết mực)', group: 'Kỹ thuật' },
+  { key: 'configSystem', label: 'Cấu hình Telegram, Cập nhật Agent & Phân quyền Counter Reader', group: 'Hệ thống', adminOnly: true },
 ]
 
 export const DEFAULT_CR_PERMISSIONS: Record<'admin' | CrConfigurableRole, CrPermMap> = {
@@ -210,12 +210,22 @@ export function parseCrOnDemandLimits(raw: string | undefined | null): CrOnDeman
   }
 }
 
+export const DEFAULT_TONER_ALERT_THRESHOLD = 15
+
+export function clampTonerAlertThreshold(raw: unknown): number {
+  const n = Number(raw)
+  if (!Number.isFinite(n)) return DEFAULT_TONER_ALERT_THRESHOLD
+  return Math.max(5, Math.min(50, Math.trunc(n)))
+}
+
 export interface CrTelegramConfig {
   enabled: boolean
   chatId: string
   alertOfflineHours: number
   alertCounterDrop: boolean
   sendOnScheduleClose: boolean
+  /** Ngưỡng % cảnh báo sắp hết mực trên tab Cảnh báo PC (mặc định 15%, 5..50%). Không gửi Telegram. */
+  tonerAlertThreshold: number
 }
 
 export const DEFAULT_CR_TELEGRAM: CrTelegramConfig = {
@@ -224,6 +234,272 @@ export const DEFAULT_CR_TELEGRAM: CrTelegramConfig = {
   alertOfflineHours: 48,
   alertCounterDrop: true,
   sendOnScheduleClose: true,
+  tonerAlertThreshold: DEFAULT_TONER_ALERT_THRESHOLD,
+}
+
+export function parseCrTelegramConfig(raw?: string | null): CrTelegramConfig {
+  if (!raw) return { ...DEFAULT_CR_TELEGRAM }
+  try {
+    const parsed = JSON.parse(raw) as Partial<CrTelegramConfig>
+    return {
+      ...DEFAULT_CR_TELEGRAM,
+      ...parsed,
+      alertOfflineHours: Math.max(6, Math.min(168, Number(parsed.alertOfflineHours) || DEFAULT_CR_TELEGRAM.alertOfflineHours)),
+      tonerAlertThreshold: clampTonerAlertThreshold(parsed.tonerAlertThreshold),
+    }
+  } catch {
+    return { ...DEFAULT_CR_TELEGRAM }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Consumable alert evaluation (tab Cảnh báo PC — không bắn Telegram)
+// ---------------------------------------------------------------------------
+
+export interface CrConsumableAlertCandidate {
+  key: string
+  type: 'low_toner' | 'supply_alert'
+  severity: 'amber' | 'rose'
+  message: string
+}
+
+const TONER_CHANNEL_LABELS: Record<'k' | 'c' | 'm' | 'y', string> = {
+  k: 'Mực Đen (K)',
+  c: 'Mực Xanh (C)',
+  m: 'Mực Đỏ (M)',
+  y: 'Mực Vàng (Y)',
+}
+
+const SUPPLY_CATEGORY_LABELS: Record<string, string> = {
+  drum: 'Trống (Drum)',
+  developer: 'Cụm từ',
+  fuser: 'Cụm sấy',
+  waste: 'Hộp mực thải',
+  other: 'Vật tư khác',
+}
+
+export function extractConsumableAlertKey(message: string): string {
+  const idx = message.indexOf(':')
+  return (idx > 0 ? message.slice(0, idx) : message).trim()
+}
+
+/**
+ * Đánh giá mực & vật tư từ `details_json` để tạo/tự đóng cảnh báo trong `soct_cr_alerts`.
+ * Quy tắc đã chốt:
+ * - Mực (toner): báo khi `status === 'empty'` (rose), `percent <= 0` (rose),
+ *   `status === 'low'` (amber) hoặc `percent <= tonerThreshold` (amber).
+ * - Vật tư khác (supplies): CHỈ báo `waste` (hộp mực thải đầy / gần đầy) và vật tư báo `empty` (0%).
+ * - Tự đóng cảnh báo khi hồi về `ok` và vượt qua vùng đệm `tonerThreshold + hysteresis` (tránh nhấp nháy).
+ */
+export function evaluateConsumableAlerts(
+  details: unknown,
+  tonerThreshold = DEFAULT_TONER_ALERT_THRESHOLD,
+  hysteresis = 10
+): {
+  active: CrConsumableAlertCandidate[]
+  healthyKeys: Set<string>
+} {
+  const active: CrConsumableAlertCandidate[] = []
+  const healthyKeys = new Set<string>()
+  if (!details || typeof details !== 'object') return { active, healthyKeys }
+
+  const threshold = clampTonerAlertThreshold(tonerThreshold)
+  const recoveryPct = Math.min(95, threshold + Math.max(0, hysteresis))
+  const obj = details as {
+    toner?: Record<string, { percent?: number | null; status?: string; name?: string } | undefined>
+    supplies?: Array<{
+      category?: string
+      color?: string | null
+      name?: string
+      percent?: number | null
+      status?: string
+    }>
+  }
+
+  // 1. Mực in (K/C/M/Y)
+  if (obj.toner && typeof obj.toner === 'object') {
+    for (const color of ['k', 'c', 'm', 'y'] as const) {
+      const ch = obj.toner[color]
+      if (!ch || typeof ch !== 'object') continue
+      const key = TONER_CHANNEL_LABELS[color]
+      const pct = typeof ch.percent === 'number' && Number.isFinite(ch.percent) ? Math.round(ch.percent) : null
+      const status = String(ch.status || 'unknown')
+      const isEmpty = status === 'empty' || (pct !== null && pct <= 0)
+      const isLow = !isEmpty && (status === 'low' || (pct !== null && pct <= threshold))
+
+      if (isEmpty) {
+        active.push({
+          key,
+          type: 'low_toner',
+          severity: 'rose',
+          message: `${key}: đã hết mực${pct !== null ? ` (${pct}%)` : ''} — cần thay ngay`,
+        })
+      } else if (isLow) {
+        active.push({
+          key,
+          type: 'low_toner',
+          severity: 'amber',
+          message:
+            pct !== null
+              ? `${key}: còn ${pct}% (≤ ngưỡng ${threshold}%)`
+              : `${key}: máy báo sắp hết mực`,
+        })
+      } else if (status === 'ok' && (pct === null || pct > recoveryPct)) {
+        healthyKeys.add(key)
+      }
+    }
+  }
+
+  // 2. Vật tư tiêu hao khác (chỉ báo hộp mực thải + vật tư hết hẳn 0%/empty)
+  if (Array.isArray(obj.supplies)) {
+    const seenKeys = new Set<string>()
+    for (const s of obj.supplies) {
+      if (!s || typeof s !== 'object' || s.category === 'toner') continue
+      const category = String(s.category || 'other')
+      const status = String(s.status || 'unknown')
+      const pct = typeof s.percent === 'number' && Number.isFinite(s.percent) ? Math.round(s.percent) : null
+      const cleanName = String(s.name || '').replace(/:/g, ' ').trim().slice(0, 48)
+      const catLabel = SUPPLY_CATEGORY_LABELS[category] || 'Vật tư khác'
+      const key = category === 'waste' ? 'Hộp mực thải' : cleanName ? `${catLabel} — ${cleanName}` : catLabel
+
+      if (seenKeys.has(key)) continue
+      seenKeys.add(key)
+
+      const isEmpty = status === 'empty' || (pct !== null && pct <= 0)
+      const isWasteLow = category === 'waste' && !isEmpty && (status === 'low' || (pct !== null && pct <= 15))
+
+      if (isEmpty) {
+        active.push({
+          key,
+          type: 'supply_alert',
+          severity: 'rose',
+          message:
+            category === 'waste'
+              ? `${key}: đã đầy — cần thay/đổ mực thải`
+              : `${key}: đã hết${pct !== null ? ` (${pct}%)` : ''} — cần kiểm tra thay thế`,
+        })
+      } else if (isWasteLow) {
+        active.push({
+          key,
+          type: 'supply_alert',
+          severity: 'amber',
+          message:
+            pct !== null ? `${key}: gần đầy (còn ${pct}%)` : `${key}: máy báo gần đầy`,
+        })
+      } else if (status === 'ok' && (pct === null || pct > 20)) {
+        healthyKeys.add(key)
+      }
+    }
+  }
+
+  return { active, healthyKeys }
+}
+
+// ---------------------------------------------------------------------------
+// Remote Agent Auto-Update release config (0 migration, stored in soct_cau_hinh)
+// ---------------------------------------------------------------------------
+
+export type CrAgentReleaseScope = 'off' | 'canary' | 'all'
+
+export interface CrAgentReleaseConfig {
+  scope: CrAgentReleaseScope
+  version: string
+  sha256: string
+  canaryCodes: string[]
+  notes: string
+  updatedAt: string
+  updatedBy: string
+}
+
+export const DEFAULT_CR_AGENT_RELEASE: CrAgentReleaseConfig = {
+  scope: 'off',
+  version: '2.2.0',
+  sha256: 'cc540d48c1f6c807d91f681013d9a82510d705961f1aff63561ae98a23f60235',
+  canaryCodes: ['99999'],
+  notes: '',
+  updatedAt: '',
+  updatedBy: '',
+}
+
+export function normalizeSemver(v: string | null | undefined): string {
+  return String(v || '').trim().replace(/^v/i, '')
+}
+
+export function isValidSemver(v: string | null | undefined): boolean {
+  return /^\d+\.\d+\.\d+$/.test(normalizeSemver(v))
+}
+
+export function isValidSha256(s: string | null | undefined): boolean {
+  return /^[a-f0-9]{64}$/i.test(String(s || '').trim())
+}
+
+/** Returns >0 if a > b, <0 if a < b, 0 if equal (or invalid). */
+export function compareSemver(a: string | null | undefined, b: string | null | undefined): number {
+  const na = normalizeSemver(a)
+  const nb = normalizeSemver(b)
+  if (!isValidSemver(na) || !isValidSemver(nb)) return 0
+  const pa = na.split('.').map(Number)
+  const pb = nb.split('.').map(Number)
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1
+  }
+  return 0
+}
+
+export function parseCrAgentRelease(raw?: string | null): CrAgentReleaseConfig {
+  if (!raw) return { ...DEFAULT_CR_AGENT_RELEASE, canaryCodes: [...DEFAULT_CR_AGENT_RELEASE.canaryCodes] }
+  try {
+    const obj = JSON.parse(raw) as Partial<CrAgentReleaseConfig>
+    const scope: CrAgentReleaseScope =
+      obj.scope === 'canary' || obj.scope === 'all' ? obj.scope : 'off'
+    const canaryCodes = Array.isArray(obj.canaryCodes)
+      ? Array.from(
+          new Set(
+            obj.canaryCodes
+              .map((c) => String(c || '').trim())
+              .filter((c) => c.length > 0 && c.length <= 32)
+          )
+        )
+      : [...DEFAULT_CR_AGENT_RELEASE.canaryCodes]
+    return {
+      scope,
+      version: normalizeSemver(obj.version || DEFAULT_CR_AGENT_RELEASE.version),
+      sha256: String(obj.sha256 || '').trim().toLowerCase(),
+      canaryCodes: canaryCodes.length > 0 ? canaryCodes : ['99999'],
+      notes: String(obj.notes || '').trim().slice(0, 300),
+      updatedAt: String(obj.updatedAt || ''),
+      updatedBy: String(obj.updatedBy || ''),
+    }
+  } catch {
+    return { ...DEFAULT_CR_AGENT_RELEASE, canaryCodes: [...DEFAULT_CR_AGENT_RELEASE.canaryCodes] }
+  }
+}
+
+/**
+ * Quyết định có trả trường `update: { version, sha256 }` cho Agent gọi /api/counter/agent/schedule hay không.
+ * - Tuyệt đối chỉ nâng cấp (target > current), không bao giờ hạ bản (downgrade).
+ * - Khi scope = 'canary', chỉ mở cho các trạm có mã nằm trong canaryCodes (VD: 99999).
+ */
+export function resolveAgentUpdatePayload(
+  release: CrAgentReleaseConfig,
+  agentCode: string | null | undefined,
+  currentVersion: string | null | undefined
+): { version: string; sha256: string } | null {
+  if (release.scope === 'off') return null
+  const targetVersion = normalizeSemver(release.version)
+  const sha = String(release.sha256 || '').trim().toLowerCase()
+  if (!isValidSemver(targetVersion) || !isValidSha256(sha)) return null
+  if (!isValidSemver(currentVersion)) return null
+  if (compareSemver(targetVersion, currentVersion) <= 0) return null
+
+  if (release.scope === 'canary') {
+    const code = String(agentCode || '').trim().toLowerCase()
+    if (!code) return null
+    const matched = release.canaryCodes.some((c) => c.trim().toLowerCase() === code)
+    if (!matched) return null
+  }
+
+  return { version: targetVersion, sha256: sha }
 }
 
 const ALL_FALSE_CR_PERMS: CrPermMap = {

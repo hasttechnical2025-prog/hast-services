@@ -13,6 +13,7 @@ import {
   getVietnamMonthKey,
   parseCrExcludedMachines,
   parseCrSchedule,
+  parseCrTelegramConfig,
   type ReadingLite,
 } from '@/lib/counter-reader'
 
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
     const isKtv = auth.session.role === 'ktv'
     const appCfg = await getCauHinh()
     const excludedMap = parseCrExcludedMachines(appCfg.cr_excluded_machines)
+    const teleCfg = parseCrTelegramConfig(appCfg.cr_telegram_config)
     const nowMs = Date.now()
     const todayKey = getVietnamDateKey(new Date(nowMs))
     const cutoff24hIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString()
@@ -409,6 +411,7 @@ export async function GET(request: Request) {
       monthUsedColor: enrichedPrinters.reduce((s, p) => s + (p.monthUsage.hasBaseline ? p.monthUsage.usedColor : 0), 0),
       monthUsedTotal: enrichedPrinters.reduce((s, p) => s + (p.monthUsage.hasBaseline ? p.monthUsage.usedTotal : 0), 0),
       unresolvedAlerts: enrichedAlerts.filter((a) => !a.resolved).length,
+      tonerAlertThreshold: teleCfg.tonerAlertThreshold,
     }
 
     return NextResponse.json({

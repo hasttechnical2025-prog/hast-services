@@ -1823,3 +1823,14 @@ UPDATE public.soct_cong_viec
 SET vat_tu_goc = NULL
 WHERE trang_thai_hd IN ('Chưa hóa đơn', 'Đã báo giá')
   AND vat_tu_goc IS NOT NULL;
+
+
+-- =====================================================================
+-- Migration 129: Mở rộng loại cảnh báo soct_cr_alerts cho mực & vật tư
+-- =====================================================================
+ALTER TABLE public.soct_cr_alerts
+  DROP CONSTRAINT IF EXISTS soct_cr_alerts_type_check;
+
+ALTER TABLE public.soct_cr_alerts
+  ADD CONSTRAINT soct_cr_alerts_type_check
+  CHECK (type IN ('offline', 'counter_drop', 'new_site', 'low_toner', 'supply_alert'));

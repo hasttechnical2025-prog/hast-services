@@ -161,6 +161,7 @@ export interface CrDashboardData {
     monthUsedColor: number
     monthUsedTotal: number
     unresolvedAlerts: number
+    tonerAlertThreshold?: number
   }
   printers: CrPrinterRow[]
   agents: CrAgentRow[]

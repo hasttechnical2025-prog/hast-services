@@ -1,9 +1,25 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getCauHinh, clearCauHinhCache } from '@/lib/config'
-import { requireCrAuth, getCrTelegramConfig, sendCrTelegram } from '@/lib/counter-reader-server'
+import {
+  requireCrAuth,
+  getCrTelegramConfig,
+  sendCrTelegram,
+  syncPrinterConsumableAlerts,
+} from '@/lib/counter-reader-server'
 import { logAudit } from '@/lib/audit'
-import { escapeHtml, parseCrOnDemandLimits, resolveAllCrPermissions } from '@/lib/counter-reader'
+import { broadcastCounterChanged } from '@/lib/realtime'
+import {
+  clampTonerAlertThreshold,
+  escapeHtml,
+  isValidSemver,
+  isValidSha256,
+  normalizeSemver,
+  parseCrAgentRelease,
+  parseCrOnDemandLimits,
+  resolveAllCrPermissions,
+  type CrAgentReleaseScope,
+} from '@/lib/counter-reader'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -17,12 +33,14 @@ export async function GET() {
     const telegram = await getCrTelegramConfig()
     const permissions = resolveAllCrPermissions(cfg.cr_role_permissions)
     const onDemandLimits = parseCrOnDemandLimits(cfg.cr_on_demand_limits)
+    const agentRelease = parseCrAgentRelease(cfg.cr_agent_release)
 
     return NextResponse.json({
       data: {
         telegram,
         permissions,
         onDemandLimits,
+        agentRelease,
         botConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
         defaultGroupId:
           process.env.TELEGRAM_GROUP_CHAT_ID ||
@@ -48,10 +66,22 @@ export async function PUT(request: Request) {
       telegram?: Record<string, unknown>
       permissions?: Record<string, Record<string, boolean>>
       onDemandLimits?: { cooldownMinutes?: number; ktvDailyLimit?: number }
+      agentRelease?: {
+        scope?: CrAgentReleaseScope
+        version?: string
+        sha256?: string
+        canaryCodes?: string[]
+        notes?: string
+      }
     }
 
     const upserts: Array<{ khoa: string; gia_tri: string }> = []
+    let newTonerThreshold: number | null = null
+    let auditDetailParts: string[] = []
+
     if (body.telegram) {
+      const tonerAlertThreshold = clampTonerAlertThreshold(body.telegram.tonerAlertThreshold)
+      newTonerThreshold = tonerAlertThreshold
       upserts.push({
         khoa: 'cr_telegram_config',
         gia_tri: JSON.stringify({
@@ -60,14 +90,17 @@ export async function PUT(request: Request) {
           alertOfflineHours: Math.max(6, Math.min(168, Number(body.telegram.alertOfflineHours) || 48)),
           alertCounterDrop: Boolean(body.telegram.alertCounterDrop),
           sendOnScheduleClose: Boolean(body.telegram.sendOnScheduleClose),
+          tonerAlertThreshold,
         }),
       })
+      auditDetailParts.push(`cr_telegram_config (ngưỡng mực ${tonerAlertThreshold}%)`)
     }
     if (body.permissions) {
       upserts.push({
         khoa: 'cr_role_permissions',
         gia_tri: JSON.stringify(body.permissions),
       })
+      auditDetailParts.push('cr_role_permissions')
     }
     if (body.onDemandLimits) {
       const clean = parseCrOnDemandLimits(JSON.stringify(body.onDemandLimits))
@@ -75,6 +108,59 @@ export async function PUT(request: Request) {
         khoa: 'cr_on_demand_limits',
         gia_tri: JSON.stringify(clean),
       })
+      auditDetailParts.push('cr_on_demand_limits')
+    }
+    if (body.agentRelease) {
+      const scope: CrAgentReleaseScope =
+        body.agentRelease.scope === 'canary' || body.agentRelease.scope === 'all'
+          ? body.agentRelease.scope
+          : 'off'
+      const version = normalizeSemver(body.agentRelease.version)
+      const sha256 = String(body.agentRelease.sha256 || '').trim().toLowerCase()
+      const canaryCodes = Array.from(
+        new Set(
+          (Array.isArray(body.agentRelease.canaryCodes) ? body.agentRelease.canaryCodes : [])
+            .map((c) => String(c || '').trim())
+            .filter((c) => c.length > 0 && c.length <= 32)
+        )
+      )
+      const notes = String(body.agentRelease.notes || '').trim().slice(0, 300)
+
+      if (scope !== 'off') {
+        if (!isValidSemver(version)) {
+          return NextResponse.json(
+            { error: 'Phiên bản mục tiêu phải đúng định dạng X.Y.Z (VD: 2.3.0).' },
+            { status: 400 }
+          )
+        }
+        if (!isValidSha256(sha256)) {
+          return NextResponse.json(
+            { error: 'Mã SHA-256 phải gồm đúng 64 ký tự hex (0-9, a-f).' },
+            { status: 400 }
+          )
+        }
+        if (scope === 'canary' && canaryCodes.length === 0) {
+          return NextResponse.json(
+            { error: 'Chế độ thử nghiệm (Canary) cần ít nhất 1 mã trạm (VD: 99999).' },
+            { status: 400 }
+          )
+        }
+      }
+
+      const payload = {
+        scope,
+        version: isValidSemver(version) ? version : '2.2.0',
+        sha256: isValidSha256(sha256) ? sha256 : '',
+        canaryCodes: canaryCodes.length > 0 ? canaryCodes : ['99999'],
+        notes,
+        updatedAt: new Date().toISOString(),
+        updatedBy: auth.session.full_name,
+      }
+      upserts.push({
+        khoa: 'cr_agent_release',
+        gia_tri: JSON.stringify(payload),
+      })
+      auditDetailParts.push(`cr_agent_release (v${payload.version}, scope=${scope})`)
     }
 
     if (upserts.length === 0) {
@@ -85,7 +171,34 @@ export async function PUT(request: Request) {
     if (error) throw error
 
     clearCauHinhCache()
-    await logAudit(auth.session, 'Cập nhật cấu hình Counter Reader', upserts.map((u) => u.khoa).join(', '))
+
+    // Nếu Admin vừa đổi ngưỡng cảnh báo mực -> đánh giá lại ngay toàn bộ máy đã ghép (hysteresis = 0)
+    if (newTonerThreshold !== null) {
+      const { data: linkedPrinters } = await supabaseAdmin
+        .from('soct_cr_printers')
+        .select('id, agent_id, khach_hang_id, details_json')
+        .not('khach_hang_id', 'is', null)
+      for (const p of (linkedPrinters || []) as Array<{
+        id: string
+        agent_id: string | null
+        khach_hang_id: string | null
+        details_json: unknown
+      }>) {
+        await syncPrinterConsumableAlerts({
+          printerId: p.id,
+          agentId: p.agent_id,
+          khachHangId: p.khach_hang_id,
+          details: p.details_json,
+          threshold: newTonerThreshold,
+          hysteresis: 0,
+        })
+      }
+      await broadcastCounterChanged()
+    } else if (body.agentRelease) {
+      await broadcastCounterChanged()
+    }
+
+    await logAudit(auth.session, 'Cập nhật cấu hình Counter Reader', auditDetailParts.join(', '))
 
     return NextResponse.json({ ok: true })
   } catch (err: unknown) {

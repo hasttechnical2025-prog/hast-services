@@ -1,14 +1,14 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
-import { Send, Save, ShieldAlert, MessageSquare } from 'lucide-react'
+import { Send, Save, ShieldAlert, MessageSquare, Droplets } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge, useToast } from '@/ui'
 import { DEFAULT_CR_TELEGRAM, type CrTelegramConfig } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 
 function SystemTelegramContent() {
-  const { me } = useCrSession()
+  const { me, loadDashboard, refreshMe } = useCrSession()
   const { notify, toastNode } = useToast()
 
   const [cfg, setCfg] = useState<CrTelegramConfig>(DEFAULT_CR_TELEGRAM)
@@ -55,7 +55,9 @@ function SystemTelegramContent() {
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi lưu cấu hình')
-      notify('success', 'Đã lưu cấu hình Telegram Counter Reader.')
+      notify('success', 'Đã lưu cấu hình Telegram & ngưỡng cảnh báo mực.')
+      void loadDashboard({ silent: true })
+      void refreshMe()
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu')
     } finally {
@@ -167,6 +169,41 @@ function SystemTelegramContent() {
                 </label>
               </div>
 
+              <div className="rounded-lg bg-blue-50/40 border border-blue-100 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Droplets className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-800">
+                      Cảnh báo mực &amp; vật tư tiêu hao (chỉ tab Cảnh báo PC)
+                    </span>
+                  </div>
+                  <Badge tone="slate">Không gửi Telegram</Badge>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                  <div className="sm:col-span-5">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Ngưỡng báo sắp hết mực (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={50}
+                      value={cfg.tonerAlertThreshold}
+                      onChange={(e) =>
+                        setCfg((c) => ({
+                          ...c,
+                          tonerAlertThreshold: Math.max(5, Math.min(50, Number(e.target.value) || 15)),
+                        }))
+                      }
+                      className="h-9 w-full px-2.5 rounded-md border border-slate-300 bg-white text-xs outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <p className="sm:col-span-7 t2 text-slate-500 leading-relaxed sm:pt-4">
+                    Chỉ tạo cảnh báo cho máy đã ghép Sổ công tác (mực ≤ {cfg.tonerAlertThreshold}%, hộp mực thải đầy/gần đầy hoặc vật tư báo hết 0%). Tự đóng khi máy nạp mực mới.
+                  </p>
+                </div>
+              </div>
+
               <div className="mt-auto pt-3 border-t border-slate-100 flex justify-end gap-2">
                 <Button type="button" variant="outline" className="gap-1.5" disabled={testing} onClick={handleTest}>
                   <Send className="w-3.5 h-3.5" />
@@ -198,7 +235,7 @@ function SystemTelegramContent() {
             </div>
           </div>
           <div className="pt-2 border-t border-slate-100 t2 text-slate-400">
-            Trạng thái Online/Offline hiển thị cập nhật sau 40 phút không có Heartbeat · Cron tự kiểm tra &amp; báo Telegram lúc 09:00 sáng (T2–T7).
+            Online/Offline cập nhật sau 40p không Heartbeat · Cron kiểm tra &amp; báo Telegram lúc 09:00 (T2–T7) · Cảnh báo mực (≤ {cfg.tonerAlertThreshold}%) chỉ hiển thị ở tab Cảnh báo PC cho Office.
           </div>
         </div>
       </div>

@@ -105,7 +105,10 @@ export interface ConsumableAlertSummary {
 /**
  * Quét mực (toner) và vật tư tiêu hao khác (supplies) để tìm các mục sắp hết (low) hoặc hết (empty).
  */
-export function getConsumableAlert(details?: CrPrinterDetails | null): ConsumableAlertSummary {
+export function getConsumableAlert(
+  details?: CrPrinterDetails | null,
+  tonerThreshold = 15
+): ConsumableAlertSummary {
   if (!details) return { hasIssue: false, severity: null, label: '', issueCount: 0 }
 
   const issues: Array<{ rank: number; label: string }> = []
@@ -116,10 +119,11 @@ export function getConsumableAlert(details?: CrPrinterDetails | null): Consumabl
     for (const c of tonerOrder) {
       const ch = toner[c]
       if (!ch) continue
-      if (ch.status === 'empty') {
+      const pctNum = typeof ch.percent === 'number' ? ch.percent : null
+      if (ch.status === 'empty' || (pctNum !== null && pctNum <= 0)) {
         issues.push({ rank: 0, label: `Hết mực ${COLOR_META[c].code}` })
-      } else if (ch.status === 'low') {
-        const pct = typeof ch.percent === 'number' ? ` ${ch.percent}%` : ''
+      } else if (ch.status === 'low' || (pctNum !== null && pctNum <= tonerThreshold)) {
+        const pct = pctNum !== null ? ` ${pctNum}%` : ''
         issues.push({ rank: 1, label: `Mực ${COLOR_META[c].code}${pct}` })
       }
     }
@@ -155,8 +159,11 @@ export function getConsumableAlert(details?: CrPrinterDetails | null): Consumabl
   }
 }
 
-export function hasLowConsumable(details?: CrPrinterDetails | null): boolean {
-  return getConsumableAlert(details).hasIssue
+export function hasLowConsumable(
+  details?: CrPrinterDetails | null,
+  tonerThreshold = 15
+): boolean {
+  return getConsumableAlert(details, tonerThreshold).hasIssue
 }
 
 /**
@@ -166,12 +173,14 @@ export function hasLowConsumable(details?: CrPrinterDetails | null): boolean {
 export function TonerMiniStrip({
   details,
   isColor,
+  tonerThreshold = 15,
 }: {
   details?: CrPrinterDetails | null
   isColor: boolean
+  tonerThreshold?: number
 }) {
   const toner = details?.toner
-  const alert = getConsumableAlert(details)
+  const alert = getConsumableAlert(details, tonerThreshold)
 
   const channels: Array<{ color: CrSupplyColor; ch: CrTonerChannel }> = []
   if (toner && typeof toner === 'object') {
@@ -214,14 +223,16 @@ export function TonerMiniStrip({
             const meta = COLOR_META[color]
             const hasPct = typeof ch.percent === 'number'
             const pct = hasPct ? Math.max(0, Math.min(100, ch.percent!)) : null
-            const isWarn = ch.status === 'low' || ch.status === 'empty'
+            const isEmpty = ch.status === 'empty' || (pct !== null && pct <= 0)
+            const isLow = !isEmpty && (ch.status === 'low' || (pct !== null && pct <= tonerThreshold))
+            const isWarn = isLow || isEmpty
             return (
               <span key={color} className="inline-flex items-center gap-1">
                 <span
                   className={`text-[10px] font-semibold leading-none ${
-                    ch.status === 'empty'
+                    isEmpty
                       ? 'text-rose-600'
-                      : ch.status === 'low'
+                      : isLow
                         ? 'text-amber-600'
                         : meta.textCls
                   }`}
@@ -237,7 +248,7 @@ export function TonerMiniStrip({
                     >
                       <span
                         className={`block h-full rounded-full ${
-                          ch.status === 'empty' ? 'bg-rose-500' : meta.barCls
+                          isEmpty ? 'bg-rose-500' : meta.barCls
                         }`}
                         style={{ width: `${Math.max(pct > 0 ? 8 : 0, pct)}%` }}
                       />
@@ -299,9 +310,11 @@ function getStatusBadgeTone(status: CrSupplyStatus): 'emerald' | 'amber' | 'rose
 export function ConsumablesCard({
   details,
   isColor,
+  tonerThreshold = 15,
 }: {
   details?: CrPrinterDetails | null
   isColor: boolean
+  tonerThreshold?: number
 }) {
   const toner = details?.toner
   const allSupplies = Array.isArray(details?.supplies) ? details!.supplies! : []
@@ -319,7 +332,7 @@ export function ConsumablesCard({
   }
 
   const hasData = tonerEntries.length > 0 || otherSupplies.length > 0
-  const alert = getConsumableAlert(details)
+  const alert = getConsumableAlert(details, tonerThreshold)
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-4">
@@ -342,7 +355,7 @@ export function ConsumablesCard({
       {!hasData ? (
         <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-3.5 py-3 text-xs text-slate-500">
           Chưa có dữ liệu mực / vật tư tiêu hao. Thông tin sẽ tự hiển thị sau khi trạm cập nhật{' '}
-          <span className="font-medium text-slate-700">Agent v2.1.0</span> và thực hiện lần quét mới.
+          <span className="font-medium text-slate-700">Agent v2.2.0</span> và thực hiện lần quét mới.
         </div>
       ) : (
         <>
@@ -361,10 +374,16 @@ export function ConsumablesCard({
                   const meta = COLOR_META[color]
                   const hasPct = typeof ch.percent === 'number'
                   const pct = hasPct ? Math.max(0, Math.min(100, ch.percent!)) : null
+                  const effStatus: CrSupplyStatus =
+                    ch.status === 'empty' || (pct !== null && pct <= 0)
+                      ? 'empty'
+                      : ch.status === 'low' || (pct !== null && pct <= tonerThreshold)
+                        ? 'low'
+                        : ch.status
                   const borderTone =
-                    ch.status === 'empty'
+                    effStatus === 'empty'
                       ? 'border-rose-200 bg-rose-50/40'
-                      : ch.status === 'low'
+                      : effStatus === 'low'
                         ? 'border-amber-200 bg-amber-50/40'
                         : 'border-slate-200 bg-slate-50/40'
                   return (
@@ -377,9 +396,9 @@ export function ConsumablesCard({
                         {pct !== null ? (
                           <span
                             className={`text-sm font-semibold tabular-nums ${
-                              ch.status === 'empty'
+                              effStatus === 'empty'
                                 ? 'text-rose-600'
-                                : ch.status === 'low'
+                                : effStatus === 'low'
                                   ? 'text-amber-700'
                                   : 'text-slate-900'
                             }`}
@@ -387,8 +406,8 @@ export function ConsumablesCard({
                             {pct}%
                           </span>
                         ) : (
-                          <Badge tone={getStatusBadgeTone(ch.status)} className="text-[10px] px-2 py-[1px]">
-                            {formatStatusLabel(ch.status, 'toner')}
+                          <Badge tone={getStatusBadgeTone(effStatus)} className="text-[10px] px-2 py-[1px]">
+                            {formatStatusLabel(effStatus, 'toner')}
                           </Badge>
                         )}
                       </div>
@@ -397,18 +416,18 @@ export function ConsumablesCard({
                         {pct !== null ? (
                           <div
                             className={`h-full rounded-full transition-all ${
-                              ch.status === 'empty' ? 'bg-rose-500' : meta.barCls
+                              effStatus === 'empty' ? 'bg-rose-500' : meta.barCls
                             }`}
                             style={{ width: `${pct}%` }}
                           />
                         ) : (
                           <div
                             className={`h-full rounded-full ${
-                              ch.status === 'empty'
+                              effStatus === 'empty'
                                 ? 'bg-rose-500 w-0'
-                                : ch.status === 'low'
+                                : effStatus === 'low'
                                   ? 'bg-amber-400 w-1/6'
-                                  : ch.status === 'ok'
+                                  : effStatus === 'ok'
                                     ? `${meta.barCls} opacity-50 w-full`
                                     : 'bg-slate-300 w-0'
                             }`}
@@ -420,9 +439,9 @@ export function ConsumablesCard({
                         <span className="t3 text-slate-500 truncate" title={ch.name || meta.label}>
                           {ch.name || meta.label}
                         </span>
-                        {pct !== null && (ch.status === 'low' || ch.status === 'empty') && (
-                          <Badge tone={getStatusBadgeTone(ch.status)} className="text-[10px] px-1.5 py-[1px] shrink-0">
-                            {formatStatusLabel(ch.status, 'toner')}
+                        {pct !== null && (effStatus === 'low' || effStatus === 'empty') && (
+                          <Badge tone={getStatusBadgeTone(effStatus)} className="text-[10px] px-1.5 py-[1px] shrink-0">
+                            {formatStatusLabel(effStatus, 'toner')}
                           </Badge>
                         )}
                       </div>
