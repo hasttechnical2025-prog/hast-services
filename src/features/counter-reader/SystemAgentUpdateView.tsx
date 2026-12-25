@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   Cpu,
   DownloadCloud,
+  FlaskConical,
+  Globe,
   RefreshCw,
   Save,
   ShieldAlert,
@@ -109,6 +111,7 @@ function SystemAgentUpdateContent() {
   const { notify, toastNode } = useToast()
 
   const [release, setRelease] = useState<CrAgentReleaseConfig>(DEFAULT_CR_AGENT_RELEASE)
+  const [lastActiveScope, setLastActiveScope] = useState<'canary' | 'all'>('canary')
   const [canaryInput, setCanaryInput] = useState('99999')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -126,6 +129,7 @@ function SystemAgentUpdateContent() {
         if (j.data?.agentRelease) {
           const rel = j.data.agentRelease as CrAgentReleaseConfig
           setRelease(rel)
+          if (rel.scope === 'canary' || rel.scope === 'all') setLastActiveScope(rel.scope)
           setCanaryInput((rel.canaryCodes || ['99999']).join(', '))
         }
       })
@@ -294,51 +298,120 @@ function SystemAgentUpdateContent() {
           onSubmit={handleSave}
           className="xl:col-span-7 h-full flex flex-col bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-sm font-semibold text-slate-900">Đẩy cập nhật Agent từ xa (Auto-Update)</h2>
                 <Badge tone={meta.tone}>{meta.label}</Badge>
               </div>
               <p className="t2 text-slate-500 mt-0.5">
-                Agent v2.2.0+ tự kiểm tra SHA-256 + <code>--version</code> và tự rollback nếu lỗi. Chỉ nâng bản cao hơn, không hạ bản.
+                Agent tự kiểm tra SHA-256 + <code>--version</code> và tự rollback nếu lỗi. Chỉ nâng bản cao hơn, không hạ bản.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (release.scope === 'off') {
+                  setRelease((r) => ({ ...r, scope: lastActiveScope }))
+                } else {
+                  setLastActiveScope(release.scope)
+                  setRelease((r) => ({ ...r, scope: 'off' }))
+                }
+              }}
+              className={[
+                'relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer shrink-0 mt-0.5',
+                release.scope !== 'off' ? 'bg-blue-600' : 'bg-slate-300',
+              ].join(' ')}
+              aria-label="Bật tắt Auto-Update"
+              title={release.scope !== 'off' ? 'Đang bật Auto-Update — bấm để tắt' : 'Đang tắt — bấm để bật'}
+            >
+              <span
+                className={[
+                  'inline-block h-4 w-4 transform rounded-full bg-white transition-transform',
+                  release.scope !== 'off' ? 'translate-x-4' : 'translate-x-0.5',
+                ].join(' ')}
+              />
+            </button>
           </div>
 
           {loading ? (
-            <p className="text-xs text-slate-400">Đang tải cấu hình phát hành…</p>
+            <p className="text-xs text-slate-400">Đang tải cấu hình…</p>
           ) : (
             <>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">Phạm vi phát hành</label>
-                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-slate-100 border border-slate-200">
-                  {(
-                    [
-                      { key: 'off', label: 'Tắt phát hành' },
-                      { key: 'canary', label: 'Thử nghiệm (Canary)' },
-                      { key: 'all', label: 'Toàn bộ trạm' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = release.scope === opt.key
-                    return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => setRelease((r) => ({ ...r, scope: opt.key }))}
+              {release.scope === 'off' ? (
+                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-500">
+                  Đang tắt tự động cập nhật. Các trạm Agent sẽ giữ nguyên phiên bản hiện tại — gạt công tắc góc trên bên phải khi sẵn sàng đẩy bản mới.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <label className="block text-xs font-medium text-slate-600">Phạm vi áp dụng</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLastActiveScope('canary')
+                        setRelease((r) => ({ ...r, scope: 'canary' }))
+                      }}
+                      className={[
+                        'rounded-lg border p-3 text-left transition cursor-pointer flex items-start gap-2.5',
+                        release.scope === 'canary'
+                          ? 'border-amber-400 bg-amber-50/60 ring-1 ring-amber-300/60'
+                          : 'border-slate-200 bg-white hover:bg-slate-50',
+                      ].join(' ')}
+                    >
+                      <span
                         className={[
-                          'py-1.5 px-2.5 rounded-md text-xs transition cursor-pointer',
-                          active
-                            ? 'bg-white text-blue-700 font-semibold shadow-xs'
-                            : 'text-slate-600 font-medium hover:text-slate-900',
+                          'mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0',
+                          release.scope === 'canary' ? 'border-amber-500' : 'border-slate-300',
                         ].join(' ')}
                       >
-                        {opt.label}
-                      </button>
-                    )
-                  })}
+                        {release.scope === 'canary' && <span className="w-2 h-2 rounded-full bg-amber-500" />}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                          <FlaskConical className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>Chỉ trạm thử nghiệm</span>
+                        </div>
+                        <p className="t3 text-slate-500 mt-0.5">
+                          Đẩy trước cho trạm test (99999) để kiểm tra an toàn
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLastActiveScope('all')
+                        setRelease((r) => ({ ...r, scope: 'all' }))
+                      }}
+                      className={[
+                        'rounded-lg border p-3 text-left transition cursor-pointer flex items-start gap-2.5',
+                        release.scope === 'all'
+                          ? 'border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-300/60'
+                          : 'border-slate-200 bg-white hover:bg-slate-50',
+                      ].join(' ')}
+                    >
+                      <span
+                        className={[
+                          'mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0',
+                          release.scope === 'all' ? 'border-emerald-600' : 'border-slate-300',
+                        ].join(' ')}
+                      >
+                        {release.scope === 'all' && <span className="w-2 h-2 rounded-full bg-emerald-600" />}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                          <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>Toàn bộ trạm</span>
+                        </div>
+                        <p className="t3 text-slate-500 mt-0.5">
+                          Đồng loạt cập nhật mọi trạm sau khi thử nghiệm ổn
+                        </p>
+                      </div>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-4">
@@ -436,7 +509,7 @@ function SystemAgentUpdateContent() {
                 )}
                 <Button type="submit" className="gap-1.5" disabled={saving}>
                   <Save className="w-3.5 h-3.5" />
-                  <span>{saving ? 'Đang lưu…' : 'Lưu cấu hình phát hành'}</span>
+                  <span>{saving ? 'Đang lưu…' : 'Lưu cấu hình'}</span>
                 </Button>
               </div>
             </>
