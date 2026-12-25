@@ -439,10 +439,13 @@ export function MobileCounterView() {
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-3 space-y-2">
           <div className="text-xs font-semibold text-slate-800">Tra Mã máy để cài đặt Agent</div>
           <p className="text-[11px] text-slate-500">
-            Nhập chính xác <b>Mã máy</b> tại điểm khách hàng để lấy mã cài đặt (không hiển thị danh sách khách hàng khác).
+            Nhập chính xác <b>Mã máy</b> tại điểm khách hàng để lấy mã cài đặt.
           </p>
           <form onSubmit={handleLookupSite} className="flex items-center gap-1.5">
             <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
               value={lookupCode}
               onChange={(e) => {
                 setLookupCode(e.target.value)
