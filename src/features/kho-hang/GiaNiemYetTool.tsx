@@ -14,7 +14,8 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { TableLoading, usePaged, ListFrame, SearchInput, ClearFilters, normVi } from '@/ui'
+import { TableLoading, usePaged, ListFrame, SearchInput, ClearFilters, normVi, MoneyInput, fmtMoneyDec, parseDecMoney } from '@/ui'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
 import { exportRowsToExcel } from '@/lib/excel'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
 import { KHO_TOPIC, DATA_EVENT } from '@/lib/realtime'
@@ -83,13 +84,8 @@ function isRowDirty(r: GiaRow, e: EditEntry | undefined, cols: PriceCols): boole
   return false
 }
 
-function fmtDigits(s: string): string {
-  const d = String(s).replace(/\D/g, '')
-  return d ? Number(d).toLocaleString('vi-VN') : ''
-}
-
 function fmtNum(n: number | null | undefined): string {
-  return n == null ? '—' : Number(n).toLocaleString('vi-VN')
+  return n == null ? '—' : fmtMoneyDec(n, INVOICE_MAX_DECIMALS)
 }
 
 export function GiaNiemYetTool({
@@ -235,8 +231,8 @@ export function GiaNiemYetTool({
         const prices: Partial<Record<PriceKey, number>> = {}
         colMap.forEach((tgt, i) => {
           if (tgt) {
-            const raw = String(c[i + 1] ?? '').replace(/\D/g, '')
-            if (raw !== '') prices[tgt as PriceKey] = Number(raw)
+            const parsed = parseDecMoney(String(c[i + 1] ?? ''))
+            if (parsed != null && parsed >= 0) prices[tgt as PriceKey] = roundDec(parsed, INVOICE_MAX_DECIMALS)
           }
         })
         let status: 'ok' | 'err' = 'ok'
@@ -749,11 +745,11 @@ export function GiaNiemYetTool({
                   {cols.niem_yet && (
                     <td className="px-2.5 py-2 text-right">
                       {canEdit ? (
-                        <Input
-                          inputMode="numeric"
-                          value={fmtDigits(e.gia_niem_yet)}
-                          onChange={ev => setE(r.ma_hang, 'gia_niem_yet', ev.target.value)}
-                          className={`h-8 w-24 text-right text-xs px-1.5 ml-auto bg-white ${dirty ? 'border-blue-400' : ''}`}
+                        <MoneyInput
+                          value={e.gia_niem_yet}
+                          maxDecimals={INVOICE_MAX_DECIMALS}
+                          onChange={val => setE(r.ma_hang, 'gia_niem_yet', val)}
+                          className={`h-8 w-28 text-right text-xs px-1.5 ml-auto bg-white ${dirty ? 'border-blue-400' : ''}`}
                         />
                       ) : (
                         <span className="text-slate-700">{fmtNum(r.gia_niem_yet)}</span>
@@ -763,11 +759,11 @@ export function GiaNiemYetTool({
                   {cols.nhan_vien && (
                     <td className="px-2.5 py-2 text-right">
                       {canEdit ? (
-                        <Input
-                          inputMode="numeric"
-                          value={fmtDigits(e.gia_nhan_vien)}
-                          onChange={ev => setE(r.ma_hang, 'gia_nhan_vien', ev.target.value)}
-                          className={`h-8 w-24 text-right text-xs px-1.5 ml-auto bg-white ${dirty ? 'border-blue-400' : ''}`}
+                        <MoneyInput
+                          value={e.gia_nhan_vien}
+                          maxDecimals={INVOICE_MAX_DECIMALS}
+                          onChange={val => setE(r.ma_hang, 'gia_nhan_vien', val)}
+                          className={`h-8 w-28 text-right text-xs px-1.5 ml-auto bg-white ${dirty ? 'border-blue-400' : ''}`}
                         />
                       ) : (
                         <span className="text-slate-700">{fmtNum(r.gia_nhan_vien)}</span>
@@ -777,11 +773,11 @@ export function GiaNiemYetTool({
                   {cols.quan_ly && (
                     <td className="px-2.5 py-2 text-right">
                       {canEdit ? (
-                        <Input
-                          inputMode="numeric"
-                          value={fmtDigits(e.gia_quan_ly)}
-                          onChange={ev => setE(r.ma_hang, 'gia_quan_ly', ev.target.value)}
-                          className={`h-8 w-24 text-right text-xs px-1.5 ml-auto bg-white ${dirty ? 'border-blue-400' : ''}`}
+                        <MoneyInput
+                          value={e.gia_quan_ly}
+                          maxDecimals={INVOICE_MAX_DECIMALS}
+                          onChange={val => setE(r.ma_hang, 'gia_quan_ly', val)}
+                          className={`h-8 w-28 text-right text-xs px-1.5 ml-auto bg-white ${dirty ? 'border-blue-400' : ''}`}
                         />
                       ) : (
                         <span className="text-slate-700">{fmtNum(r.gia_quan_ly)}</span>

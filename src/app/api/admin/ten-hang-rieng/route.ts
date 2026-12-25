@@ -4,6 +4,8 @@ import { requireRole } from '@/lib/session'
 import { broadcastJobsChanged, broadcastCongNoChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 import { ensureVatTuSnapshot, restoreVatTuSnapshot } from '@/lib/vat-tu-snapshot'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
+import { parseDecMoney } from '@/ui/format'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -75,21 +77,13 @@ async function lockedTickets(ticketIds: string[], userId: string, role: string):
   return null
 }
 
-// Parse đơn giá linh hoạt: hỗ trợ số JS (1388888.88889), chuỗi chuẩn Mỹ (1388888.89),
-// và chuỗi kiểu Việt Nam (1.388.888,88889). Giữ tối đa 5 chữ số thập phân.
+// Parse đơn giá linh hoạt: hỗ trợ số JS (1388888.889), chuỗi chuẩn Mỹ (1388888.89),
+// và chuỗi kiểu Việt Nam (1.388.888,889). Chuẩn hóa giữ tối đa 3 chữ số thập phân.
 const parseGia = (v: unknown): number | undefined => {
   if (v === '' || v === null || v === undefined) return undefined
-  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
-  let s = String(v).trim().replace(/[^\d.,-]/g, '')
-  if (!s) return undefined
-  if (s.includes(',')) {
-    s = s.replace(/\./g, '').replace(',', '.')
-  } else {
-    const parts = s.split('.')
-    if (parts.length > 2) s = parts.join('')
-  }
-  const n = Number(s)
-  return Number.isFinite(n) ? n : undefined
+  if (typeof v === 'number') return Number.isFinite(v) ? roundDec(v, INVOICE_MAX_DECIMALS) : undefined
+  const n = parseDecMoney(String(v))
+  return n != null && Number.isFinite(n) ? roundDec(n, INVOICE_MAX_DECIMALS) : undefined
 }
 
 export async function PUT(request: Request) {

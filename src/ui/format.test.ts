@@ -29,8 +29,10 @@ describe('fmtMoney — số tiền nguyên, phân tách nghìn bằng dấu ch�
 })
 
 describe('fmtMoneyDec — tiền có thể lẻ (đơn giá chưa VAT ÷ 1,08)', () => {
-  it('thập phân dùng "," kiểu vi-VN, tối đa 2 chữ số', () => {
+  it('thập phân dùng "," kiểu vi-VN, mặc định tối đa 3 chữ số', () => {
+    expect(fmtMoneyDec(2166666.667)).toBe('2.166.666,667')
     expect(fmtMoneyDec(2166666.67)).toBe('2.166.666,67')
+    expect(fmtMoneyDec(1.23456)).toBe('1,235')
   })
   it('số chẵn không thừa phần thập phân', () => {
     expect(fmtMoneyDec(2340000)).toBe('2.340.000')
@@ -51,8 +53,11 @@ describe('parseDecMoney — bóc chuỗi người dùng gõ về số', () => {
     expect(parseDecMoney('2.166.666,67')).toBe(2166666.67)
     expect(parseDecMoney('2.340.000')).toBe(2340000) // nhiều "." không "," -> "." là nghìn
   })
-  it('một dấu "." coi là thập phân', () => {
+  it('một dấu "." coi là thập phân, trừ dạng tiền chẵn nghìn xxx.000', () => {
     expect(parseDecMoney('1.5')).toBe(1.5)
+    expect(parseDecMoney('925.926')).toBe(925.926)
+    expect(parseDecMoney('400.000')).toBe(400000)
+    expect(parseDecMoney('3.333.333.5')).toBe(3333333.5)
   })
   it('bỏ ký tự rác (đ, khoảng trắng, chữ)', () => {
     expect(parseDecMoney('2.000.000 đ')).toBe(2000000)

@@ -27,6 +27,7 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import { fmtThang } from '@/lib/bao-tri'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
 import {
   VALID_PHI_BT_VATS,
   buildPhiBtInvoiceLines,
@@ -152,19 +153,20 @@ function DonGiaInput({
   const [raw, setRaw] = useState('')
   return (
     <Input
-      value={editing ? raw : value != null ? fmtMoneyDec(value, 5) : ''}
+      value={editing ? raw : value != null ? fmtMoneyDec(value, INVOICE_MAX_DECIMALS) : ''}
       inputMode="decimal"
       placeholder="0"
-      title="Đơn giá/máy/năm (chưa VAT) — nhập được số lẻ tối đa 5 chữ số thập phân"
+      title={`Đơn giá/máy/năm (chưa VAT) — nhập được số lẻ tối đa ${INVOICE_MAX_DECIMALS} chữ số thập phân`}
       className={`${heightClass} bg-white text-right text-xs font-mono`}
       onFocus={() => {
-        setRaw(value != null ? String(value) : '')
+        setRaw(value != null ? String(value).replace('.', ',') : '')
         setEditing(true)
       }}
       onChange={e => setRaw(e.target.value.replace(/[^\d.,]/g, ''))}
       onBlur={() => {
         setEditing(false)
-        onChange(parseDecMoney(raw))
+        const parsed = parseDecMoney(raw)
+        onChange(parsed == null ? null : roundDec(parsed, INVOICE_MAX_DECIMALS))
       }}
     />
   )
@@ -885,7 +887,7 @@ export default function PhiBaoTriModule({
                           <td className="px-3 py-2 text-right font-mono">
                             {editHd.readOnly ? (
                               <span className="text-slate-800">
-                                {m.don_gia_bt != null ? `${fmtMoneyDec(m.don_gia_bt, 5)} đ` : '—'}
+                                {m.don_gia_bt != null ? `${fmtMoneyDec(m.don_gia_bt, INVOICE_MAX_DECIMALS)} đ` : '—'}
                               </span>
                             ) : (
                               <DonGiaInput
@@ -1118,8 +1120,8 @@ export default function PhiBaoTriModule({
                   <div className="t2 text-slate-500 flex items-center justify-between">
                     <span>Quy cách dòng</span>
                     <span className="font-mono text-slate-700">
-                      {fmtMoneyDec(billPreview.lines[0].so_luong, 5)} {billPreview.lines[0].don_vi_tinh} ×{' '}
-                      {fmtMoneyDec(billPreview.lines[0].don_gia, 5)} đ
+                      {fmtMoneyDec(billPreview.lines[0].so_luong, INVOICE_MAX_DECIMALS)} {billPreview.lines[0].don_vi_tinh} ×{' '}
+                      {fmtMoneyDec(billPreview.lines[0].don_gia, INVOICE_MAX_DECIMALS)} đ
                     </span>
                   </div>
                 )}

@@ -8,6 +8,7 @@ import { requireTab } from '@/lib/session'
 import { docSoTien } from '@/lib/report/bao-gia'
 import { chotSoLabel, kyNgayHoaDon, tinhBangKeGop, KhungBilling } from '@/lib/thue-cpc'
 import { errMsg } from '@/lib/err-msg'
+import { INVOICE_MAX_DECIMALS } from '@/lib/invoice-math'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -18,10 +19,11 @@ const TEN_CONG_TY = 'Công ty CP Siêu Thanh Hà Nội'
 const money = (v: unknown) => Math.round(Number(v) || 0).toLocaleString('vi-VN')
 const num = (v: unknown) => (v === null || v === undefined || v === '' ? '' : (Number(v) || 0).toLocaleString('vi-VN'))
 // Số/tiền = 0 (hoặc rỗng) -> để TRỐNG (tránh in "0" gây rối cho máy chỉ có bản đen trắng)
-const numB = (v: unknown) => (Number(v) > 0 ? Number(v).toLocaleString('vi-VN') : '')
+const numB = (v: unknown) => (Number(v) > 0 ? Number(v).toLocaleString('vi-VN', { maximumFractionDigits: INVOICE_MAX_DECIMALS }) : '')
 const moneyB = (v: unknown) => (Number(v) > 0 ? Math.round(Number(v)).toLocaleString('vi-VN') : '')
+const priceB = (v: unknown) => (Number(v) > 0 ? Number(v).toLocaleString('vi-VN', { maximumFractionDigits: INVOICE_MAX_DECIMALS }) : '')
 // Hiển thị '-' khi bằng 0 (cột số bản tính phí / thành tiền, giống mẫu giấy)
-const dash = (v: unknown) => (Number(v) > 0 ? Number(v).toLocaleString('vi-VN') : '-')
+const dash = (v: unknown) => (Number(v) > 0 ? Math.round(Number(v)).toLocaleString('vi-VN') : '-')
 
 const fmtDMY = (d: unknown) => {
   if (!d) return ''
@@ -171,7 +173,7 @@ export async function GET(request: Request) {
         TEN_KH: khung.ten_hop_dong || '',
         DIA_CHI: kh0.dia_chi || '',
         DIA_CHI_MAY: kh0.vi_tri_dat_may || '',
-        GIA_THUE: money(gop.giaThue),
+        GIA_THUE: priceB(gop.giaThue) || '0',
         TONG_SD_DEN: numB(gop.sumBw),
         TONG_SD_MAU: numB(gop.sumMau),
         MP_DEN: numB(gop.mpBw),
@@ -180,7 +182,7 @@ export async function GET(request: Request) {
         TP_MAU: dash(gop.tpMau),
         DG_DEN: numB(gop.dgBw),
         DG_MAU: numB(gop.dgMau),
-        CARD: moneyB(gop.cardReader),
+        CARD: priceB(gop.cardReader),
         TT_DEN: dash(gop.ttBw),
         TT_MAU: dash(gop.ttMau),
         TT_MAY_BC: money(gop.ttMayBc),
@@ -226,7 +228,7 @@ export async function GET(request: Request) {
         MAU_TP: dash(r.so_mau_tinh_phi),
         MAU_DG: numB(kh.don_gia_mau),
         MAU_TT: dash(tienMau),
-        PHI_TOI_THIEU_THANG: moneyB(r.phi_thue_co_dinh),
+        PHI_TOI_THIEU_THANG: priceB(r.phi_thue_co_dinh),
       }
       buf = render('bang-ke-don-may.docx', data)
       tenFile = `Bang-ke-ban-chup-${data.TEN_KH || 'KH'}-${bk.thang_nam}`

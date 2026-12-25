@@ -3,6 +3,15 @@ import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole, type SessionUser } from '@/lib/session'
 import { logAudit } from '@/lib/audit'
 import { errMsg } from '@/lib/err-msg'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
+import { parseDecMoney } from '@/ui/format'
+
+function parsePriceDec(v: unknown): number {
+  if (v === '' || v == null) return 0
+  const n = typeof v === 'number' ? v : parseDecMoney(String(v))
+  if (n == null || !Number.isFinite(n) || n < 0) return 0
+  return roundDec(n, INVOICE_MAX_DECIMALS)
+}
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -59,7 +68,7 @@ export async function POST(request: Request) {
           ma_hang: String(r.ma_hang || '').trim().toUpperCase(),
           ten_hang: String(r.ten_hang || '').trim(),
           dvt: String(r.dvt || '').trim() || 'Cái',
-          don_gia_niem_yet: Number(r.don_gia_niem_yet) || 0,
+          don_gia_niem_yet: parsePriceDec(r.don_gia_niem_yet),
           hang: String(r.hang || '').trim() || null,
           model: String(r.model || '').trim() || null,
         }))
@@ -79,7 +88,7 @@ export async function POST(request: Request) {
       ma_hang: ma,
       ten_hang: String(b.ten_hang).trim(),
       dvt: String(b.dvt || '').trim() || 'Cái',
-      don_gia_niem_yet: Number(b.don_gia_niem_yet) || 0,
+      don_gia_niem_yet: parsePriceDec(b.don_gia_niem_yet),
       hang: String(b.hang || '').trim() || null,
       model: String(b.model || '').trim() || null,
       ghi_chu: String(b.ghi_chu || '').trim() || null,
@@ -109,7 +118,7 @@ export async function PUT(request: Request) {
     const updates: Record<string, unknown> = { updated_at: new Date().toISOString() }
     if (b.ten_hang !== undefined) updates.ten_hang = String(b.ten_hang || '').trim()
     if (b.dvt !== undefined) updates.dvt = String(b.dvt || '').trim() || 'Cái'
-    if (b.don_gia_niem_yet !== undefined) updates.don_gia_niem_yet = Number(b.don_gia_niem_yet) || 0
+    if (b.don_gia_niem_yet !== undefined) updates.don_gia_niem_yet = parsePriceDec(b.don_gia_niem_yet)
     if (b.hang !== undefined) updates.hang = String(b.hang || '').trim() || null
     if (b.model !== undefined) updates.model = String(b.model || '').trim() || null
     if (b.ghi_chu !== undefined) updates.ghi_chu = String(b.ghi_chu || '').trim() || null

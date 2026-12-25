@@ -1792,3 +1792,34 @@ FROM public.soct_giam_dinh gd
 WHERE vt.id_giam_dinh = gd.id
   AND gd.da_thay = true
   AND vt.trang_thai = 'cho_thay';
+
+-- =============================================================================
+-- supabase_migration_128_price_3_decimals.sql
+-- =============================================================================
+ALTER TABLE public.soct_khach_hang
+  ALTER COLUMN phi_thue_thang TYPE NUMERIC(18, 3),
+  ALTER COLUMN don_gia_bw     TYPE NUMERIC(18, 3),
+  ALTER COLUMN don_gia_mau    TYPE NUMERIC(18, 3);
+
+ALTER TABLE public.soct_thue_cpc_hop_dong_khung
+  ALTER COLUMN phi_co_ban  TYPE NUMERIC(18, 3),
+  ALTER COLUMN don_gia_bw  TYPE NUMERIC(18, 3),
+  ALTER COLUMN don_gia_mau TYPE NUMERIC(18, 3),
+  ALTER COLUMN card_reader TYPE NUMERIC(18, 3);
+
+ALTER TABLE public.soct_kho_hang
+  ALTER COLUMN gia_niem_yet  TYPE NUMERIC(18, 3),
+  ALTER COLUMN gia_nhan_vien TYPE NUMERIC(18, 3),
+  ALTER COLUMN gia_quan_ly   TYPE NUMERIC(18, 3);
+
+ALTER TABLE public.soct_hang_hoa
+  ALTER COLUMN don_gia_niem_yet TYPE NUMERIC(18, 3);
+
+ALTER TABLE public.soct_lenh_xuat_ct
+  ALTER COLUMN don_gia    TYPE NUMERIC(18, 3),
+  ALTER COLUMN thanh_tien TYPE NUMERIC(18, 3);
+
+UPDATE public.soct_cong_viec
+SET vat_tu_goc = NULL
+WHERE trang_thai_hd IN ('Chưa hóa đơn', 'Đã báo giá')
+  AND vat_tu_goc IS NOT NULL;

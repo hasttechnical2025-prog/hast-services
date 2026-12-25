@@ -192,7 +192,7 @@ export function CongNoTool({
     async (showSpinner = true) => {
       if (showSpinner) setRefreshing(true)
       try {
-        const res = await fetch('/api/admin/cong-no')
+        const res = await fetch('/api/admin/cong-no', { cache: 'no-store' })
         const j = await res.json()
         if (res.ok) setList((j.data || []) as CongNoTicket[])
         else showNotification('error', j.error || 'Lỗi tải công nợ')
@@ -208,7 +208,7 @@ export function CongNoTool({
 
   useEffect(() => {
     let active = true
-    fetch('/api/admin/cong-no')
+    fetch('/api/admin/cong-no', { cache: 'no-store' })
       .then(r => r.json().then(j => ({ ok: r.ok, j })))
       .then(({ ok, j }) => {
         if (!active) return
@@ -226,7 +226,7 @@ export function CongNoTool({
     }
   }, [showNotification])
 
-  useRealtimeRefetch([CONGNO_TOPIC, JOBS_TOPIC], DATA_EVENT, () => fetchList(false))
+  useRealtimeRefetch([CONGNO_TOPIC, JOBS_TOPIC], DATA_EVENT, () => fetchList(false), true, 0, undefined, 5_000)
 
   // Gom nhóm khách hàng (cụm / điểm máy) + tính sẵn tổng tiền, ngày cũ nhất, chuỗi tìm kiếm không dấu
   const custs: CustGroup[] = useMemo(() => {
@@ -461,7 +461,7 @@ export function CongNoTool({
       ws.getCell(totalIdx, 1).alignment = { horizontal: 'right' }
       ws.getRow(1).font = { bold: true }
       ws.views = [{ state: 'frozen', ySplit: 1 }]
-      ws.getColumn(8).numFmt = '#,##0.#####'
+      ws.getColumn(8).numFmt = '#,##0.###'
       ;[9, 10, 11].forEach(c => {
         ws.getColumn(c).numFmt = '#,##0'
       })

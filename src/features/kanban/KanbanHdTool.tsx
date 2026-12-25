@@ -2,9 +2,10 @@
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { AlertCircle, CheckCircle, Clock, User, Users, CheckSquare, Layers, FileText, RefreshCw, Landmark, Download, Upload, Info, Send, Lock, LockOpen, Scissors } from "lucide-react"
-import { SearchInput, DateRangeField } from "@/ui"
+import { SearchInput, DateRangeField, fmtMoneyDec } from "@/ui"
 import { exportRowsToExcel } from "@/lib/excel"
 import {
+  INVOICE_MAX_DECIMALS,
   aggVatTu,
   tenHangKeToan,
   calcInvoiceTotals,
@@ -2109,7 +2110,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                         <td>{l.ten_hang_hd || l.ten_hang || ''}</td>
                         <td className="text-center">{l.dvt || 'Cái'}</td>
                         <td className="text-center font-semibold">{l.so_luong}</td>
-                        <td className="text-right">{fmtVnd(l.don_gia)}</td>
+                        <td className="text-right">{fmtMoneyDec(l.don_gia, INVOICE_MAX_DECIMALS) || '0'}</td>
                         <td className="text-center">{l.vat}%</td>
                         <td className="text-right font-semibold">{fmtVnd(l.thanh_tien)}</td>
                       </tr>

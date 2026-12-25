@@ -3,6 +3,8 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
 import { logAudit } from '@/lib/audit'
 import { docSoTien } from '@/lib/report/bao-gia'
+import { INVOICE_MAX_DECIMALS } from '@/lib/invoice-math'
+import { fmtMoneyDec } from '@/ui/format'
 import PizZip from 'pizzip'
 import Docxtemplater from 'docxtemplater'
 import fs from 'fs'
@@ -49,7 +51,7 @@ export async function GET(request: Request) {
         ten_hang: l.ten_hang_hd || l.ten_hang || l.ma_hang || '',
         dvt: l.dvt || 'Cái',
         so_luong: sl,
-        don_gia: money(dg),
+        don_gia: fmtMoneyDec(dg, INVOICE_MAX_DECIMALS) || '0',
         thanh_tien: money(tt),
       }
     })

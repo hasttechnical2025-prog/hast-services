@@ -4,6 +4,7 @@ import { requireTab } from '@/lib/session'
 import { broadcastThueCpcChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 import { errMsg } from '@/lib/err-msg'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -91,13 +92,13 @@ export async function POST(request: Request) {
       .from('soct_thue_cpc_hop_dong_khung')
       .insert({
         ten_hop_dong: ten,
-        phi_co_ban: Math.max(0, parseFloat(String(body.phi_co_ban || 0)) || 0),
+        phi_co_ban: roundDec(Math.max(0, parseFloat(String(body.phi_co_ban || 0)) || 0), INVOICE_MAX_DECIMALS),
         vat_thue_cpc: vat,
-        don_gia_bw: Math.max(0, parseFloat(String(body.don_gia_bw || 0)) || 0),
-        don_gia_mau: Math.max(0, parseFloat(String(body.don_gia_mau || 0)) || 0),
+        don_gia_bw: roundDec(Math.max(0, parseFloat(String(body.don_gia_bw || 0)) || 0), INVOICE_MAX_DECIMALS),
+        don_gia_mau: roundDec(Math.max(0, parseFloat(String(body.don_gia_mau || 0)) || 0), INVOICE_MAX_DECIMALS),
         mien_phi_bw: Math.max(0, parseInt(String(body.mien_phi_bw || 0), 10) || 0),
         mien_phi_mau: Math.max(0, parseInt(String(body.mien_phi_mau || 0), 10) || 0),
-        card_reader: Math.max(0, parseFloat(String(body.card_reader || 0)) || 0),
+        card_reader: roundDec(Math.max(0, parseFloat(String(body.card_reader || 0)) || 0), INVOICE_MAX_DECIMALS),
         ten_dv_thue_may: String(body.ten_dv_thue_may || '').trim() || null,
         ten_dv_dau_doc: String(body.ten_dv_dau_doc || '').trim() || null,
         ghi_chu: String(body.ghi_chu || '').trim() || null,
@@ -131,7 +132,7 @@ export async function PUT(request: Request) {
       if (!ten) return NextResponse.json({ error: 'Tên hợp đồng không được để trống' }, { status: 400 })
       updates.ten_hop_dong = ten
     }
-    if (body.phi_co_ban !== undefined) updates.phi_co_ban = Math.max(0, parseFloat(String(body.phi_co_ban || 0)) || 0)
+    if (body.phi_co_ban !== undefined) updates.phi_co_ban = roundDec(Math.max(0, parseFloat(String(body.phi_co_ban || 0)) || 0), INVOICE_MAX_DECIMALS)
     if (body.vat_thue_cpc !== undefined) {
       const vat = parseFloat(String(body.vat_thue_cpc))
       if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
@@ -139,11 +140,11 @@ export async function PUT(request: Request) {
       }
       updates.vat_thue_cpc = vat
     }
-    if (body.don_gia_bw !== undefined) updates.don_gia_bw = Math.max(0, parseFloat(String(body.don_gia_bw || 0)) || 0)
-    if (body.don_gia_mau !== undefined) updates.don_gia_mau = Math.max(0, parseFloat(String(body.don_gia_mau || 0)) || 0)
+    if (body.don_gia_bw !== undefined) updates.don_gia_bw = roundDec(Math.max(0, parseFloat(String(body.don_gia_bw || 0)) || 0), INVOICE_MAX_DECIMALS)
+    if (body.don_gia_mau !== undefined) updates.don_gia_mau = roundDec(Math.max(0, parseFloat(String(body.don_gia_mau || 0)) || 0), INVOICE_MAX_DECIMALS)
     if (body.mien_phi_bw !== undefined) updates.mien_phi_bw = Math.max(0, parseInt(String(body.mien_phi_bw || 0), 10) || 0)
     if (body.mien_phi_mau !== undefined) updates.mien_phi_mau = Math.max(0, parseInt(String(body.mien_phi_mau || 0), 10) || 0)
-    if (body.card_reader !== undefined) updates.card_reader = Math.max(0, parseFloat(String(body.card_reader || 0)) || 0)
+    if (body.card_reader !== undefined) updates.card_reader = roundDec(Math.max(0, parseFloat(String(body.card_reader || 0)) || 0), INVOICE_MAX_DECIMALS)
     if (body.ten_dv_thue_may !== undefined) updates.ten_dv_thue_may = String(body.ten_dv_thue_may || '').trim() || null
     if (body.ten_dv_dau_doc !== undefined) updates.ten_dv_dau_doc = String(body.ten_dv_dau_doc || '').trim() || null
     if (body.ghi_chu !== undefined) updates.ghi_chu = String(body.ghi_chu || '').trim() || null

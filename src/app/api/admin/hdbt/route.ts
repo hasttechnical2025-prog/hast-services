@@ -5,6 +5,7 @@ import { logAudit } from '@/lib/audit'
 import { broadcastBaoTriChanged, broadcastKhachChanged } from '@/lib/realtime'
 import { LOAI_HD_BAO_TRI } from '@/lib/bao-tri'
 import { mirrorActiveHdbtToKhachHang } from '@/lib/hdbt-mirror'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -243,7 +244,7 @@ export async function POST(request: Request) {
         tam_dung_tu_thang: tdTu,
         tam_dung_den_thang: tdDen,
         ghi_chu_bao_tri: String(it.ghi_chu_bao_tri || '').trim() || null,
-        don_gia_bt: dg != null && Number.isFinite(dg) && dg >= 0 ? dg : null,
+        don_gia_bt: dg != null && Number.isFinite(dg) && dg >= 0 ? roundDec(dg, INVOICE_MAX_DECIMALS) : null,
         so_thang_bt: st != null && Number.isInteger(st) && st >= 0 && st <= 24 ? st : null,
       })
     }

@@ -140,10 +140,10 @@ export function tinhBangKeGop(
   const ttBw = Math.round(tpBw * dgBw)
   const ttMau = Math.round(tpMau * dgMau)
   const phiCoBan = n(khung.phi_co_ban)
-  const giaThue = Math.round(phiCoBan + phiMayThem)
-  const cardReader = Math.round(n(khung.card_reader))
-  const ttMayBc = giaThue + ttBw + ttMau
-  const tongTruocVat = ttMayBc + cardReader
+  const giaThue = Math.round((phiCoBan + phiMayThem) * 1000) / 1000
+  const cardReader = Math.round(n(khung.card_reader) * 1000) / 1000
+  const ttMayBc = Math.round(giaThue) + ttBw + ttMau
+  const tongTruocVat = ttMayBc + Math.round(cardReader)
   const vatRate = vatOverride != null ? n(vatOverride) : n(khung.vat_thue_cpc ?? 8)
   const tienVat = Math.round((tongTruocVat * vatRate) / 100)
   const tongSauVat = tongTruocVat + tienVat

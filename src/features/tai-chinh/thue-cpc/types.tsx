@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
+import { fmtMoneyDec, parseDecMoney } from '@/ui/format'
 import { Input } from '@/components/ui/input'
 import { ChevronUp, ChevronDown } from 'lucide-react'
 import { CounterStatus } from '@/lib/thue-cpc'
@@ -147,7 +149,7 @@ export const money = (v: unknown) => Math.round(Number(v) || 0).toLocaleString('
 export const fmtPrice = (v: unknown) => {
   const n = Number(v)
   if (!Number.isFinite(n)) return '0'
-  return n.toLocaleString('vi-VN', { maximumFractionDigits: 5 })
+  return n.toLocaleString('vi-VN', { maximumFractionDigits: INVOICE_MAX_DECIMALS })
 }
 
 export const fmtInt = (v: unknown) =>
@@ -228,7 +230,7 @@ export function SortTh<T extends string>({
   )
 }
 
-// Ô nhập số có phân tách hàng nghìn (#.###). Khi allowDecimal=true hỗ trợ nhập số thập phân (đơn giá bản in).
+// Ô nhập số có phân tách hàng nghìn (#.###). Khi allowDecimal=true hỗ trợ nhập số thập phân (tối đa 3 chữ số).
 export function NumInput({
   value,
   onChange,
@@ -246,21 +248,29 @@ export function NumInput({
   title?: string
   allowDecimal?: boolean
 }) {
+  const [focused, setFocused] = useState(false)
+  const [rawDec, setRawDec] = useState('')
   if (allowDecimal) {
-    const str = value === null || value === undefined ? '' : String(value)
+    const canon = value === null || value === undefined ? '' : String(value)
     return (
       <Input
         inputMode="decimal"
         placeholder={placeholder}
         title={title}
         disabled={disabled}
-        value={str}
-        onChange={e => {
-          const cleaned = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '')
-          const parts = cleaned.split('.')
-          const normalized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned
-          onChange(normalized)
+        value={focused ? rawDec : fmtMoneyDec(canon, INVOICE_MAX_DECIMALS)}
+        onFocus={() => {
+          const n = Number(canon)
+          setRawDec(canon === '' || !Number.isFinite(n) ? '' : String(roundDec(n, INVOICE_MAX_DECIMALS)).replace('.', ','))
+          setFocused(true)
         }}
+        onChange={e => {
+          const r = e.target.value.replace(/[^\d.,]/g, '')
+          setRawDec(r)
+          const parsed = parseDecMoney(r)
+          onChange(parsed === null ? '' : String(roundDec(parsed, INVOICE_MAX_DECIMALS)))
+        }}
+        onBlur={() => setFocused(false)}
         className={className}
       />
     )

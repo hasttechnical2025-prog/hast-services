@@ -37,6 +37,7 @@ export type Job = {
   mien_phi: boolean
   trang_thai_hd: string | null
   so_hoa_don?: string | null
+  minvoice_luc?: string | null
   ktv_id: string | null
   ktv2_id: string | null
   nguon_nhan: string | null

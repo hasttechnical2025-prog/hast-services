@@ -178,7 +178,10 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
   const anyFilterActive = !!(q || report || vatTu || tuNgay !== today || denNgay !== today || Object.values(colFilters).some(Boolean))
   const clearAll = () => { setTuNgay(today); setDenNgay(today); setQ(''); setReport(''); setVatTu(''); setColFilters({}) }
 
-  const isHdLockedJob = (j: Job) => ['Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán'].includes(j.trang_thai_hd || '') || !!j.so_hoa_don
+  const isHdLockedJob = (j: Job) =>
+    ['Chờ xuất HĐ', 'Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán'].includes(j.trang_thai_hd || '') ||
+    !!j.so_hoa_don ||
+    !!j.minvoice_luc
   const canEditJob = (j: Job) => ['Chờ nhận', 'Đã nhận'].includes(j.ket_qua) || role === 'admin'
   // Xóa: chặn mọi phiếu đã vào luồng hóa đơn (kể cả admin — phải Thu hồi HĐ ở Kanban trước).
   // tech_admin chỉ xóa phiếu chưa động tay (Chờ nhận/Đã nhận). Enforce cả server.
@@ -311,7 +314,32 @@ export function GiaoViecModule({ notify }: { notify: (type: 'success' | 'error',
         const { tong, coHD } = jobTien(j)
         // Badge MF chỉ khi phiếu CÓ vật tư (Giao mực/Thay vật tư); Sửa máy/Khác không hiện.
         const mfBadge = j.mien_phi && allVt.length > 0
-        return <div>{j.report && <div className="t2 text-slate-600">Phiếu: {j.report}</div>}{active.length > 0 && <div className={`t2 font-medium ${coHD ? 'text-emerald-600' : 'text-amber-600'}`}>{coHD ? 'Có HĐ' : 'Chưa HĐ'}: {fmtMoney(tong)} đ</div>}{returned > 0 && <div className="t3 text-indigo-600 font-medium mt-0.5">↩ Đã trả kho {returned}/{allVt.length}</div>}{mfBadge && <div className="mt-0.5"><span className="inline-block t3 font-semibold px-1 py-px rounded bg-emerald-100 text-emerald-700 border border-emerald-200">MF</span></div>}</div>
+        // Chip nhỏ (font t-time) báo trạng thái đã lên Kanban để Admin/Office thấy ngay trước khi mở sửa phiếu.
+        const kanbanChip =
+          j.trang_thai_hd === 'Chờ xuất HĐ'
+            ? { label: 'Kanban · Chờ lên HĐ', cls: 'bg-blue-50 text-blue-700 border-blue-200' }
+            : j.trang_thai_hd === 'Đang xử lý HĐ' || (!!j.minvoice_luc && !j.so_hoa_don)
+              ? { label: 'Kanban · Đang lên HĐ', cls: 'bg-amber-50 text-amber-700 border-amber-200' }
+              : j.trang_thai_hd === 'Đã lên hóa đơn' || !!j.so_hoa_don
+                ? { label: `Đã lên HĐ${j.so_hoa_don ? ` · ${j.so_hoa_don}` : ''}`, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+                : j.trang_thai_hd === 'Đã thanh toán'
+                  ? { label: 'Đã thanh toán', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' }
+                  : null
+        return (
+          <div>
+            {j.report && <div className="t2 text-slate-600">Phiếu: {j.report}</div>}
+            {active.length > 0 && <div className={`t2 font-medium ${coHD ? 'text-emerald-600' : 'text-amber-600'}`}>{coHD ? 'Có HĐ' : 'Chưa HĐ'}: {fmtMoney(tong)} đ</div>}
+            {kanbanChip && (
+              <div className="mt-0.5">
+                <span className={`inline-block w-fit t-time leading-tight font-medium border rounded px-1 py-px whitespace-nowrap ${kanbanChip.cls}`} title="Phiếu đã lên Kanban — phần vật tư & đơn giá đã khóa ở Giao việc">
+                  {kanbanChip.label}
+                </span>
+              </div>
+            )}
+            {returned > 0 && <div className="t3 text-indigo-600 font-medium mt-0.5">↩ Đã trả kho {returned}/{allVt.length}</div>}
+            {mfBadge && <div className="mt-0.5"><span className="inline-block t3 font-semibold px-1 py-px rounded bg-emerald-100 text-emerald-700 border border-emerald-200">MF</span></div>}
+          </div>
+        )
       },
     },
     {

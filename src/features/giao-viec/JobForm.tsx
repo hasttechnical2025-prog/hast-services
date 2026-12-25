@@ -9,6 +9,7 @@ import { CustomerCombobox } from './CustomerCombobox'
 import { MaterialCombobox } from './MaterialCombobox'
 import { createCustomer, saveJob, importPdf, fetchMayStatus, addKhoItem, closeGiamDinh, updateGiamDinhItems, checkReport, type ReportDup, type GiamDinhItemUpdate } from './api'
 import { fmtDate, MoneyInput } from '@/ui'
+import { INVOICE_MAX_DECIMALS } from '@/lib/invoice-math'
 import { emptyForm, emptyVatTu, todayVN, LOAI_CV_CAN_VAT_TU, RENTAL_LOAI_HD, type Job, type JobForm as JForm } from './types'
 import { useSession } from '@/features/_shell/SessionProvider'
 import { parsePhuongTienList, ptMacDinh, splitGhiChu, composeGhiChu, kmZero as kmZeroFn, PHUONG_TIEN_CFG_KEY } from '@/lib/km-rule'
@@ -398,6 +399,16 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   const lbl = 'text-sm font-medium text-slate-700'
   const inp = 'w-full h-10 px-3 rounded-md border border-slate-200 text-sm focus:border-blue-500 outline-none bg-white'
   const ghiChuBatBuoc = form.loai_cong_viec.trim() === 'Khác'
+  const hdLocked = editing && (
+    ['Chờ xuất HĐ', 'Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán'].includes(editingJob?.trang_thai_hd || '') ||
+    !!editingJob?.so_hoa_don ||
+    !!editingJob?.minvoice_luc
+  )
+  const hdLockLabel = editingJob?.so_hoa_don
+    ? `HĐ ${editingJob.so_hoa_don}`
+    : editingJob?.trang_thai_hd === 'Chờ xuất HĐ'
+      ? 'Cột 1 · Chờ lên hóa đơn'
+      : editingJob?.trang_thai_hd || 'Đã đóng dấu M-Invoice'
 
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
@@ -408,9 +419,12 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
         </div>
 
         {editing && !canEdit && <div className="mx-5 mt-3 px-3 py-2 rounded-md bg-amber-50 border border-amber-200 t2 text-amber-800">KTV đã bắt đầu việc — chỉ admin mới sửa được phiếu này.</div>}
-        {editing && (['Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán'].includes(editingJob?.trang_thai_hd || '') || !!editingJob?.so_hoa_don) && (
-          <div className="mx-5 mt-3 px-3 py-2 rounded-md bg-blue-50 border border-blue-200 t2 text-blue-800">
-            Phiếu đã vào luồng hóa đơn ({editingJob?.so_hoa_don ? `HĐ ${editingJob.so_hoa_don}` : editingJob?.trang_thai_hd}) — chỉ sửa được thông tin chung (ngày, KTV, KM, ghi chú); vật tư và MF đã khóa.
+        {hdLocked && (
+          <div className="mx-5 mt-3 px-3.5 py-2.5 rounded-md bg-amber-50 border border-amber-200 t2 text-amber-900 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold">Phiếu đã lên Kanban ({hdLockLabel})</span> — chỉ sửa được thông tin chung (ngày, KTV, phương tiện, KM, ghi chú). Phần <b>Vật tư, Đơn giá &amp; Miễn phí (MF)</b> đã khóa; muốn sửa vui lòng thao tác tại Trợ thủ hóa đơn hoặc <b>Thu hồi HĐ</b> về Công nợ ở Kanban trước.
+            </div>
           </div>
         )}
 
@@ -681,9 +695,9 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
           {/* Hình thức xuất */}
           <div className="flex items-center gap-3 flex-wrap">
             <label className={lbl}>Hình thức xuất vật tư:</label>
-            <div className="inline-flex rounded-md border border-slate-300 overflow-hidden">
-              <button type="button" onClick={() => set('mien_phi', false)} className={`px-3 h-9 text-sm transition ${!form.mien_phi ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>Có phí</button>
-              <button type="button" onClick={() => set('mien_phi', true)} className={`px-3 h-9 text-sm transition border-l border-slate-300 ${form.mien_phi ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>Miễn phí (MF)</button>
+            <div className={`inline-flex rounded-md border border-slate-300 overflow-hidden ${hdLocked ? 'opacity-60' : ''}`}>
+              <button type="button" disabled={hdLocked} onClick={() => !hdLocked && set('mien_phi', false)} className={`px-3 h-9 text-sm transition ${!form.mien_phi ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'} ${hdLocked ? 'cursor-not-allowed' : ''}`}>Có phí</button>
+              <button type="button" disabled={hdLocked} onClick={() => !hdLocked && set('mien_phi', true)} className={`px-3 h-9 text-sm transition border-l border-slate-300 ${form.mien_phi ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'} ${hdLocked ? 'cursor-not-allowed' : ''}`}>Miễn phí (MF)</button>
             </div>
             {form.mien_phi && <span className="text-xs text-emerald-600">Phiếu <b>MF</b> không vào Công nợ / Kanban — chỉ theo dõi ở Sổ công tác.</span>}
           </div>
@@ -692,7 +706,11 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
           <div className="border border-slate-200 rounded-lg overflow-hidden">
             <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex justify-between items-center">
               <h3 className="text-sm font-semibold text-slate-700">Vật tư / Linh kiện thay thế</h3>
-              <Button type="button" variant="outline" size="sm" onClick={addVt} className="h-8 text-xs gap-1"><Plus className="w-3 h-3" /> Thêm vật tư</Button>
+              {hdLocked ? (
+                <span className="t3 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">Đã khóa theo Kanban</span>
+              ) : (
+                <Button type="button" variant="outline" size="sm" onClick={addVt} className="h-8 text-xs gap-1"><Plus className="w-3 h-3" /> Thêm vật tư</Button>
+              )}
             </div>
             <div className="p-4 space-y-3 bg-white">
               {form.vat_tu.length === 0 ? <p className="text-sm text-slate-400 italic text-center py-2">Chưa có vật tư nào được chọn.</p> : form.vat_tu.map((vt, index) => {
@@ -715,13 +733,13 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
                 return (
                   <div key={vt.id || index} className="bg-slate-50 p-3 rounded-md border border-slate-100 space-y-2">
                     <div className="flex gap-2 items-end">
-                      <div className="flex-1 min-w-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Mã hàng hóa (Kho)</label><MaterialCombobox inventory={inventory} value={vt.ma_hang} onChange={v => setVt(index, 'ma_hang', v)} committed={committed} /></div>
-                      <div className="w-16 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">SL</label><input type="number" min={1} className="w-full h-9 px-2 text-sm rounded-md border border-slate-200 bg-white outline-none focus:border-blue-500" value={vt.so_luong} onChange={e => setVt(index, 'so_luong', e.target.value)} /></div>
-                      <div className="w-32 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Đơn giá</label><MoneyInput value={vt.don_gia} maxDecimals={5} onChange={v => setVt(index, 'don_gia', v)} /></div>
-                      <div className="w-20 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">VAT %</label><input type="number" min={0} step="0.1" placeholder="0" className="w-full h-9 px-2 text-sm rounded-md border border-slate-200 bg-white outline-none focus:border-blue-500" value={vt.vat} onChange={e => setVt(index, 'vat', e.target.value)} /></div>
+                      <div className="flex-1 min-w-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Mã hàng hóa (Kho)</label><MaterialCombobox inventory={inventory} value={vt.ma_hang} onChange={v => setVt(index, 'ma_hang', v)} committed={committed} disabled={hdLocked} /></div>
+                      <div className="w-16 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">SL</label><input type="number" min={1} disabled={hdLocked} className={`w-full h-9 px-2 text-sm rounded-md border border-slate-200 outline-none focus:border-blue-500 ${hdLocked ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white'}`} value={vt.so_luong} onChange={e => setVt(index, 'so_luong', e.target.value)} /></div>
+                      <div className="w-32 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Đơn giá</label><MoneyInput value={vt.don_gia} maxDecimals={INVOICE_MAX_DECIMALS} disabled={hdLocked} onChange={v => setVt(index, 'don_gia', v)} /></div>
+                      <div className="w-20 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">VAT %</label><input type="number" min={0} step="0.1" disabled={hdLocked} placeholder="0" className={`w-full h-9 px-2 text-sm rounded-md border border-slate-200 outline-none focus:border-blue-500 ${hdLocked ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white'}`} value={vt.vat} onChange={e => setVt(index, 'vat', e.target.value)} /></div>
                       <div className="w-32 shrink-0"><label className="text-xs font-medium text-slate-500 mb-1 block">Thành tiền</label><div className="h-9 flex items-center justify-end px-2 rounded-md border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700 whitespace-nowrap overflow-hidden">{Math.round(thanhTien).toLocaleString('vi-VN')} đ</div></div>
-                      <label className="shrink-0 flex items-center gap-1.5 h-9 cursor-pointer select-none"><input type="checkbox" checked={vt.hoa_don} onChange={e => setVt(index, 'hoa_don', e.target.checked)} className="w-4 h-4 accent-blue-600" /><span className="text-xs font-medium text-slate-600">HĐ</span></label>
-                      <button type="button" onClick={() => rmVt(index)} className="text-slate-400 hover:text-red-500 p-2 shrink-0 h-9 flex items-center"><Trash2 className="w-4 h-4" /></button>
+                      <label className={`shrink-0 flex items-center gap-1.5 h-9 select-none ${hdLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}><input type="checkbox" disabled={hdLocked} checked={vt.hoa_don} onChange={e => setVt(index, 'hoa_don', e.target.checked)} className="w-4 h-4 accent-blue-600" /><span className="text-xs font-medium text-slate-600">HĐ</span></label>
+                      {!hdLocked && <button type="button" onClick={() => rmVt(index)} className="text-slate-400 hover:text-red-500 p-2 shrink-0 h-9 flex items-center"><Trash2 className="w-4 h-4" /></button>}
                     </div>
                     {selectedItem && (() => {
                       const giu = Math.max(0, (committed[selectedItem.ma_hang] || 0) - (selfGiu[selectedItem.ma_hang] || 0))

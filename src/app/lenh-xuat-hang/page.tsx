@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import DateField from "@/components/DateField"
 import { useConfirm } from "@/components/ConfirmDialog"
 import ThuTienPanel from "@/components/ThuTienPanel"
+import { MoneyInput, fmtMoneyDec, parseDecMoney } from "@/ui"
+import { INVOICE_MAX_DECIMALS, roundDec } from "@/lib/invoice-math"
 import { supabase } from "@/lib/supabase"
 import { Plus, FileText, PenSquare, Trash2, X, Save, RefreshCw, LogOut, Package, Boxes, Send, List, LayoutGrid, Clock, FileDown, Users, KeyRound, Monitor, Search, Download, ChevronUp, ChevronDown } from "lucide-react"
 
@@ -165,7 +167,6 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
   )
   const reset = () => { setF(emptyF); setEditing(false) }
   const pick = (c: HangHoa) => { setEditing(true); setF({ ma_hang: c.ma_hang, ten_hang: c.ten_hang, dvt: c.dvt || 'Cái', don_gia_niem_yet: c.don_gia_niem_yet != null ? String(c.don_gia_niem_yet) : '', hang: c.hang || '' }) }
-  const fmtGia = (s: string) => { const d = String(s).replace(/\D/g, ''); return d ? Number(d).toLocaleString('vi-VN') : '' }
 
   // Bóc tách dòng dán: "Mã ⇥ Tên ⇥ ĐVT ⇥ Đơn giá" (tab, hoặc nhiều dấu cách/; , ) + gắn trạng thái.
   const parseRows = (text: string): PRow[] => {
@@ -176,7 +177,8 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
       const ma = (c[0] || '').trim().toUpperCase()
       const ten = (c[1] || '').trim()
       const dvt = (c[2] || '').trim() || 'Cái'
-      const gia = Number(String(c[3] || '').replace(/\D/g, '')) || 0
+      const parsedGia = parseDecMoney(String(c[3] || ''))
+      const gia = parsedGia != null && parsedGia >= 0 ? roundDec(parsedGia, INVOICE_MAX_DECIMALS) : 0
       let status: PRow['status'] = 'ok'; let note = ''
       if (!ma || !ten) { status = 'err'; note = !ma ? 'Thiếu mã' : 'Thiếu tên' }
       else if (seen.has(ma)) { status = 'err'; note = 'Trùng mã trong danh sách dán' }
@@ -307,7 +309,7 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
                   </div>
                   <div className="sm:col-span-4">
                     <label className="block text-slate-600 font-semibold mb-1">Đơn giá niêm yết</label>
-                    <Input inputMode="numeric" value={fmtGia(f.don_gia_niem_yet)} onChange={e => setF({ ...f, don_gia_niem_yet: e.target.value.replace(/\D/g, '') })} placeholder="0" className="h-8 text-right bg-white" />
+                    <MoneyInput value={f.don_gia_niem_yet} maxDecimals={INVOICE_MAX_DECIMALS} onChange={val => setF({ ...f, don_gia_niem_yet: val })} placeholder="0" className="h-8 text-xs text-right bg-white" />
                   </div>
                   <div className="sm:col-span-5 flex items-end gap-2">
                     <Button onClick={save} disabled={busy} className="h-8 flex-1 text-xs bg-blue-600 hover:bg-blue-700 text-white">{editing ? 'Lưu' : 'Thêm'}</Button>
@@ -331,7 +333,7 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
                     <td className="px-2.5 py-1.5 font-mono font-semibold text-slate-800">{c.ma_hang}</td>
                     <td className="px-2.5 py-1.5">{c.ten_hang}</td>
                     <td className="px-2.5 py-1.5 text-center">{c.dvt || '—'}</td>
-                    <td className="px-2.5 py-1.5 text-right">{Math.round(Number(c.don_gia_niem_yet) || 0).toLocaleString('vi-VN')}</td>
+                    <td className="px-2.5 py-1.5 text-right">{fmtMoneyDec(Number(c.don_gia_niem_yet) || 0, INVOICE_MAX_DECIMALS)}</td>
                     <td className="px-2.5 py-1.5 text-[11px] text-slate-500">{c.hang || '—'}</td>
                     {isManager && <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
                       <button onClick={() => pick(c)} title="Sửa" className="p-1 rounded text-amber-600 hover:bg-amber-50"><PenSquare className="w-4 h-4" /></button>
@@ -1170,7 +1172,7 @@ export default function LenhXuatHangPage() {
                           <td className="p-0"><textarea value={l.ten_hang} onChange={e => updLine(i, 'ten_hang', e.target.value)} placeholder="Tên hàng" rows={2} className="w-full block bg-transparent text-xs px-2 py-1.5 leading-tight resize-none border-0 focus:outline-none focus:ring-1 focus:ring-blue-300 focus:ring-inset" /></td>
                           <td><Input value={l.dvt} onChange={e => updLine(i, 'dvt', e.target.value)} className="h-7 text-xs text-center px-1 border-transparent bg-transparent shadow-none rounded-none focus-visible:ring-1" /></td>
                           <td><Input type="number" value={l.so_luong} onChange={e => updLine(i, 'so_luong', e.target.value)} className="h-7 text-xs text-center px-1 font-bold text-blue-700 border-transparent bg-transparent shadow-none rounded-none focus-visible:ring-1" /></td>
-                          <td><Input inputMode="numeric" value={l.don_gia === '' || l.don_gia == null ? '' : Number(String(l.don_gia).replace(/\D/g, '') || 0).toLocaleString('vi-VN')} onChange={e => updLine(i, 'don_gia', e.target.value.replace(/\D/g, ''))} placeholder="0" className="h-7 text-xs text-right border-transparent bg-transparent shadow-none rounded-none focus-visible:ring-1" /></td>
+                          <td><MoneyInput value={l.don_gia} maxDecimals={INVOICE_MAX_DECIMALS} onChange={val => updLine(i, 'don_gia', val)} placeholder="0" className="h-7 text-xs text-right border-transparent bg-transparent shadow-none rounded-none focus:ring-1 focus:border-blue-300" /></td>
                           <td><Input type="number" value={l.vat} onChange={e => updLine(i, 'vat', e.target.value)} className="h-7 text-xs text-center px-1 border-transparent bg-transparent shadow-none rounded-none focus-visible:ring-1" /></td>
                           <td>
                             <div className="flex items-center justify-end gap-1.5 pr-1 text-xs font-semibold text-slate-800">
@@ -1259,7 +1261,7 @@ export default function LenhXuatHangPage() {
                           <td>{l.ten_hang || ''}</td>
                           <td className="text-center">{l.dvt || 'Cái'}</td>
                           <td className="text-center font-semibold">{l.so_luong}</td>
-                          <td className="text-right">{fmtVnd(l.don_gia)}</td>
+                          <td className="text-right">{fmtMoneyDec(l.don_gia, INVOICE_MAX_DECIMALS) || '0'}</td>
                           <td className="text-center">{l.vat}%</td>
                           <td className="text-right font-semibold">{fmtVnd((Number(l.so_luong) || 0) * (Number(l.don_gia) || 0))}</td>
                         </tr>

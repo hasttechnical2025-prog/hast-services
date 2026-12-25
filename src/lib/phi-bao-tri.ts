@@ -77,7 +77,7 @@ export function ttExactMay(donGiaBt: number | null, soThang: number): number {
 // Chỉ đủ điều kiện lập kiểu "Theo máy" (SL = số máy, đơn giá = giá/máy/năm) khi:
 // - Có ít nhất 1 máy có đơn giá > 0
 // - Tất cả các máy đều có số tháng = 12
-// - Đơn giá của tất cả các máy khớp nhau chính xác tới 5 chữ số thập phân (roundDec)
+// - Đơn giá của tất cả các máy khớp nhau chính xác tới 3 chữ số thập phân (roundDec)
 export function isTheoMayEligible(pricedMays: PhiBtMayMathInput[]): boolean {
   if (pricedMays.length === 0) return false
   if (!pricedMays.every(m => m.so_thang === 12)) return false

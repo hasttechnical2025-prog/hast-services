@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireTab } from '@/lib/session'
 import { KH_NUMERIC_FIELDS, KH_TEXT_FIELDS } from '@/lib/thue-cpc'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
 import { broadcastThueCpcChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
 import { errMsg } from '@/lib/err-msg'
@@ -65,7 +66,8 @@ export async function PUT(request: Request) {
         if (k === 'vat_thue_cpc' && num > 100) {
           return NextResponse.json({ error: 'Thuế suất VAT phải trong khoảng 0–100%' }, { status: 400 })
         }
-        updates[k] = num
+        const isPriceField = k === 'phi_thue_thang' || k === 'don_gia_bw' || k === 'don_gia_mau'
+        updates[k] = isPriceField ? roundDec(num, INVOICE_MAX_DECIMALS) : num
       }
     }
     for (const k of KH_TEXT_FIELDS) {

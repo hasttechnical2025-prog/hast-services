@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
-import { broadcastJobsChanged, broadcastKhoChanged, broadcastBaoTriChanged } from '@/lib/realtime'
+import { broadcastJobsChanged, broadcastKhoChanged, broadcastBaoTriChanged, broadcastCongNoChanged } from '@/lib/realtime'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
 import { getCauHinh } from '@/lib/config'
 import { parsePhuongTienList, kmZero, PHUONG_TIEN_CFG_KEY } from '@/lib/km-rule'
 import { logAudit } from '@/lib/audit'
@@ -338,7 +339,7 @@ export async function GET(request: Request) {
             full_name
           ),`
     const baseSelect = `
-          id, ngay, ma_may, id_khach_hang, loai_cong_viec, km, ket_qua, report, ghi_chu, mien_phi, bbbg_luc, ktv_id, ktv2_id, so_luong, created_by, created_at, da_nop_phieu, trang_thai_hd, so_hoa_don, nguon_nhan, so_lan_cuon,
+          id, ngay, ma_may, id_khach_hang, loai_cong_viec, km, ket_qua, report, ghi_chu, mien_phi, bbbg_luc, ktv_id, ktv2_id, so_luong, created_by, created_at, da_nop_phieu, trang_thai_hd, so_hoa_don, minvoice_luc, nguon_nhan, so_lan_cuon,
           bat_dau_luc, hoan_thanh_luc, so_phut_xu_ly, moi_ktv_id, moi_boi, moi_luc, nhan_luc, ngay_hen, phieu_goc_id,
           ${refEmbeds}
           ${vtEmbed}`
@@ -550,7 +551,7 @@ export async function POST(request: Request) {
       if (validVatTu.length > 0) {
         const vatTuInserts = validVatTu.map((v, idx) => {
           const so_luong = parseInt(v.so_luong, 10) || 0
-          const don_gia = parseFloat(v.don_gia) || 0
+          const don_gia = roundDec(parseFloat(v.don_gia) || 0, INVOICE_MAX_DECIMALS)
           return {
             id_cong_viec: data.id,
             ma_hang: v.ma_hang,
@@ -695,11 +696,11 @@ export async function PUT(request: Request) {
           : ktv_id !== cur.ktv_id ? { nhan_luc: new Date().toISOString(), nhac_luc: null }
             : {}
 
-      // ===== Lớp ① — CHẶN RESET HÓA ĐƠN NGẦM (spec docs/chan-reset-hoa-don-sua-phieu-spec.md) =====
-      // "Khóa HĐ" = phiếu đã vào tay kế toán: đang xử lý / đã lên HĐ / đã thanh toán, HOẶC đã đóng dấu
-      // M-invoice. Khóa theo LUỒNG HÓA ĐƠN (không theo ket_qua) vì HĐ tách rời việc KTV -> áp mọi role.
-      const HD_LOCK_STATES = ['Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán']
-      const hdLocked = HD_LOCK_STATES.includes(cur.trang_thai_hd) || !!cur.minvoice_luc
+      // ===== Lớp ① — CHẶN SỬA VẬT TƯ / GIÁ / MF KHI PHIẾU ĐÃ LÊN KANBAN (Phương án B) =====
+      // "Khóa HĐ" = phiếu đã lên Kanban từ Cột 1 trở đi (Chờ xuất HĐ / Đang xử lý HĐ / Đã lên hóa đơn /
+      // Đã thanh toán), HOẶC đã có số HĐ / dấu M-invoice. Áp mọi role kể cả Admin để giữ 1 nguồn duy nhất.
+      const HD_LOCK_STATES = ['Chờ xuất HĐ', 'Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán']
+      const hdLocked = HD_LOCK_STATES.includes(cur.trang_thai_hd) || !!cur.so_hoa_don || !!cur.minvoice_luc
 
       // Chỉ so sánh & đồng bộ các dòng ACTIVE (da_tra = false). Dòng đã trả về kho (da_tra = true)
       // LUÔN ĐƯỢC BẢO TOÀN, không bao giờ bị xóa/chèn lại khi sửa phiếu.
@@ -733,7 +734,7 @@ export async function PUT(request: Request) {
           continue
         }
         const slNew = parseInt(nv.so_luong, 10) || 0
-        const dgNew = parseFloat(nv.don_gia) || 0
+        const dgNew = roundDec(parseFloat(nv.don_gia) || 0, INVOICE_MAX_DECIMALS)
         const vatNew = parseFloat(nv.vat) || 0
         if (upMa(ma) !== upMa(curMatch.ma_hang)) vtDiffs.push(`đổi mã ${curMatch.ma_hang} → ${ma}`)
         if (!!nv.hoa_don !== !!curMatch.hoa_don) vtDiffs.push(`${nv.hoa_don ? 'tick' : 'bỏ tick'} HĐ: ${ma}`)
@@ -753,7 +754,7 @@ export async function PUT(request: Request) {
       if (hdLocked && touchesHD) {
         const lyDo = [...vtDiffs, mienPhiChanged ? (mien_phi ? 'bật' : 'tắt') + ' miễn phí' : ''].filter(Boolean).join('; ')
         await logAudit(session, 'Chặn sửa phiếu đã khóa HĐ', `phiếu ${cur.report || id}${cur.ma_may ? ` — máy ${cur.ma_may}` : ''} — ${lyDo} (đã chặn)`)
-        return NextResponse.json({ error: 'Phiếu đã vào luồng hóa đơn (đã đóng dấu M-invoice / đã lên HĐ). Để sửa vật tư hoặc hủy hóa đơn, vui lòng "Thu hồi HĐ" ở Kanban trước rồi sửa lại.' }, { status: 409 })
+        return NextResponse.json({ error: 'Phiếu đã lên Kanban (Chờ xuất HĐ / đã vào luồng hóa đơn). Để sửa vật tư, đơn giá hoặc Miễn phí (MF), vui lòng sửa trong Trợ thủ hóa đơn hoặc "Thu hồi HĐ" về Công nợ ở Kanban trước.' }, { status: 409 })
       }
 
       // Đồng bộ trạng thái hóa đơn với cờ hoa_don của vật tư — CHỈ khi CHƯA khóa HĐ.
@@ -767,9 +768,11 @@ export async function PUT(request: Request) {
             ? (['Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán'].includes(baseHd) ? baseHd : 'Chờ xuất HĐ')
             : (['Chờ xuất HĐ', 'Đang xử lý HĐ', 'Đã lên hóa đơn', 'Đã thanh toán'].includes(baseHd) ? 'Chưa hóa đơn' : (baseHd || 'Chưa hóa đơn')))
 
-      // Về 'Chưa hóa đơn' = KHỞI ĐỘNG LẠI vòng hóa đơn -> reset số HĐ/ngày xuất/người lập cho sạch.
+      // Về 'Chưa hóa đơn' hoặc sửa vật tư khi phiếu chưa lên Kanban -> xóa bản chụp vat_tu_goc tồn đọng (nếu có)
+      // để lần đẩy Kanban tiếp theo chụp đúng đơn giá mới, không bị Thu hồi HĐ lật ngược về giá cũ.
       const resetHd = nextTrangThaiHd === 'Chưa hóa đơn'
       const resetHdFields = resetHd ? { so_hoa_don: null, ngay_xuat_hd: null, nguoi_xuat_hd: null } : {}
+      const clearSnapshotFields = !hdLocked && (vtDiffs.length > 0 || resetHd) ? { vat_tu_goc: null } : {}
       const kmResolved = await resolveKm(loai_cong_viec, ghi_chu, km, id_khach_hang, true)
 
       const { error: upErr } = await supabaseAdmin
@@ -785,6 +788,7 @@ export async function PUT(request: Request) {
           ket_qua: nextKetQua,
           trang_thai_hd: nextTrangThaiHd,
           ...resetHdFields,
+          ...clearSnapshotFields,
           ...nguonNhanUpd,
           ...nhanLucUpd,
           // API tự DM người mới được gán (bên dưới) -> chặn webhook DB bắn trùng
@@ -816,7 +820,7 @@ export async function PUT(request: Request) {
         const toInsert: Record<string, unknown>[] = []
         for (const { nv, curMatch, idx } of matchedIncoming) {
           const sl = parseInt(nv.so_luong, 10) || 0
-          const dg = parseFloat(nv.don_gia) || 0
+          const dg = roundDec(parseFloat(nv.don_gia) || 0, INVOICE_MAX_DECIMALS)
           const vat = parseFloat(nv.vat) || 0
           if (curMatch) {
             const { error: uErr } = await supabaseAdmin
@@ -882,6 +886,9 @@ export async function PUT(request: Request) {
       if (preWork && (ktvChanged || msgChanged)) await syncGroupJobMessage(id)
 
       await broadcastJobsChanged()
+      if (vtDiffs.length > 0 || mienPhiChanged || nextTrangThaiHd !== cur.trang_thai_hd) {
+        await broadcastCongNoChanged()
+      }
       // Chỉ báo refetch kho khi phiếu đã vào làm/hoàn thành VÀ vật tư thực sự thay đổi.
       if (!preWork && vtDiffs.length > 0) await broadcastKhoChanged()
       // Lớp ③ — audit ghi SỐ PHIẾU + diff thay đổi nhạy cảm (chống "em chả làm gì cả").

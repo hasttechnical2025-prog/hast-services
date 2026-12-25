@@ -759,7 +759,7 @@ function BangKeDetailModal({
                           <td className="px-2.5 py-1.5 text-right font-semibold text-slate-700">
                             {fmtInt(Math.max((c.so_mau_cuoi_ky || 0) - (c.so_mau_dau_ky || 0), 0))}
                           </td>
-                          <td className="px-2.5 py-1.5 text-right">{money(c.soct_khach_hang?.phi_thue_thang)}</td>
+                          <td className="px-2.5 py-1.5 text-right">{fmtPrice(c.soct_khach_hang?.phi_thue_thang)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -770,9 +770,9 @@ function BangKeDetailModal({
                   <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs space-y-1.5">
                     <div className="font-semibold text-slate-700 uppercase t3 mb-1">Chi tiết tính tiền cấp Hợp đồng khung</div>
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-1.5">
-                      <div>Phí cơ bản: <b>{money(gopCalc.phiCoBan)} đ</b></div>
-                      <div>Phí máy thêm: <b>{money(gopCalc.phiMayThem)} đ</b></div>
-                      <div>Card reader: <b>{money(gopCalc.cardReader)} đ</b></div>
+                      <div>Phí cơ bản: <b>{fmtPrice(gopCalc.phiCoBan)} đ</b></div>
+                      <div>Phí máy thêm: <b>{fmtPrice(gopCalc.phiMayThem)} đ</b></div>
+                      <div>Card reader: <b>{fmtPrice(gopCalc.cardReader)} đ</b></div>
                       <div>
                         Đen: {fmtInt(gopCalc.sumBw)} − MP {fmtInt(gopCalc.mpBw)} = <b>{fmtInt(gopCalc.tpBw)}</b> × {fmtPrice(gopCalc.dgBw)} = <b>{money(gopCalc.ttBw)} đ</b>
                       </div>

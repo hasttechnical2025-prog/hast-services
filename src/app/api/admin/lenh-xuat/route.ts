@@ -3,6 +3,7 @@ import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireRole } from '@/lib/session'
 import { logAudit } from '@/lib/audit'
 import { broadcastLenhXuatChanged } from '@/lib/realtime'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
 
 export const runtime = 'nodejs'
 
@@ -166,7 +167,7 @@ function buildLines(lenhId: string, arr: any[]) {
     .filter((r: any) => r && (String(r.ma_hang || '').trim() || String(r.ten_hang || '').trim()))
     .map((r: any, i: number) => {
       const sl = Number(r.so_luong) || 0
-      const dg = Number(r.don_gia) || 0
+      const dg = roundDec(Math.max(0, Number(r.don_gia) || 0), INVOICE_MAX_DECIMALS)
       return {
         lenh_id: lenhId,
         stt: r.stt || (i + 1),

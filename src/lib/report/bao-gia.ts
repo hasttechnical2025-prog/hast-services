@@ -31,6 +31,9 @@ export function docSoTien(amount: number): string {
   return s + ' đồng./.'
 }
 
+import { INVOICE_MAX_DECIMALS } from '@/lib/invoice-math'
+import { fmtMoneyDec } from '@/ui/format'
+
 const fmt = (x: number) => Math.round(x || 0).toLocaleString('vi-VN')
 
 export type QuoteRow = { ten: string; dvt: string; sl: number; gia: number; vat: number; gc: string }
@@ -57,7 +60,7 @@ function buildTable(rows: QuoteRow[], markupPct: number) {
     const thueDong = Math.round((gia * sl * vat) / 100)
     cong += tt
     thue += thueDong
-    return { stt: i + 1, ten: r.ten, dvt: r.dvt || 'Cái', sl, gia: fmt(Math.round(gia)), tt: fmt(tt), gc: r.gc || '' }
+    return { stt: i + 1, ten: r.ten, dvt: r.dvt || 'Cái', sl, gia: fmtMoneyDec(gia, INVOICE_MAX_DECIMALS) || '0', tt: fmt(tt), gc: r.gc || '' }
   })
   const tong = cong + thue
   return { items, cong, thue, tong }

@@ -365,7 +365,7 @@ export default function DonGiaKhungTab({ showNotification }: { showNotification:
                           {r.may_mau === false ? <span className="text-slate-300">—</span> : fmtPrice(r.don_gia_mau)}
                         </td>
                         <td className="px-3 py-2 text-right font-normal">
-                          {r.phi_thue_thang == null ? '—' : money(r.phi_thue_thang)}
+                          {r.phi_thue_thang == null ? '—' : fmtPrice(r.phi_thue_thang)}
                         </td>
                         <td className="px-3 py-2 text-center font-normal">{r.vat_thue_cpc ?? 8}%</td>
                         <td className="px-3 py-2 font-normal text-slate-600 text-xs">
@@ -450,7 +450,7 @@ export default function DonGiaKhungTab({ showNotification }: { showNotification:
                         <div className="t1 font-medium text-slate-800">{k.ten_hop_dong}</div>
                         {k.ghi_chu && <div className="t3 text-slate-400">{k.ghi_chu}</div>}
                       </td>
-                      <td className="px-3 py-2 text-right font-semibold text-slate-700">{money(k.phi_co_ban)}</td>
+                      <td className="px-3 py-2 text-right font-semibold text-slate-700">{fmtPrice(k.phi_co_ban)}</td>
                       <td className="px-3 py-2 text-right font-normal">
                         <div>{fmtPrice(k.don_gia_bw)} đ</div>
                         <div className="t3 text-slate-400">MP: {money(k.mien_phi_bw)}</div>
@@ -459,7 +459,7 @@ export default function DonGiaKhungTab({ showNotification }: { showNotification:
                         <div>{fmtPrice(k.don_gia_mau)} đ</div>
                         <div className="t3 text-slate-400">MP: {money(k.mien_phi_mau)}</div>
                       </td>
-                      <td className="px-3 py-2 text-right font-normal">{money(k.card_reader)}</td>
+                      <td className="px-3 py-2 text-right font-normal">{fmtPrice(k.card_reader)}</td>
                       <td className="px-3 py-2 text-center font-normal">{k.vat_thue_cpc}%</td>
                       <td className="px-3 py-2 font-normal">
                         <div className="t2 font-semibold text-slate-700">{k.mays?.length || 0} máy</div>
@@ -662,7 +662,7 @@ function DonGiaModal({
               </label>
               <label className="block">
                 <span className="text-xs font-medium text-slate-500">Phí thuê / tháng</span>
-                <NumInput value={f.phi_thue_thang} onChange={v => set('phi_thue_thang', v)} className="h-9 mt-1" />
+                <NumInput allowDecimal value={f.phi_thue_thang} onChange={v => set('phi_thue_thang', v)} className="h-9 mt-1" />
               </label>
               <label className="block">
                 <span className="text-xs font-medium text-slate-500">VAT (%)</span>
@@ -942,7 +942,7 @@ function KhungModal({
             </label>
             <label className="block">
               <span className="text-xs font-medium text-slate-500">Phí cơ bản / tháng</span>
-              <NumInput value={form.phi_co_ban} onChange={v => setForm({ ...form, phi_co_ban: v })} className="h-9 mt-1" />
+              <NumInput allowDecimal value={form.phi_co_ban} onChange={v => setForm({ ...form, phi_co_ban: v })} className="h-9 mt-1" />
             </label>
             <label className="block">
               <span className="text-xs font-medium text-slate-500">VAT (%)</span>
@@ -966,7 +966,7 @@ function KhungModal({
             </label>
             <label className="block">
               <span className="text-xs font-medium text-slate-500">Card reader / option</span>
-              <NumInput value={form.card_reader} onChange={v => setForm({ ...form, card_reader: v })} className="h-9 mt-1" />
+              <NumInput allowDecimal value={form.card_reader} onChange={v => setForm({ ...form, card_reader: v })} className="h-9 mt-1" />
             </label>
             <div className="md:col-span-4 grid grid-cols-1 md:grid-cols-2 gap-3">
               <label className="block">

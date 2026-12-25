@@ -1,7 +1,10 @@
 // Công thức & tiện ích chuẩn hóa 1 nguồn chân lý cho Trợ thủ lập Hóa đơn (Kanban Cột 1 & 2),
 // Bản xem trước (InvoiceSheet), Xuất M-Invoice và Đối chiếu báo cáo M-Invoice.
 
-export const INVOICE_MAX_DECIMALS = 5
+export const INVOICE_MAX_DECIMALS = 3
+
+// Các mã dịch vụ ảo (không thuộc kho vật tư) — không ghép mã hàng phía sau tên trên hóa đơn.
+export const SERVICE_MA_HANG = new Set(['PHIBT', 'DVTM', 'DVCR', 'DVBDT', 'DVBM'])
 
 export type VatTuLike = {
   id: string
@@ -51,12 +54,14 @@ export function aggVatTu(vtList: VatTuLike[]): AggVatTuRow[] {
         key: k,
         line_ids: [],
         ma_hang: v.ma_hang,
-        ten_hang: v.ten_hd || v.soct_kho_hang?.ten_hang || v.ma_hang,
+        ten_hang: v.ten_hd || v.ten_hang_hd || v.soct_kho_hang?.ten_hang || v.ma_hang,
         so_luong: 0,
         don_gia: dg,
         vat: Number(v.vat) || 0,
         dvt: String(v.don_vi_tinh || '').trim(),
-        ghepMa: !!v.soct_kho_hang && !(v.ten_hang_hd && String(v.ten_hang_hd).trim()),
+        // Mọi mặt hàng kho (có bản ghi soct_kho_hang và không phải mã dịch vụ ảo) luôn bật ghép mã
+        // để tenHangKeToan tự kiểm tra: nếu tên (kể cả tên sửa tay / áp mẫu khách) chưa chứa mã thì ghép " - <Mã>".
+        ghepMa: !!v.soct_kho_hang && !SERVICE_MA_HANG.has(String(v.ma_hang || '').trim().toUpperCase()),
         _ord: Number.POSITIVE_INFINITY,
       }
     }
@@ -70,8 +75,9 @@ export function aggVatTu(vtList: VatTuLike[]): AggVatTuRow[] {
   return Object.values(map).sort((a, b) => a._ord - b._ord)
 }
 
-// Tên hàng hiển thị trên hóa đơn cho kế toán: ghép "Tên - Mã" khi dùng tên kho gốc (ghepMa=true)
-// và tên chưa chứa mã; tên tự đặt / áp mẫu khách / dịch vụ giữ nguyên.
+// Tên hàng hiển thị trên hóa đơn cho kế toán: với mọi mặt hàng kho (ghepMa=true),
+// nếu tên (dù tên gốc, sửa tay hay áp mẫu khách) chưa chứa mã hàng thì bắt buộc ghép "Tên - Mã".
+// Các dòng dịch vụ ảo (PHIBT/DVTM/DVCR/DVBDT/DVBM) có ghepMa=false nên giữ nguyên.
 export function tenHangKeToan(ten: string, ma: string, ghepMa: boolean): string {
   const t = String(ten || '').trim()
   const m = String(ma || '').trim()
@@ -140,7 +146,7 @@ export type SolveResult = {
 }
 
 // Chia ngược từ tổng dòng sau VAT (targetLineTotalAfterVat) -> tìm đơn giá trước VAT
-// với ít chữ số thập phân nhất (ưu tiên 0 -> 2 -> 3 -> 4 -> 5 chữ số, tối đa maxDecimals)
+// với ít chữ số thập phân nhất (ưu tiên 0 -> 1 -> 2 -> 3 chữ số, tối đa maxDecimals)
 // sao cho công thức M-Invoice ra KHỚP TỪNG ĐỒNG (diff = 0) và đồng nhất với công thức tổng thô (ĐNTT).
 export function solveUnitPriceFromAfterVat(
   targetLineTotalAfterVat: number,
@@ -160,7 +166,7 @@ export function solveUnitPriceFromAfterVat(
 
   const precisions: number[] = []
   if (maxDecimals >= 0) precisions.push(0)
-  for (let d = 2; d <= Math.max(2, maxDecimals); d++) precisions.push(d)
+  for (let d = 1; d <= maxDecimals; d++) precisions.push(d)
 
   let globalBest: SolveResult | null = null
 

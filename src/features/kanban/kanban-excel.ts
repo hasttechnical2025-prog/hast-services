@@ -80,7 +80,7 @@ export async function exportHangHoaExcel(rows: AggVatTuRow[], filename: string):
   ws.getColumn(3).width = 8
   ws.getColumn(4).width = 10
   ws.getColumn(5).width = 18
-  ws.getColumn(5).numFmt = '#,##0.#####'
+  ws.getColumn(5).numFmt = '#,##0.###'
   ws.getColumn(6).width = 10
   ws.getColumn(7).width = 20
   ws.getColumn(7).numFmt = '#,##0'

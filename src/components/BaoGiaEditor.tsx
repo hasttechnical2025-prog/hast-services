@@ -5,7 +5,7 @@ import { Download, Plus, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { todayIsoVN } from "@/lib/bao-tri"
-import { INVOICE_MAX_DECIMALS, calcInvoiceTotals, lineMath } from "@/lib/invoice-math"
+import { INVOICE_MAX_DECIMALS, calcInvoiceTotals, lineMath, roundDec } from "@/lib/invoice-math"
 import { fmtMoney, fmtMoneyDec, parseDecMoney } from "@/ui"
 
 // soPhieu / srcIds: CHỈ dùng hiển thị & khoanh vùng phiếu trong app (Công nợ) — KHÔNG
@@ -200,12 +200,12 @@ export default function BaoGiaEditor({
                   <td className="px-3 py-1.5">
                     <Input
                       value={giaVal}
-                      onFocus={() => setEditingGia({ idx: i, raw: r.gia ? fmtMoneyDec(r.gia, INVOICE_MAX_DECIMALS) : '' })}
+                      onFocus={() => setEditingGia({ idx: i, raw: r.gia ? String(roundDec(r.gia, INVOICE_MAX_DECIMALS)).replace('.', ',') : '' })}
                       onChange={e => {
                         const raw = e.target.value
                         setEditingGia({ idx: i, raw })
                         const parsed = parseDecMoney(raw)
-                        upd(i, 'gia', parsed ?? 0)
+                        upd(i, 'gia', parsed == null ? 0 : roundDec(parsed, INVOICE_MAX_DECIMALS))
                       }}
                       onBlur={() => setEditingGia(null)}
                       className="h-8 bg-white text-right font-mono"

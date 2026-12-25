@@ -3,6 +3,8 @@ import { supabaseAdmin, selectAll } from '@/lib/supabase-admin'
 import { requireTab, requireRole } from '@/lib/session'
 import { broadcastKhoChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
+import { parseDecMoney } from '@/ui/format'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -53,10 +55,9 @@ function isNgung(v: boolean | string | null | undefined): boolean {
 
 function parsePrice(v: unknown): number | null {
   if (v === '' || v == null) return null
-  const digits = String(v).replace(/\D/g, '')
-  if (!digits) return null
-  const n = Number(digits)
-  return Number.isFinite(n) && n >= 0 ? n : null
+  const n = typeof v === 'number' ? v : parseDecMoney(String(v))
+  if (n == null || !Number.isFinite(n) || n < 0) return null
+  return roundDec(n, INVOICE_MAX_DECIMALS)
 }
 
 // GET: danh sách vật tư + giá (đã lọc cột theo role).

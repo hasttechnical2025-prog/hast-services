@@ -11,8 +11,8 @@ export function fmtMoney(v: number | string | null | undefined): string {
 }
 
 // Tiền CÓ THỂ LẺ: phân tách nghìn '.', thập phân ',' (vi-VN). Dùng cho đơn giá chưa VAT (thường lẻ,
-// vd 2.166.666,67 = 2.340.000 ÷ 1,08). `maxDecimals` mặc định 2 (khớp cột NUMERIC(15,2)).
-export function fmtMoneyDec(v: number | string | null | undefined, maxDecimals = 2): string {
+// vd 2.166.666,667 = 2.340.000 ÷ 1,08). `maxDecimals` mặc định 3 (chuẩn toàn app).
+export function fmtMoneyDec(v: number | string | null | undefined, maxDecimals = 3): string {
   if (v === null || v === undefined || v === '') return ''
   const n = typeof v === 'string' ? Number(v) : v
   if (!Number.isFinite(n)) return ''
@@ -20,12 +20,36 @@ export function fmtMoneyDec(v: number | string | null | undefined, maxDecimals =
 }
 
 // Bóc chuỗi người dùng gõ (có thể '.' phân tách nghìn + ',' thập phân, HOẶC '.' thập phân) -> số | null.
-// Quy tắc: có ',' => kiểu vi-VN ('.' nghìn, ',' thập phân). Không ',' mà nhiều '.' => coi '.' là nghìn.
+// Quy tắc:
+//  - Có ',' => kiểu vi-VN ('.' nghìn, ',' thập phân).
+//  - Không ',', có >= 2 dấu '.' => kiểm tra nhóm cuối: nếu nhóm cuối 1-2 chữ số và các nhóm giữa đủ 3 chữ số
+//    (vd người dùng gõ thêm ".5" sau "3.333.333") thì coi dấu '.' cuối là thập phân; ngược lại mọi '.' là nghìn.
+//  - Không ',', đúng 1 dấu '.' => nếu dạng tiền chẵn nghìn "xxx.000" (vd "400.000") thì coi '.' là nghìn,
+//    còn lại coi '.' là thập phân (vd "1.5", "925.926").
 export function parseDecMoney(s: string): number | null {
   let t = String(s ?? '').replace(/[^\d.,]/g, '')
   if (!t) return null
-  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.')
-  else { const p = t.split('.'); if (p.length > 2) t = p.join('') }
+  if (t.includes(',')) {
+    const [intPart, ...decParts] = t.split(',')
+    const cleanInt = intPart.replace(/\./g, '')
+    const cleanDec = decParts.join('').replace(/\./g, '')
+    t = cleanDec ? `${cleanInt}.${cleanDec}` : cleanInt
+  } else {
+    const p = t.split('.')
+    if (p.length > 2) {
+      const last = p[p.length - 1]
+      const midOk = p.slice(1, -1).every(seg => seg.length === 3)
+      if (midOk && last.length > 0 && last.length < 3) {
+        t = `${p.slice(0, -1).join('')}.${last}`
+      } else {
+        t = p.join('')
+      }
+    } else if (p.length === 2) {
+      if (p[0].length >= 1 && p[0].length <= 3 && p[0] !== '0' && p[1] === '000') {
+        t = `${p[0]}${p[1]}`
+      }
+    }
+  }
   const n = Number(t)
   return Number.isFinite(n) ? n : null
 }

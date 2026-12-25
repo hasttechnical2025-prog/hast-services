@@ -25,6 +25,17 @@ describe('aggVatTu', () => {
     expect(rows[1].ghepMa).toBe(true)
   })
 
+  it('vẫn bật ghepMa=true khi hàng kho có ten_hang_hd (áp mẫu / sửa tay), chỉ tắt với mã dịch vụ ảo', () => {
+    const rows = aggVatTu([
+      { id: 'k1', ma_hang: '842166', so_luong: 1, don_gia: 2092593, vat: 8, ten_hang_hd: 'Mực MP6554S', soct_kho_hang: { ten_hang: 'Mực đen MP6554S' } },
+      { id: 's1', ma_hang: 'DVTM', so_luong: 1, don_gia: 1500000, vat: 8, ten_hang_hd: 'Dịch vụ thuê máy tháng 12/2026', soct_kho_hang: null },
+    ])
+    expect(rows[0].ghepMa).toBe(true)
+    expect(tenHangKeToan(rows[0].ten_hang, rows[0].ma_hang, rows[0].ghepMa)).toBe('Mực MP6554S - 842166')
+    expect(rows[1].ghepMa).toBe(false)
+    expect(tenHangKeToan(rows[1].ten_hang, rows[1].ma_hang, rows[1].ghepMa)).toBe('Dịch vụ thuê máy tháng 12/2026')
+  })
+
   it('không gộp các dòng PHIBT dù cùng đơn giá', () => {
     const rows = aggVatTu([
       { id: 'p1', ma_hang: 'PHIBT', so_luong: 1, don_gia: 500000, vat: 8, ten_hang_hd: 'Phí BT máy A', don_vi_tinh: 'Máy', thu_tu: 0 },
@@ -60,7 +71,7 @@ describe('lineMath & calcInvoiceTotals', () => {
   })
 })
 
-describe('solveUnitPriceFromAfterVat (hỗ trợ tối đa 5 chữ số thập phân)', () => {
+describe('solveUnitPriceFromAfterVat (hỗ trợ tối đa 3 chữ số thập phân)', () => {
   it('giữ nguyên số nguyên khi chia hết', () => {
     const r = solveUnitPriceFromAfterVat(1080000, 1, 8)
     expect(r.donGia).toBe(1000000)
@@ -83,20 +94,19 @@ describe('solveUnitPriceFromAfterVat (hỗ trợ tối đa 5 chữ số thập p
     }
   })
 
-  it('nới rộng 3-5 chữ số thập phân để khớp 0đ với SL lớn (CPC / số lượng nhiều)', () => {
-    const cases = [
-      { target: 1200000, sl: 1200, vat: 8 },      // không thể khớp bằng 2 thập phân!
+  it('nới rộng tối đa 3 chữ số thập phân để khớp 0đ với SL vừa và không vượt quá 3 số lẻ ở SL lớn', () => {
+    const exactCases = [
+      { target: 1200000, sl: 1200, vat: 8 },
       { target: 5000000, sl: 3333, vat: 8 },
-      { target: 12345678, sl: 15000, vat: 8 },
-      { target: 25000000, sl: 50000, vat: 8 },    // 50.000 bản chụp CPC
-      { target: 9876543, sl: 7777, vat: 10 },
     ]
-    for (const c of cases) {
+    for (const c of exactCases) {
       const r = solveUnitPriceFromAfterVat(c.target, c.sl, c.vat)
       expect(r.diff).toBe(0)
-      expect(r.decimals).toBeLessThanOrEqual(5)
+      expect(r.decimals).toBeLessThanOrEqual(3)
       expect(lineMath(c.sl, r.donGia, c.vat).tong).toBe(c.target)
     }
+    const huge = solveUnitPriceFromAfterVat(25000000, 50000, 8)
+    expect(huge.decimals).toBeLessThanOrEqual(3)
   })
 
   it('xử lý VAT 0% và đầu vào <= 0 an toàn', () => {

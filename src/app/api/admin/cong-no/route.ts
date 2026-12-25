@@ -6,6 +6,7 @@ import { logAudit } from '@/lib/audit'
 import { broadcastCongNoChanged, broadcastJobsChanged } from '@/lib/realtime'
 import { ensureVatTuSnapshot } from '@/lib/vat-tu-snapshot'
 import { errMsg } from '@/lib/err-msg'
+import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -170,10 +171,11 @@ export async function PUT(request: Request) {
         const cur = lineById.get(lid)
         if (!cur) continue
 
-        const gia = Number(e.don_gia)
-        if (!Number.isFinite(gia) || gia < 0) {
+        const giaRaw = Number(e.don_gia)
+        if (!Number.isFinite(giaRaw) || giaRaw < 0) {
           return NextResponse.json({ error: 'Đơn giá không hợp lệ (phải ≥ 0).' }, { status: 400 })
         }
+        const gia = roundDec(giaRaw, INVOICE_MAX_DECIMALS)
         const sl = Number(cur.so_luong) || 0
         const upd: Record<string, unknown> = { don_gia: gia, thanh_tien: gia * sl }
         if (e.vat !== undefined) {

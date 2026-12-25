@@ -356,9 +356,9 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
       const tenChanged = r.ten_hang.trim() !== r.ten0.trim()
       const giaChanged = Math.abs(r.don_gia - r.gia0) > 1e-6
       const dvtChanged = r.dvt.trim() !== r.dvt0.trim()
-      // Chỉ gửi ten_hang khi tên thực sự đổi HOẶC đang lưu mẫu cho dòng đã có tên riêng (!ghepMa).
-      // Giữ ten_hang_hd=null cho hàng kho chưa đổi tên -> không làm mất tự ghép "Tên - Mã".
-      const includeTen = tenChanged || (saveAsTemplate && !r.ghepMa)
+      // Gửi ten_hang khi tên thay đổi hoặc đang tick lưu mẫu khách.
+      // Lưu ý: với hàng kho (ghepMa=true), tenHangKeToan luôn tự ghép " - <Mã>" nếu tên chưa chứa mã.
+      const includeTen = tenChanged || saveAsTemplate
       return {
         line_ids: r.line_ids,
         ma_hang: r.ma_hang,
@@ -435,16 +435,13 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
     }
   }
 
-  const sheetItems = effectiveRows.map(r => {
-    const tenChanged = r.ten_hang.trim() !== r.ten0.trim()
-    return {
-      ten: tenHangKeToan(r.ten_hang, r.ma_hang, tenChanged ? false : r.ghepMa),
-      dvt: r.dvt || 'Cái',
-      so_luong: r.so_luong,
-      don_gia: r.don_gia,
-      vat: r.vat,
-    }
-  })
+  const sheetItems = effectiveRows.map(r => ({
+    ten: tenHangKeToan(r.ten_hang, r.ma_hang, r.ghepMa),
+    dvt: r.dvt || 'Cái',
+    so_luong: r.so_luong,
+    don_gia: r.don_gia,
+    vat: r.vat,
+  }))
 
   const badgeTone = isCol1
     ? 'bg-blue-600 text-white'
@@ -774,8 +771,8 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                         {draftRows.map((r, i) => {
                           const m = lineMath(r.so_luong, r.don_gia, r.vat)
                           const isZeroPrice = !allMienPhi && (Number(r.don_gia) || 0) <= 0
-                          const tenChanged = r.ten_hang.trim() !== r.ten0.trim()
-                          const displayWillAppendCode = !tenChanged && r.ghepMa
+                          const resolvedInvoiceName = tenHangKeToan(r.ten_hang, r.ma_hang, r.ghepMa)
+                          const willAppendCode = r.ghepMa && !!r.ten_hang.trim() && resolvedInvoiceName !== r.ten_hang.trim()
                           return (
                             <tr
                               key={r.key}
@@ -814,8 +811,10 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
                                 />
                                 <div className="flex items-center gap-2 mt-1 t3 text-slate-400 flex-wrap">
                                   <span className="font-mono">Mã: {r.ma_hang}</span>
-                                  {displayWillAppendCode && (
-                                    <span className="text-slate-400">· tự ghép mã lên HĐ</span>
+                                  {willAppendCode && (
+                                    <span className="text-blue-600 font-medium" title={`Tên sẽ xuất lên hóa đơn: ${resolvedInvoiceName}`}>
+                                      · lên HĐ tự ghép: - {r.ma_hang}
+                                    </span>
                                   )}
                                   {r.ma_hang !== 'PHIBT' && (
                                     <button

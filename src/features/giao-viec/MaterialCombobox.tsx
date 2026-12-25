@@ -6,11 +6,12 @@ import { useComboboxKeys } from '@/ui'
 // Ô tìm vật tư kiểu "Google" (port từ admin): gõ mã/tên/model để lọc, chọn từ gợi ý.
 // Gợi ý render qua portal (position:fixed) để không bị modal/overflow che. Gợi ý mã thay thế
 // khi gõ đúng mã đã ngưng dùng (hết tồn). committed = "Đang giữ" để hiện tồn khả dụng.
-export function MaterialCombobox({ inventory, value, onChange, committed }: {
+export function MaterialCombobox({ inventory, value, onChange, committed, disabled = false }: {
   inventory: any[]
   value: string
   onChange: (ma_hang: string) => void
   committed?: Record<string, number>
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -48,15 +49,16 @@ export function MaterialCombobox({ inventory, value, onChange, committed }: {
     <>
       <input
         ref={inputRef}
-        className="w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:border-blue-500 outline-none bg-white"
+        disabled={disabled}
+        className={`w-full h-9 px-3 rounded-md border border-slate-200 text-sm focus:border-blue-500 outline-none ${disabled ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white'}`}
         placeholder="Gõ mã / tên / model để tìm vật tư..."
-        value={open ? query : (selected ? `${selected.ma_hang} - ${selected.ten_hang}${selected.ngung_su_dung ? ' [Mã cũ]' : ''}` : (value || ''))}
-        onFocus={() => { setOpen(true); setQuery(selected ? String(selected.ma_hang) : (value || '')); requestAnimationFrame(() => inputRef.current?.select()) }}
+        value={open && !disabled ? query : (selected ? `${selected.ma_hang} - ${selected.ten_hang}${selected.ngung_su_dung ? ' [Mã cũ]' : ''}` : (value || ''))}
+        onFocus={() => { if (disabled) return; setOpen(true); setQuery(selected ? String(selected.ma_hang) : (value || '')); requestAnimationFrame(() => inputRef.current?.select()) }}
         onBlur={() => setTimeout(() => setOpen(false), 200)}
-        onChange={(e) => { setQuery(e.target.value); setOpen(true) }}
+        onChange={(e) => { if (disabled) return; setQuery(e.target.value); setOpen(true) }}
         onKeyDown={onKeyDown}
       />
-      {open && rect && createPortal(
+      {open && !disabled && rect && createPortal(
         <div ref={listRef} style={{ position: 'fixed', top: rect.bottom + 4, left: rect.left, width: rect.width, zIndex: 100 }} className="max-h-64 overflow-y-auto bg-white border border-slate-200 rounded-md shadow-lg">
           {obsoleteMatch && (
             <div className="p-2.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-900">
