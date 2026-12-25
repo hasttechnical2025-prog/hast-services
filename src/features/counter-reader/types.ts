@@ -164,3 +164,41 @@ export function fmtCrDate(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return '—'
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
 }
+
+/** True when an on-demand read command is queued and waiting for the Agent to report back. */
+export function hasPendingOnDemand(a: Pick<CrAgentRow, 'onDemandRequestedAt' | 'lastSyncAt'>): boolean {
+  if (!a.onDemandRequestedAt) return false
+  const reqMs = new Date(a.onDemandRequestedAt).getTime()
+  if (!Number.isFinite(reqMs)) return false
+  if (!a.lastSyncAt) return true
+  const syncMs = new Date(a.lastSyncAt).getTime()
+  return !Number.isFinite(syncMs) || reqMs > syncMs
+}
+
+/** Estimate the next 15-min Agent heartbeat time (HH:mm in VN timezone) while Online. */
+export function fmtNextHeartbeatHHmm(
+  a: Pick<CrAgentRow, 'agentStatus' | 'lastHeartbeatAt' | 'lastSyncAt'>,
+  intervalMinutes = 15
+): string | null {
+  if (a.agentStatus !== 'online') return null
+  const baseIso = a.lastHeartbeatAt || a.lastSyncAt
+  if (!baseIso) return null
+  const baseMs = new Date(baseIso).getTime()
+  if (!Number.isFinite(baseMs)) return null
+  const stepMs = Math.max(5, intervalMinutes) * 60 * 1000
+  const nowMs = Date.now()
+  let nextMs = baseMs + stepMs
+  while (nextMs <= nowMs) nextMs += stepMs
+  const vn = new Date(nextMs + 7 * 3600 * 1000)
+  const hh = String(vn.getUTCHours()).padStart(2, '0')
+  const mi = String(vn.getUTCMinutes()).padStart(2, '0')
+  return `${hh}:${mi}`
+}
+
+export function formatPendingReadLabel(
+  a: Pick<CrAgentRow, 'agentStatus' | 'lastHeartbeatAt' | 'lastSyncAt'>
+): string {
+  if (a.agentStatus === 'offline') return 'Chờ máy bật'
+  const next = fmtNextHeartbeatHHmm(a, 15)
+  return next ? `Chờ đọc ~${next}` : 'Chờ đọc (≤15p)'
+}

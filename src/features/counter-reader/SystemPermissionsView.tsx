@@ -86,7 +86,7 @@ function SystemPermissionsContent() {
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi lưu cấu hình')
-      notify('success', 'Đã lưu phân quyền & giới hạn Đọc ngay (áp dụng tức thì trên cả PC và Mobile).')
+      notify('success', 'Đã lưu phân quyền & giới hạn Gửi lệnh đọc (áp dụng tức thì trên cả PC và Mobile).')
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu')
     } finally {
@@ -96,7 +96,7 @@ function SystemPermissionsContent() {
 
   const handleReset = async () => {
     const ok = await confirm(
-      'Khôi phục phân quyền & giới hạn mặc định?\n\nĐưa quyền của Tech Admin, Staff, KTV và giới hạn Đọc ngay (30 phút · 10 lượt/ngày) về mặc định.',
+      'Khôi phục phân quyền & giới hạn mặc định?\n\nĐưa quyền của Tech Admin, Staff, KTV và giới hạn Gửi lệnh đọc (30 phút · 10 lượt/ngày) về mặc định.',
       { confirmLabel: 'Khôi phục', danger: false }
     )
     if (!ok) return
@@ -198,12 +198,12 @@ function SystemPermissionsContent() {
         </div>
       </div>
 
-      {/* Giới hạn nút Đọc ngay cho KTV & vai trò ngoài Admin */}
+      {/* Giới hạn nút Gửi lệnh đọc cho KTV & vai trò ngoài Admin */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="p-3.5 border-b border-slate-100 flex items-center gap-2">
           <Timer className="w-4 h-4 text-blue-600 shrink-0" />
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Giới hạn nút &ldquo;Đọc ngay&rdquo; (chống bấm liên tục)</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Giới hạn nút &ldquo;Gửi lệnh đọc&rdquo; (chống bấm liên tục)</h2>
             <p className="t2 text-slate-500">
               Áp dụng cho <strong>KTV</strong> và các vai trò ngoài Admin. Quản trị viên (Admin) luôn bỏ qua giới hạn này để test bất kỳ lúc nào.
             </p>
@@ -212,7 +212,7 @@ function SystemPermissionsContent() {
         <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1">
             <label className="block text-xs font-medium text-slate-700">
-              Thời gian chờ giữa 2 lần Đọc ngay / trạm (phút)
+              Thời gian chờ giữa 2 lần Gửi lệnh đọc / trạm (phút)
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -234,7 +234,7 @@ function SystemPermissionsContent() {
 
           <div className="space-y-1">
             <label className="block text-xs font-medium text-slate-700">
-              Số lượt Đọc ngay tối đa / ngày / KTV
+              Số lượt Gửi lệnh đọc tối đa / ngày / KTV
             </label>
             <div className="flex items-center gap-2">
               <input

@@ -278,7 +278,7 @@ export async function POST(request: Request) {
           if ((count || 0) >= ktvDailyLimit) {
             return NextResponse.json(
               {
-                error: `Bạn đã dùng hết hạn mức ${ktvDailyLimit} lượt Đọc ngay trong hôm nay. Liên hệ Admin nếu cần hỗ trợ thêm.`,
+                error: `Bạn đã dùng hết hạn mức ${ktvDailyLimit} lượt Gửi lệnh đọc trong hôm nay. Liên hệ Admin nếu cần hỗ trợ thêm.`,
               },
               { status: 429 }
             )

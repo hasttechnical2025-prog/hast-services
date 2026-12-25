@@ -10,7 +10,7 @@ import {
   Printer as PrinterIcon,
   CheckCircle2,
   AlertTriangle,
-  Play,
+  Clock,
   Send,
   CheckCheck,
   Building2,
@@ -23,7 +23,16 @@ import { Button } from '@/components/ui/button'
 import { Badge, SearchInput, normVi, useToast } from '@/ui'
 import { COUNTER_TOPIC, DATA_EVENT } from '@/lib/realtime'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
-import { fmtCrDateTime, fmtCrNum, type CrAgentRow, type CrDashboardData, type CrMeData } from './types'
+import {
+  fmtCrDateTime,
+  fmtCrNum,
+  fmtNextHeartbeatHHmm,
+  formatPendingReadLabel,
+  hasPendingOnDemand,
+  type CrAgentRow,
+  type CrDashboardData,
+  type CrMeData,
+} from './types'
 
 type MobileTab = 'primary' | 'second' | 'third'
 
@@ -213,11 +222,11 @@ export function MobileCounterView() {
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) {
-        notify('error', j.error || 'Không gửi được lệnh Đọc ngay')
+        notify('error', j.error || 'Không gửi được lệnh đọc')
         return
       }
       const reqIso = String(j.data?.requestedAt || new Date().toISOString())
-      // Optimistic UI: đổi nút sang "Đang chờ đọc…" ngay tức thì, không reload trắng màn hình
+      // Optimistic UI: đổi nút sang trạng thái chờ ngay tức thì, không reload trắng màn hình
       setData((prev) =>
         prev
           ? {
@@ -227,9 +236,14 @@ export function MobileCounterView() {
           : prev
       )
       setConfirmOnDemand(null)
-      notify('success', `Đã gửi lệnh đọc ngay tới ${target.customerCode} (tối đa 15 phút sẽ cập nhật).`)
+      if (target.agentStatus === 'offline') {
+        notify('success', `Đã xếp lệnh đọc cho ${target.customerCode} — Agent sẽ tự quét khi máy khách bật lại.`)
+      } else {
+        const next = fmtNextHeartbeatHHmm(target)
+        notify('success', `Đã gửi lệnh đọc tới ${target.customerCode} (dự kiến ${next ? `~${next}` : '≤15 phút'}).`)
+      }
     } catch {
-      notify('error', 'Lỗi kết nối khi gửi lệnh Đọc ngay')
+      notify('error', 'Lỗi kết nối khi gửi lệnh đọc')
     } finally {
       setSendingOnDemand(false)
     }
@@ -359,6 +373,12 @@ export function MobileCounterView() {
                     <Badge tone={a.agentStatus === 'online' ? 'emerald' : a.agentStatus === 'offline' ? 'rose' : 'slate'}>
                       {a.agentStatus === 'online' ? 'Online' : a.agentStatus === 'offline' ? 'Offline' : 'Chưa cài'}
                     </Badge>
+                    {hasPendingOnDemand(a) && (
+                      <Badge tone="amber" className="gap-1">
+                        <Clock className="w-3 h-3" />
+                        <span>{formatPendingReadLabel(a)}</span>
+                      </Badge>
+                    )}
                   </div>
                   <div className="text-[13px] font-semibold text-slate-900 mt-1 leading-snug">
                     {a.name}
@@ -390,15 +410,15 @@ export function MobileCounterView() {
                     <span>Lấy mã</span>
                   </Button>
                 )}
-                {showOnDemand && perms?.downloadAgentConfig && a.agentStatus === 'online' && (
-                  a.onDemandRequestedAt && role !== 'admin' ? (
+                {showOnDemand && perms?.downloadAgentConfig && a.agentStatus !== 'not_installed' && (
+                  hasPendingOnDemand(a) ? (
                     <Button
                       variant="outline"
                       disabled
                       className="flex-1 h-10 text-[12px] font-medium gap-1.5 text-amber-700 border-amber-200 bg-amber-50/70"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Đang chờ đọc…</span>
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>{formatPendingReadLabel(a)}</span>
                     </Button>
                   ) : (
                     <Button
@@ -406,8 +426,8 @@ export function MobileCounterView() {
                       className="flex-1 h-10 text-[13px] font-medium gap-1.5"
                       onClick={() => setConfirmOnDemand(a)}
                     >
-                      <Play className="w-4 h-4" />
-                      <span>Đọc ngay</span>
+                      <Send className="w-4 h-4" />
+                      <span>Gửi lệnh đọc</span>
                     </Button>
                   )
                 )}
@@ -863,7 +883,7 @@ export function MobileCounterView() {
         >
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-xs p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
-              <div className="text-sm font-semibold text-slate-900">Xác nhận gửi lệnh Đọc ngay</div>
+              <div className="text-sm font-semibold text-slate-900">Xác nhận gửi lệnh đọc</div>
               <button
                 type="button"
                 disabled={sendingOnDemand}
@@ -890,7 +910,9 @@ export function MobileCounterView() {
               </div>
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Agent trên máy khách sẽ tự quét counter trong vòng tối đa 15 phút.
+              {confirmOnDemand.agentStatus === 'offline'
+                ? 'Máy khách hiện đang Offline — lệnh sẽ được xếp sẵn và Agent tự quét ngay khi máy khách bật lại.'
+                : 'Agent trên máy khách sẽ tự nhận lệnh và quét counter ở nhịp tiếp theo (tối đa 15 phút).'}
               {isKtv &&
                 (() => {
                   const cd = me?.onDemandLimits?.cooldownMinutes ?? 30
@@ -917,7 +939,7 @@ export function MobileCounterView() {
                 disabled={sendingOnDemand}
                 onClick={executeConfirmedOnDemand}
               >
-                <Play className="w-3.5 h-3.5" />
+                <Send className="w-3.5 h-3.5" />
                 <span>{sendingOnDemand ? 'Đang gửi…' : 'Gửi lệnh đọc'}</span>
               </Button>
             </div>

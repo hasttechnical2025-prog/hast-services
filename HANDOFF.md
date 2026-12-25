@@ -17,10 +17,16 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-24 · agent: GA · nhánh: `main` (từ `37d6259` + doc) · đã verify & push sạch
+**Cập nhật lần cuối:** 2026-12-25 · agent: GA · nhánh: `main` · đã verify & push sạch
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Không còn việc dở dang.** Toàn bộ module **Đọc Counter tự động (Counter Reader)** đã hoàn thiện end-to-end, test thực tế thành công trên production với đủ 3 hãng máy (Konica Minolta · Fujifilm · Epson), sẵn sàng training & mở cho KTV (`npm run verify` xanh: 25 test files / 201 tests + `check-ui.mjs` 0 lỗi):
+- **Không còn việc dở dang.** Vừa hoàn tất và push lên `origin/main` (`npm run verify` xanh: 25 test files / 201 tests + `check-ui.mjs` 0 lỗi):
+  - **Đổi "Đọc ngay" → "Gửi lệnh đọc" theo Phương án A + hỗ trợ đặt lệnh trước cả khi Offline** (`types.ts`, `AgentsView.tsx`, `MobileCounterView.tsx`, `SystemPermissionsView.tsx`, `api/counter/agents/route.ts`):
+    - Cột `Thao tác` PC giữ nút vuông icon `h-7 w-7`: đổi `▶ Play` → `✈ Send`; sau khi gửi đổi sang `🕒 Clock` màu hổ phách + `disabled` (chặn bấm trùng).
+    - Cột `Trạng thái Agent` PC & thẻ Mobile hiển thị thêm pill hổ phách **`Chờ đọc ~HH:mm`** *(tính từ `lastHeartbeatAt + 15 phút` khi Online)* hoặc **`Chờ máy bật`** *(khi Offline — sáng hôm sau máy khách bật lên Agent tự quét ngay 1 lần)*.
+    - Mobile `/counter/m` và `SystemPermissionsView` đồng bộ nhãn **Gửi lệnh đọc** (giữ nguyên key audit `Gửi lệnh Đọc counter ngay` để không đứt đếm hạn mức ngày).
+- **Agent Windows (`D:\Claude Code\App PhotocopyCounter Reader`, v2.0.1):** đã đóng gói lại bản **32-bit universal (`win-x86`, Node.js v22.24.0 LTS SEA, 73,91 MB)** qua `npm run build:exe` (`scripts/build-agent-x86.js`) chạy chung cho cả Windows 32-bit & 64-bit, sẵn sàng upload đè lên GitHub Private Release.
+- **Các phần trước đó đã push sạch lên `origin/main` (`4dc0836`):** Toàn bộ module **Đọc Counter tự động (Counter Reader)** đã hoàn thiện end-to-end, test thực tế thành công trên production với đủ 3 hãng máy (Konica Minolta · Fujifilm · Epson):
   - **Migrations 124 · 125 · 126 (ĐÃ CHẠY & xác minh trên Supabase production):** 5 bảng `soct_cr_*` (RLS deny-all) + `soct_cr_agents.khach_hang_id` (neo Điểm máy Sổ công tác) + `soct_users.can_counter_reader` (bật/tắt Counter Reader theo từng KTV ở *Hệ thống › Tài khoản*).
   - **Agent Windows (`D:\Claude Code\App PhotocopyCounter Reader`, v2.0.1):** đóng gói Node 24 SEA (`PhotocopyAgent.exe`) đã đưa lên GitHub Private Release `hasttechnical2025-prog/hast-counter-agent` + gắn 3 biến env (`CR_AGENT_GH_REPO`, `CR_AGENT_GH_TOKEN` [PAT 90 ngày], `CR_AGENT_GH_ASSET`) trên Vercel Pro; Heartbeat 15 phút/lần, log CMD không dấu sạch sẽ, thoát `--once` gọn không lỗi `libuv`. Bộ cài `.cmd` sinh động tại `/api/counter/install/download` đã có: bước `[0/3] taskkill` tự dừng Agent cũ để cài đè 100% auto, tạo `run-hidden.vbs` & `uninstall.cmd` qua Base64, đăng ký Control Panel Uninstall với Publisher **`MFP Counter Services`**, `serverUrl` trỏ thẳng về `https://setup.hasttech.app`.
   - **Cách ly tuyệt đối cổng cài đặt khách hàng (`https://setup.hasttech.app`, DNS & SSL Vercel đã xanh):**

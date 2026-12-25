@@ -3,7 +3,8 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import {
   KeyRound,
-  Play,
+  Send,
+  Clock,
   Wifi,
   CalendarClock,
   Trash2,
@@ -24,7 +25,15 @@ import { Badge, SearchInput, StatCard, StatRow, normVi, useToast } from '@/ui'
 import { CR_SKIP_REASONS, formatScheduleSummary, scheduleFromChotSo, type CrSchedule } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 import { ScheduleEditor } from './ScheduleEditor'
-import { fmtCrDate, fmtCrDateTime, type CrAgentRow, type CrSctMachine } from './types'
+import {
+  fmtCrDate,
+  fmtCrDateTime,
+  fmtNextHeartbeatHHmm,
+  formatPendingReadLabel,
+  hasPendingOnDemand,
+  type CrAgentRow,
+  type CrSctMachine,
+} from './types'
 
 type SubTab = 'active' | 'unconfigured' | 'excluded'
 type ActiveSort = 'code' | 'name' | 'status' | 'printers' | 'lastBeat'
@@ -275,7 +284,7 @@ export function AgentsView() {
 
   const handleOnDemand = async (a: CrAgentRow) => {
     const k = `ondemand:${a.id}`
-    if (busyKey === k) return
+    if (busyKey === k || hasPendingOnDemand(a)) return
     setBusyKey(k)
     const snapshot = dashboard
     const nowIso = new Date().toISOString()
@@ -290,11 +299,19 @@ export function AgentsView() {
         body: JSON.stringify({ action: 'on_demand', agentId: a.id }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Lỗi gửi lệnh đọc ngay')
-      notify('success', `Đã gửi lệnh đọc đột xuất tới ${a.lastHost || a.customerCode}.`)
+      if (!res.ok) throw new Error(json.error || 'Lỗi gửi lệnh đọc')
+      if (a.agentStatus === 'offline') {
+        notify('success', `Đã xếp lệnh đọc cho ${a.customerCode} — Agent sẽ tự quét ngay khi máy khách bật lại.`)
+      } else {
+        const next = fmtNextHeartbeatHHmm(a)
+        notify(
+          'success',
+          `Đã gửi lệnh đọc tới ${a.lastHost || a.customerCode} (dự kiến ${next ? `~${next}` : '≤15 phút'}).`
+        )
+      }
     } catch (e: unknown) {
       if (snapshot) patchDashboard(() => snapshot)
-      notify('error', e instanceof Error ? e.message : 'Lỗi gửi lệnh')
+      notify('error', e instanceof Error ? e.message : 'Lỗi gửi lệnh đọc')
     } finally {
       setBusyKey(null)
     }
@@ -615,14 +632,30 @@ export function AgentsView() {
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         {a.agentStatus === 'online' ? (
                           <div className="space-y-0.5">
-                            <Badge tone="emerald">Online</Badge>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge tone="emerald">Online</Badge>
+                              {hasPendingOnDemand(a) && (
+                                <Badge tone="amber" className="gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  <span>{formatPendingReadLabel(a)}</span>
+                                </Badge>
+                              )}
+                            </div>
                             <div className="t3 text-slate-400">
                               {a.lastHost || 'PC'} · {fmtCrDateTime(a.lastHeartbeatAt || a.lastSyncAt)}
                             </div>
                           </div>
                         ) : a.agentStatus === 'offline' ? (
                           <div className="space-y-0.5">
-                            <Badge tone="rose">Offline</Badge>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge tone="rose">Offline</Badge>
+                              {hasPendingOnDemand(a) && (
+                                <Badge tone="amber" className="gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  <span>{formatPendingReadLabel(a)}</span>
+                                </Badge>
+                              )}
+                            </div>
                             <div className="t3 text-slate-400">Lần cuối: {fmtCrDateTime(a.lastHeartbeatAt || a.lastSyncAt)}</div>
                           </div>
                         ) : (
@@ -658,23 +691,36 @@ export function AgentsView() {
                               <CalendarClock className="w-3.5 h-3.5" />
                             </Button>
                           )}
-                          {perms?.downloadAgentConfig && a.agentStatus === 'online' && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={busyKey === `ondemand:${a.id}`}
-                              onClick={() => handleOnDemand(a)}
-                              title={a.onDemandRequestedAt ? 'Đang chờ Agent đọc (bấm lại để gửi tiếp)' : 'Gửi lệnh đọc đột xuất ngay (trong vòng 15 phút)'}
-                              aria-label="Đọc ngay"
-                              className={`h-7 w-7 p-0 ${a.onDemandRequestedAt ? 'border-amber-300 bg-amber-50 text-amber-700' : ''}`}
-                            >
-                              {busyKey === `ondemand:${a.id}` ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Play className="w-3.5 h-3.5" />
-                              )}
-                            </Button>
-                          )}
+                          {perms?.downloadAgentConfig && a.agentStatus !== 'not_installed' && (() => {
+                            const pending = hasPendingOnDemand(a)
+                            const nextHHmm = fmtNextHeartbeatHHmm(a)
+                            const titleText = pending
+                              ? a.agentStatus === 'offline'
+                                ? 'Đã xếp lệnh đọc · Agent sẽ tự quét ngay khi máy khách bật lại'
+                                : `Đã gửi lệnh đọc · Dự kiến ${nextHHmm ? `~${nextHHmm}` : 'trong ≤15 phút'}`
+                              : a.agentStatus === 'offline'
+                                ? 'Gửi lệnh đọc trước (Agent tự quét ngay khi máy khách bật lại)'
+                                : 'Gửi lệnh đọc (Agent tự nhận trong ≤15 phút)'
+                            return (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busyKey === `ondemand:${a.id}` || pending}
+                                onClick={() => handleOnDemand(a)}
+                                title={titleText}
+                                aria-label={pending ? 'Đang chờ Agent đọc' : 'Gửi lệnh đọc'}
+                                className={`h-7 w-7 p-0 ${pending ? 'border-amber-300 bg-amber-50 text-amber-700 disabled:opacity-90' : ''}`}
+                              >
+                                {busyKey === `ondemand:${a.id}` ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : pending ? (
+                                  <Clock className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Send className="w-3.5 h-3.5" />
+                                )}
+                              </Button>
+                            )
+                          })()}
                           {perms?.downloadAgentConfig && (
                             <Button
                               size="sm"
