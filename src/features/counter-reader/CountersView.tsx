@@ -547,9 +547,31 @@ function CountersContent() {
     const checked = eligible && selectedSerials.has(p.serial)
     const closingLabel = formatClosingDayLabel(p)
     const displaySerial = formatDisplaySerial(p.serial, p.brand)
+    const isMissingLan = p.connectionState === 'missing_in_lan'
+    const isAgentOffline = !isMissingLan && !p.online
+    const dimCellCls = isMissingLan ? 'opacity-50' : isAgentOffline ? 'opacity-75' : ''
+    const rowBgCls = checked
+      ? 'bg-blue-50/45 hover:bg-blue-50/65'
+      : isMissingLan
+        ? 'bg-slate-50/75 hover:bg-slate-100/75'
+        : isAgentOffline
+          ? 'bg-amber-50/20 hover:bg-amber-50/40'
+          : 'hover:bg-slate-50/80'
+    const statusDotCls =
+      p.connectionState === 'online'
+        ? 'bg-emerald-500'
+        : isMissingLan
+          ? 'bg-rose-500'
+          : 'bg-amber-500'
+    const statusDotTitle =
+      p.connectionState === 'online'
+        ? 'Đang Online'
+        : isMissingLan
+          ? 'Không thấy trong LAN'
+          : 'Agent Offline'
 
     return (
-      <tr key={p.id} className={checked ? 'bg-blue-50/45 hover:bg-blue-50/65' : 'hover:bg-slate-50/80'}>
+      <tr key={p.id} className={rowBgCls}>
         {showCheckboxCol && (
           <td className="px-2.5 py-2 text-center align-middle w-9">
             <input
@@ -562,7 +584,7 @@ function CountersContent() {
             />
           </td>
         )}
-        <td className="px-2.5 py-2 whitespace-nowrap font-medium text-slate-700">
+        <td className={`px-2.5 py-2 whitespace-nowrap font-medium text-slate-700 ${dimCellCls}`}>
           {p.machineCode && p.machineCode !== '—' ? (
             p.machineCode
           ) : (
@@ -570,7 +592,7 @@ function CountersContent() {
           )}
         </td>
         {showCustomerCol && (
-          <td className="px-2.5 py-2 max-w-[230px]">
+          <td className={`px-2.5 py-2 max-w-[230px] ${dimCellCls}`}>
             <div className="font-medium text-slate-900 truncate">{p.customerName}</div>
             {p.location && (
               <div className="t2 text-slate-400 flex items-center gap-1 mt-0.5 truncate">
@@ -580,23 +602,15 @@ function CountersContent() {
             )}
           </td>
         )}
-        <td className="px-2.5 py-2 whitespace-nowrap">
+        <td className={`px-2.5 py-2 whitespace-nowrap ${dimCellCls}`}>
           <Link
             href={`/counter/printers/${encodeURIComponent(p.serial)}`}
-            className="font-medium text-slate-900 hover:text-blue-600 inline-flex items-center gap-1.5"
+            className={`font-medium hover:text-blue-600 inline-flex items-center gap-1.5 ${
+              isMissingLan ? 'text-slate-500' : 'text-slate-900'
+            }`}
             title={p.fullModel}
           >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                p.brand === 'Konica Minolta'
-                  ? 'bg-blue-500'
-                  : p.brand === 'Fujifilm'
-                    ? 'bg-teal-500'
-                    : p.brand === 'Epson'
-                      ? 'bg-violet-500'
-                      : 'bg-slate-400'
-              }`}
-            />
+            <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotCls}`} title={statusDotTitle} />
             <span>{p.model}</span>
           </Link>
           <div className="mt-0.5 pl-3.5 flex items-center gap-2 flex-wrap">
@@ -614,26 +628,30 @@ function CountersContent() {
           </div>
           <TonerMiniStrip details={p.details} isColor={p.isColor} tonerThreshold={tonerThreshold} />
         </td>
-        <td className="px-2.5 py-2 whitespace-nowrap">
+        <td className={`px-2.5 py-2 whitespace-nowrap ${dimCellCls}`}>
           <div className="text-slate-700" title={displaySerial !== p.serial ? `Serial đầy đủ: ${p.serial}` : undefined}>
             {displaySerial}
           </div>
           <div className="t2 text-slate-400">{p.ip}</div>
         </td>
-        <td className="px-2.5 py-2 text-right tabular-nums font-semibold text-slate-900 bg-blue-50/15 border-l border-slate-100 whitespace-nowrap">
+        <td
+          className={`px-2.5 py-2 text-right tabular-nums font-semibold bg-blue-50/15 border-l border-slate-100 whitespace-nowrap ${
+            isMissingLan ? 'text-slate-500' : 'text-slate-900'
+          } ${dimCellCls}`}
+        >
           {fmtCrNum(p.total)}
         </td>
-        <td className="px-2.5 py-2 text-right tabular-nums text-slate-700 bg-blue-50/15 whitespace-nowrap">
+        <td className={`px-2.5 py-2 text-right tabular-nums text-slate-700 bg-blue-50/15 whitespace-nowrap ${dimCellCls}`}>
           {fmtCrNum(p.bw)}
         </td>
-        <td className="px-2.5 py-2 text-right tabular-nums bg-blue-50/15 border-r border-slate-100 whitespace-nowrap">
+        <td className={`px-2.5 py-2 text-right tabular-nums bg-blue-50/15 border-r border-slate-100 whitespace-nowrap ${dimCellCls}`}>
           {p.color > 0 ? (
             <span className="text-indigo-700 font-medium">{fmtCrNum(p.color)}</span>
           ) : (
             <span className="text-slate-300">0</span>
           )}
         </td>
-        <td className="px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 whitespace-nowrap">
+        <td className={`px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 whitespace-nowrap ${dimCellCls}`}>
           {p.anomalyNote ? (
             <Badge tone="rose" className="text-[10px] px-2 py-[1px]">Tụt số</Badge>
           ) : p.monthUsage.hasBaseline ? (
@@ -644,7 +662,7 @@ function CountersContent() {
             </span>
           )}
         </td>
-        <td className="px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 border-r border-slate-100 whitespace-nowrap">
+        <td className={`px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 border-r border-slate-100 whitespace-nowrap ${dimCellCls}`}>
           {!p.monthUsage.hasBaseline ? (
             <span className="text-slate-300" title="Chưa có số counter đã chốt kỳ trước trong Sổ công tác">
               —
@@ -1006,13 +1024,13 @@ function CountersContent() {
 
             <div className="hidden md:flex items-center gap-3 t2 text-slate-400">
               <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-blue-500" /> Konica Minolta
+                <span className="w-2 h-2 rounded-full bg-emerald-500" /> Online
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-teal-500" /> Fujifilm
+                <span className="w-2 h-2 rounded-full bg-amber-500" /> Agent Offline
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-violet-500" /> Epson
+                <span className="w-2 h-2 rounded-full bg-rose-500" /> Không thấy LAN
               </span>
             </div>
           </div>
