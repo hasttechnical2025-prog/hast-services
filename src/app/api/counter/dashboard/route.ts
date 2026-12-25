@@ -8,6 +8,8 @@ import {
   computeMonthUsage,
   formatScheduleSummary,
   getNextMonthFirstDate,
+  getPrevMonthKey,
+  getVietnamDateKey,
   getVietnamMonthKey,
   parseCrExcludedMachines,
   parseCrSchedule,
@@ -25,10 +27,14 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const monthParam = searchParams.get('month') || ''
     const month = /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : getVietnamMonthKey()
+    const prevMonth = getPrevMonthKey(month)
     const allMachines = searchParams.get('allMachines') === '1'
+    const isKtv = auth.session.role === 'ktv'
     const appCfg = await getCauHinh()
     const excludedMap = parseCrExcludedMachines(appCfg.cr_excluded_machines)
     const nowMs = Date.now()
+    const todayKey = getVietnamDateKey(new Date(nowMs))
+    const cutoff24hIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString()
 
     // Cửa sổ đọc readings tối ưu: từ 180 ngày trước đầu kỳ tới hết kỳ `month` (đủ tính baseline đầu kỳ, không kéo lịch sử nhiều năm)
     const [mY, mM] = month.split('-').map(Number)
@@ -40,7 +46,38 @@ export async function GET(request: Request) {
       auth.permissions.editMachineMeta ||
       auth.permissions.downloadAgentConfig
 
-    const [agents, printers, readings, alerts, sctMachines, sctCounters] = await Promise.all([
+    const KH_SELECT =
+      'id, ma_khach_cum, ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, hang, loai_hd, may_mau, chot_so_ngay, chot_so_cuoi_thang, counter_online, soct_khach_cum ( ma_khach_hang, ten_khach_hang )'
+
+    // Riêng KTV: lọc chặt ở Server — CHỈ trả về điểm thuộc phiếu việc hôm nay giao cho KTV đó
+    // hoặc trạm Agent chính KTV đó tạo / cấp OTP / cài đặt trong 24h qua (tuyệt đối không lộ danh sách 73 máy thuê).
+    const [ktvTodayJobsRes, ktvRecentCodesRes] = isKtv
+      ? await Promise.all([
+          supabaseAdmin
+            .from('soct_cong_viec')
+            .select('id_khach_hang')
+            .eq('ngay', todayKey)
+            .or(`ktv_id.eq.${auth.session.id},ktv2_id.eq.${auth.session.id}`),
+          supabaseAdmin
+            .from('soct_cr_install_codes')
+            .select('agent_id')
+            .eq('created_by', auth.session.id)
+            .gte('created_at', cutoff24hIso),
+        ])
+      : [{ data: null }, { data: null }]
+
+    const ktvTodayKhIds = new Set<string>(
+      ((ktvTodayJobsRes.data || []) as Array<{ id_khach_hang?: string | null }>)
+        .map((j) => (j.id_khach_hang ? String(j.id_khach_hang) : ''))
+        .filter(Boolean)
+    )
+    const ktvRecentOtpAgentIds = new Set<string>(
+      ((ktvRecentCodesRes.data || []) as Array<{ agent_id?: string | null }>)
+        .map((c) => (c.agent_id ? String(c.agent_id) : ''))
+        .filter(Boolean)
+    )
+
+    const [agents, printers, readings, alerts, sctMachines, sctCounters, prevSctCounters] = await Promise.all([
       selectAll<Record<string, unknown>>((from, to) =>
         supabaseAdmin
           .from('soct_cr_agents')
@@ -65,24 +102,31 @@ export async function GET(request: Request) {
           .order('reading_date', { ascending: true })
           .range(from, to)
       ),
-      selectAll<Record<string, unknown>>((from, to) =>
-        supabaseAdmin
-          .from('soct_cr_alerts')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .range(from, to)
-      ),
-      selectAll<Record<string, unknown>>((from, to) => {
-        let q = supabaseAdmin
-          .from('soct_khach_hang')
-          .select(
-            'id, ma_khach_cum, ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, hang, loai_hd, may_mau, chot_so_ngay, chot_so_cuoi_thang, counter_online'
-          )
-        if (!allMachines) {
-          q = q.in('loai_hd', ['Máy thuê', 'Máy CPC'])
-        }
-        return q.order('ten_khach_hang').range(from, to)
-      }),
+      isKtv
+        ? Promise.resolve([] as Record<string, unknown>[])
+        : selectAll<Record<string, unknown>>((from, to) =>
+            supabaseAdmin
+              .from('soct_cr_alerts')
+              .select('*')
+              .order('created_at', { ascending: false })
+              .range(from, to)
+          ),
+      isKtv
+        ? ktvTodayKhIds.size > 0
+          ? supabaseAdmin
+              .from('soct_khach_hang')
+              .select(KH_SELECT)
+              .in('id', Array.from(ktvTodayKhIds))
+              .in('loai_hd', ['Máy thuê', 'Máy CPC'])
+              .then((r) => (r.data || []) as Record<string, unknown>[])
+          : Promise.resolve([] as Record<string, unknown>[])
+        : selectAll<Record<string, unknown>>((from, to) => {
+            let q = supabaseAdmin.from('soct_khach_hang').select(KH_SELECT)
+            if (!allMachines) {
+              q = q.in('loai_hd', ['Máy thuê', 'Máy CPC'])
+            }
+            return q.order('ten_khach_hang').range(from, to)
+          }),
       selectAll<Record<string, unknown>>((from, to) =>
         supabaseAdmin
           .from('soct_thue_cpc_counter')
@@ -90,11 +134,48 @@ export async function GET(request: Request) {
           .eq('thang_nam', month)
           .range(from, to)
       ),
+      selectAll<Record<string, unknown>>((from, to) =>
+        supabaseAdmin
+          .from('soct_thue_cpc_counter')
+          .select('id_khach_hang, thang_nam, so_bw, so_mau')
+          .eq('thang_nam', prevMonth)
+          .range(from, to)
+      ),
     ])
+
+    // Lọc agent & printer thuộc phạm vi KTV (trước khi enrich để tránh query dư & tuyệt đối không lộ dữ liệu ngoài phạm vi)
+    const cutoff24hMs = nowMs - 24 * 60 * 60 * 1000
+    const scopedAgents = isKtv
+      ? agents.filter((a) => {
+          const aid = String(a.id)
+          const khId = a.khach_hang_id ? String(a.khach_hang_id) : ''
+          if (ktvRecentOtpAgentIds.has(aid)) return true
+          if (khId && ktvTodayKhIds.has(khId)) return true
+          const ownedByKtv =
+            (a.created_by && String(a.created_by) === auth.session.id) ||
+            (a.consent_ktv && String(a.consent_ktv).trim() === auth.session.full_name.trim())
+          if (!ownedByKtv) return false
+          const recentMs = Math.max(
+            a.created_at ? new Date(String(a.created_at)).getTime() : 0,
+            a.consent_at ? new Date(String(a.consent_at)).getTime() : 0,
+            a.last_sync_at ? new Date(String(a.last_sync_at)).getTime() : 0
+          )
+          return recentMs >= cutoff24hMs
+        })
+      : agents
+
+    const scopedAgentIds = new Set<string>(scopedAgents.map((a) => String(a.id)))
+    const scopedPrinters = isKtv
+      ? printers.filter((p) => {
+          const aid = p.agent_id ? String(p.agent_id) : ''
+          const khId = p.khach_hang_id ? String(p.khach_hang_id) : ''
+          return (aid && scopedAgentIds.has(aid)) || (khId && ktvTodayKhIds.has(khId))
+        })
+      : printers
 
     const agentMap = new Map<string, Record<string, unknown>>()
     const agentKhSet = new Set<string>()
-    for (const a of agents) {
+    for (const a of scopedAgents) {
       agentMap.set(String(a.id), a)
       if (a.khach_hang_id && a.status === 'active') agentKhSet.add(String(a.khach_hang_id))
     }
@@ -106,23 +187,30 @@ export async function GET(request: Request) {
     const missingKhIds = Array.from(
       new Set(
         [
-          ...printers.map((p) => (p.khach_hang_id ? String(p.khach_hang_id) : '')),
-          ...agents.map((a) => (a.khach_hang_id ? String(a.khach_hang_id) : '')),
+          ...scopedPrinters.map((p) => (p.khach_hang_id ? String(p.khach_hang_id) : '')),
+          ...scopedAgents.map((a) => (a.khach_hang_id ? String(a.khach_hang_id) : '')),
         ].filter((id) => id && !sctMachineMap.has(id))
       )
     )
     if (missingKhIds.length > 0) {
       const { data: extraKh } = await supabaseAdmin
         .from('soct_khach_hang')
-        .select(
-          'id, ma_khach_cum, ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, hang, loai_hd, may_mau, chot_so_ngay, chot_so_cuoi_thang, counter_online'
-        )
+        .select(KH_SELECT)
         .in('id', missingKhIds)
       for (const m of extraKh || []) sctMachineMap.set(String(m.id), m as Record<string, unknown>)
     }
 
     const sctCounterSet = new Set<string>()
     for (const c of sctCounters) sctCounterSet.add(String(c.id_khach_hang))
+
+    const prevSctCounterMap = new Map<string, { so_bw: number; so_mau: number }>()
+    for (const c of prevSctCounters) {
+      if (!c.id_khach_hang) continue
+      prevSctCounterMap.set(String(c.id_khach_hang), {
+        so_bw: Number(c.so_bw) || 0,
+        so_mau: Number(c.so_mau) || 0,
+      })
+    }
 
     const readingsByPrinter = new Map<string, ReadingLite[]>()
     for (const r of readings) {
@@ -138,7 +226,7 @@ export async function GET(request: Request) {
     }
 
     const agentStatusMap = new Map<string, 'online' | 'offline' | 'not_installed'>()
-    for (const a of agents) {
+    for (const a of scopedAgents) {
       const id = String(a.id)
       const lastBeatMs = Math.max(
         a.last_heartbeat_at ? new Date(String(a.last_heartbeat_at)).getTime() : 0,
@@ -151,10 +239,16 @@ export async function GET(request: Request) {
     }
 
     const printerKhSet = new Set<string>()
-    const enrichedPrinters = printers.map((p) => {
+    const enrichedPrinters = scopedPrinters.map((p) => {
       const pid = String(p.id)
       const agent = p.agent_id ? agentMap.get(String(p.agent_id)) : undefined
       const kh = p.khach_hang_id ? sctMachineMap.get(String(p.khach_hang_id)) : undefined
+      const cumRaw = kh?.soct_khach_cum as
+        | { ma_khach_hang?: string | null; ten_khach_hang?: string | null }
+        | Array<{ ma_khach_hang?: string | null; ten_khach_hang?: string | null }>
+        | null
+        | undefined
+      const cum = Array.isArray(cumRaw) ? cumRaw[0] : cumRaw
       if (p.khach_hang_id) printerKhSet.add(String(p.khach_hang_id))
       const lastMs = p.last_seen_at ? new Date(String(p.last_seen_at)).getTime() : 0
       const agentSt = agent ? agentStatusMap.get(String(agent.id)) || 'offline' : 'offline'
@@ -175,19 +269,55 @@ export async function GET(request: Request) {
         connectionState = 'online'
       }
       const online = connectionState === 'online'
-      const usage = computeMonthUsage(readingsByPrinter.get(pid) || [], month)
+      const rawUsage = computeMonthUsage(readingsByPrinter.get(pid) || [], month)
       const pushedInSct = Boolean(
-        usage.syncedToSct || (p.khach_hang_id && sctCounterSet.has(String(p.khach_hang_id)))
+        rawUsage.syncedToSct || (p.khach_hang_id && sctCounterSet.has(String(p.khach_hang_id)))
       )
+
+      // Sản lượng kỳ CHUẨN HÓA ĐƠN: chỉ tính khi máy đã ghép Sổ công tác VÀ có số counter đã chốt kỳ liền trước
+      // (soct_thue_cpc_counter tháng M-1). Nếu chưa có mốc kỳ trước -> hasBaseline=false (hiển thị "—", tránh nhầm chênh lệch ngày).
+      const prevSct = p.khach_hang_id ? prevSctCounterMap.get(String(p.khach_hang_id)) : undefined
+      const curTotal = Number(p.total) || 0
+      const curBw = Number(p.bw) || 0
+      const curColor = Number(p.color) || 0
+      const usage = prevSct
+        ? (() => {
+            const usedBw = Math.max(0, curBw - prevSct.so_bw)
+            const usedColor = Math.max(0, curColor - prevSct.so_mau)
+            return {
+              monthKey: month,
+              hasData: true,
+              hasBaseline: true,
+              usedBw,
+              usedColor,
+              usedTotal: usedBw + usedColor,
+              syncedToSct: pushedInSct,
+            }
+          })()
+        : {
+            monthKey: month,
+            hasData: rawUsage.hasData,
+            hasBaseline: false,
+            usedBw: 0,
+            usedColor: 0,
+            usedTotal: 0,
+            syncedToSct: pushedInSct,
+          }
+
+      // Mã máy theo đúng cột ma_may của Điểm máy trong Sổ công tác (trống -> "—" nếu chưa ghép)
+      const sctMaMay = kh?.ma_may ? String(kh.ma_may) : p.ma_may_override ? String(p.ma_may_override) : '—'
+      const customerName = String(kh?.ten_khach_hang || agent?.ten_diem || 'Chưa gán điểm máy')
+      const customerGroupName = String(cum?.ten_khach_hang || kh?.ten_khach_hang || agent?.ten_diem || 'Chưa gán khách hàng')
 
       return {
         id: pid,
         serial: String(p.serial),
         agentId: p.agent_id ? String(p.agent_id) : null,
         khachHangId: p.khach_hang_id ? String(p.khach_hang_id) : null,
-        customerCode: String(kh?.ma_may || kh?.ma_khach_cum || agent?.ma_khach_hang || 'CHUA-GAN'),
-        customerName: String(kh?.ten_khach_hang || agent?.ten_diem || 'Chưa gán điểm máy'),
-        machineCode: String(p.ma_may_override || kh?.ma_may || '—'),
+        customerCode: sctMaMay,
+        customerName,
+        customerGroupName,
+        machineCode: sctMaMay,
         brand: String(p.brand || 'Other'),
         model: String(p.model || 'Unknown'),
         fullModel: String(p.full_model || p.model || ''),
@@ -199,9 +329,9 @@ export async function GET(request: Request) {
         online,
         connectionState,
         lastSeenAt: String(p.last_seen_at || ''),
-        total: Number(p.total) || 0,
-        bw: Number(p.bw) || 0,
-        color: Number(p.color) || 0,
+        total: curTotal,
+        bw: curBw,
+        color: curColor,
         details: (p.details_json || {}) as Record<string, unknown>,
         anomalyNote: p.anomaly_note ? String(p.anomaly_note) : null,
         monthUsage: usage,
@@ -214,7 +344,7 @@ export async function GET(request: Request) {
       if (p.agentId) printerCountByAgent.set(p.agentId, (printerCountByAgent.get(p.agentId) || 0) + 1)
     }
 
-    const enrichedAgents = agents.map((a) => {
+    const enrichedAgents = scopedAgents.map((a) => {
       const id = String(a.id)
       const khId = a.khach_hang_id ? String(a.khach_hang_id) : null
       const linkedKh = khId ? sctMachineMap.get(khId) : undefined
@@ -275,9 +405,9 @@ export async function GET(request: Request) {
       totalPrinters: enrichedPrinters.length,
       onlinePrinters: enrichedPrinters.filter((p) => p.online).length,
       issuePrinters: enrichedPrinters.filter((p) => !p.online || Boolean(p.anomalyNote)).length,
-      monthUsedBw: enrichedPrinters.reduce((s, p) => s + p.monthUsage.usedBw, 0),
-      monthUsedColor: enrichedPrinters.reduce((s, p) => s + p.monthUsage.usedColor, 0),
-      monthUsedTotal: enrichedPrinters.reduce((s, p) => s + p.monthUsage.usedTotal, 0),
+      monthUsedBw: enrichedPrinters.reduce((s, p) => s + (p.monthUsage.hasBaseline ? p.monthUsage.usedBw : 0), 0),
+      monthUsedColor: enrichedPrinters.reduce((s, p) => s + (p.monthUsage.hasBaseline ? p.monthUsage.usedColor : 0), 0),
+      monthUsedTotal: enrichedPrinters.reduce((s, p) => s + (p.monthUsage.hasBaseline ? p.monthUsage.usedTotal : 0), 0),
       unresolvedAlerts: enrichedAlerts.filter((a) => !a.resolved).length,
     }
 

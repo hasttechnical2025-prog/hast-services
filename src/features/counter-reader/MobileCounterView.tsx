@@ -18,12 +18,15 @@ import {
   RefreshCw,
   X,
   HelpCircle,
+  Search,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { Badge, SearchInput, normVi, useToast } from '@/ui'
+import { formatDisplaySerial } from '@/lib/counter-reader'
 import { COUNTER_TOPIC, DATA_EVENT } from '@/lib/realtime'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
+import { TonerMiniStrip } from './ConsumablesWidgets'
 import {
   fmtCrDateTime,
   fmtCrNum,
@@ -87,6 +90,26 @@ export function MobileCounterView() {
   const [confirmOnDemand, setConfirmOnDemand] = useState<CrAgentRow | null>(null)
   const [sendingOnDemand, setSendingOnDemand] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
+
+  // Tra cứu CHÍNH XÁC 1 điểm máy theo Mã máy cho KTV (không liệt kê toàn bộ danh sách khách thuê)
+  const [lookupCode, setLookupCode] = useState('')
+  const [lookupBusy, setLookupBusy] = useState(false)
+  const [lookupError, setLookupError] = useState<string | null>(null)
+  const [lookupResult, setLookupResult] = useState<{
+    site: {
+      id: string
+      customerCode: string
+      customerName: string
+      diaChi: string
+      viTriDatMay: string
+      machineCode: string
+      serial: string
+      model: string
+      loaiHd: string
+      hasAgent: boolean
+    }
+    agent: CrAgentRow | null
+  } | null>(null)
 
   const loadAll = useCallback(
     async (silent = false) => {
@@ -189,6 +212,7 @@ export function MobileCounterView() {
           customerCode: a.customerCode,
           alreadyInstalled: Boolean(j.data.alreadyInstalled),
         })
+        void loadAll(true)
       } else {
         const res = await fetch('/api/counter/agents', {
           method: 'POST',
@@ -204,11 +228,41 @@ export function MobileCounterView() {
           customerCode: j.data.customerCode,
           alreadyInstalled: Boolean(j.data.alreadyInstalled),
         })
+        void loadAll(true)
       }
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi tạo mã 6 số')
     } finally {
       setGeneratingOtp(false)
+    }
+  }
+
+  const handleLookupSite = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const code = lookupCode.trim()
+    if (code.length < 2) {
+      setLookupError('Nhập chính xác Mã máy (tối thiểu 2 ký tự).')
+      return
+    }
+    setLookupBusy(true)
+    setLookupError(null)
+    setLookupResult(null)
+    try {
+      const res = await fetch('/api/counter/agents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'lookup_site', code }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setLookupError(j.error || 'Không tìm thấy điểm máy khớp mã này.')
+        return
+      }
+      setLookupResult(j.data)
+    } catch {
+      setLookupError('Lỗi kết nối khi tra cứu Mã máy.')
+    } finally {
+      setLookupBusy(false)
     }
   }
 
@@ -365,8 +419,7 @@ export function MobileCounterView() {
   const navConfig = isKtv
     ? [
         { k: 'primary' as MobileTab, label: 'Cài Agent', icon: KeyRound, badge: 0 },
-        { k: 'second' as MobileTab, label: 'Cảnh báo', icon: Bell, badge: openAlerts.length },
-        { k: 'third' as MobileTab, label: 'Máy photo', icon: PrinterIcon, badge: 0 },
+        { k: 'third' as MobileTab, label: 'Chi tiết máy', icon: PrinterIcon, badge: 0 },
       ]
     : isStaff
       ? [
@@ -381,11 +434,148 @@ export function MobileCounterView() {
         ]
 
   const renderAgentsCards = (showOtp: boolean, showOnDemand: boolean) => (
-    <div className="space-y-2">
-      <SearchInput value={search} onChange={setSearch} placeholder="Tìm mã máy, tên đơn vị, serial…" />
+    <div className="space-y-2.5">
+      {isKtv ? (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-3 space-y-2">
+          <div className="text-xs font-semibold text-slate-800">Tra Mã máy để cài đặt Agent</div>
+          <p className="text-[11px] text-slate-500">
+            Nhập chính xác <b>Mã máy</b> tại điểm khách hàng để lấy mã cài đặt (không hiển thị danh sách khách hàng khác).
+          </p>
+          <form onSubmit={handleLookupSite} className="flex items-center gap-1.5">
+            <input
+              value={lookupCode}
+              onChange={(e) => {
+                setLookupCode(e.target.value)
+                if (lookupError) setLookupError(null)
+              }}
+              placeholder="VD: 36293 hoặc 99999…"
+              className="flex-1 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 outline-none focus:border-emerald-500"
+            />
+            {lookupCode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLookupCode('')
+                  setLookupResult(null)
+                  setLookupError(null)
+                }}
+                aria-label="Xóa mã tìm"
+                className="h-9 w-9 rounded-lg border border-slate-200 bg-slate-50 text-slate-500 inline-flex items-center justify-center shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <Button type="submit" disabled={lookupBusy} className="h-9 px-3 text-xs gap-1 shrink-0">
+              <Search className="w-3.5 h-3.5" />
+              <span>{lookupBusy ? 'Tìm…' : 'Tìm'}</span>
+            </Button>
+          </form>
+
+          {lookupError && (
+            <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-2 text-[11px] text-rose-700">
+              {lookupError}
+            </div>
+          )}
+
+          {lookupResult && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Badge tone="blue">{lookupResult.site.machineCode || 'Chưa mã'}</Badge>
+                  {lookupResult.agent ? (
+                    <Badge
+                      tone={
+                        lookupResult.agent.agentStatus === 'online'
+                          ? 'emerald'
+                          : lookupResult.agent.agentStatus === 'offline'
+                            ? 'rose'
+                            : 'slate'
+                      }
+                    >
+                      {lookupResult.agent.agentStatus === 'online'
+                        ? 'Đã cài · Online'
+                        : lookupResult.agent.agentStatus === 'offline'
+                          ? 'Đã cài · Offline'
+                          : 'Chưa cài'}
+                    </Badge>
+                  ) : (
+                    <Badge tone="slate">{lookupResult.site.loaiHd || 'Chưa cài Agent'}</Badge>
+                  )}
+                </div>
+              </div>
+              <div className="text-[13px] font-semibold text-slate-900 leading-snug">
+                {lookupResult.site.customerName}
+                {lookupResult.site.model && (
+                  <span className="font-medium text-slate-500"> · {lookupResult.site.model}</span>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-600">
+                {lookupResult.site.viTriDatMay || lookupResult.site.diaChi || 'Chưa khai vị trí đặt máy'}
+              </div>
+              <div className="flex items-center gap-2 pt-0.5">
+                {lookupResult.agent ? (
+                  <>
+                    <Button
+                      className="flex-1 h-10 text-[13px] font-medium gap-1.5"
+                      onClick={() =>
+                        setConfirmOtp({
+                          kind: 'agent',
+                          agent: lookupResult.agent!,
+                          machineCode: lookupResult.site.machineCode,
+                          customerName: lookupResult.site.customerName,
+                          model: lookupResult.site.model,
+                          viTriDatMay: lookupResult.site.viTriDatMay,
+                          alreadyInstalled: lookupResult.agent!.agentStatus !== 'not_installed',
+                        })
+                      }
+                    >
+                      <KeyRound className="w-4 h-4" />
+                      <span>Lấy mã</span>
+                    </Button>
+                    {lookupResult.agent.agentStatus !== 'not_installed' && (
+                      <Button
+                        variant="outline"
+                        className="flex-1 h-10 text-[13px] font-medium gap-1.5 bg-white"
+                        onClick={() => setConfirmOnDemand(lookupResult.agent!)}
+                      >
+                        <Send className="w-4 h-4" />
+                        <span>Gửi lệnh đọc</span>
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <Button
+                    className="w-full h-10 text-[13px] font-medium gap-1.5"
+                    onClick={() =>
+                      setConfirmOtp({
+                        kind: 'site',
+                        khachHangId: lookupResult.site.id,
+                        machineCode: lookupResult.site.machineCode,
+                        customerName: lookupResult.site.customerName,
+                        model: lookupResult.site.model,
+                        viTriDatMay: lookupResult.site.viTriDatMay,
+                        alreadyInstalled: false,
+                      })
+                    }
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    <span>Bật Agent &amp; Lấy mã</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <SearchInput value={search} onChange={setSearch} placeholder="Tìm mã máy, tên đơn vị, serial…" />
+      )}
       {activeAgents.length > 0 && (
         <div className="space-y-2">
-          <div className="text-xs font-semibold text-slate-700 px-1">Trạm Agent đang theo dõi ({activeAgents.length})</div>
+          <div className="text-xs font-semibold text-slate-700 px-1">
+            {isKtv
+              ? `Điểm đang xử lý của bạn (${activeAgents.length})`
+              : `Trạm Agent đang theo dõi (${activeAgents.length})`}
+          </div>
           {activeAgents.map((a) => (
             <div key={a.id} className="bg-white rounded-xl border border-slate-200 shadow-xs p-3 space-y-2">
               <div className="flex items-start justify-between gap-2">
@@ -462,7 +652,9 @@ export function MobileCounterView() {
       {showOtp && perms?.downloadAgentConfig && unconfiguredSites.length > 0 && (
         <div className="space-y-2 pt-1">
           <div className="text-xs font-semibold text-slate-700 px-1">
-            Điểm máy Sổ công tác chưa cài Agent ({unconfiguredSites.length})
+            {isKtv
+              ? `Điểm máy có việc hôm nay chưa cài Agent (${unconfiguredSites.length})`
+              : `Điểm máy Sổ công tác chưa cài Agent (${unconfiguredSites.length})`}
           </div>
           {unconfiguredSites.map((m) => (
             <div key={m.id} className="bg-white rounded-xl border border-slate-200 shadow-xs p-3 space-y-1.5">
@@ -501,8 +693,10 @@ export function MobileCounterView() {
       )}
 
       {activeAgents.length === 0 && (!showOtp || unconfiguredSites.length === 0) && (
-        <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-400">
-          Không tìm thấy Điểm máy phù hợp.
+        <div className="bg-white rounded-xl border border-slate-200 p-5 text-center text-xs text-slate-400">
+          {isKtv
+            ? 'Hiện chưa có điểm máy nào đang xử lý trong 24h hoặc trong lịch việc hôm nay. Nhập Mã máy ở ô phía trên để cài đặt Agent.'
+            : 'Không tìm thấy Điểm máy phù hợp.'}
         </div>
       )}
     </div>
@@ -510,13 +704,17 @@ export function MobileCounterView() {
 
   const renderPrintersCards = (showPush: boolean) => (
     <div className="space-y-2">
-      <SearchInput value={search} onChange={setSearch} placeholder="Tìm Mã KH, mã máy, serial…" />
+      {!isKtv && <SearchInput value={search} onChange={setSearch} placeholder="Tìm Mã KH, mã máy, serial…" />}
       {filteredPrinters.length === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-400">
-          Không có máy photocopy nào.
+          {isKtv
+            ? 'Chưa có máy nào tại điểm bạn đang cài đặt Agent. Sau khi cài xong và Agent quét lần đầu, thông tin máy & mực sẽ tự hiện tại đây.'
+            : 'Không có máy photocopy nào.'}
         </div>
       ) : (
-        filteredPrinters.map((p) => (
+        filteredPrinters.map((p) => {
+          const displaySerial = formatDisplaySerial(p.serial, p.brand)
+          return (
           <div key={p.id} className="bg-white rounded-xl border border-slate-200 shadow-xs p-3 space-y-2">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -524,19 +722,35 @@ export function MobileCounterView() {
                   <Badge tone={p.brand === 'Konica Minolta' ? 'blue' : p.brand === 'Fujifilm' ? 'teal' : p.brand === 'Epson' ? 'violet' : 'slate'}>
                     {p.brand === 'Konica Minolta' ? 'Konica' : p.brand}
                   </Badge>
-                  <span className="t2 font-medium text-slate-500">{p.customerCode} · {p.machineCode}</span>
+                  <span className="t2 font-medium text-slate-500">
+                    {p.machineCode !== '—' ? p.machineCode : 'Chưa ghép'} · SN: {displaySerial}
+                  </span>
                 </div>
-                <Link href={`/counter/printers/${encodeURIComponent(p.serial)}`} className="text-[13px] font-semibold text-slate-900 block mt-1 leading-snug">
-                  {p.customerName}
-                  {p.model && <span className="font-medium text-slate-500"> · {p.model}</span>}
-                </Link>
+                <div className="text-[13px] font-semibold text-slate-900 mt-1 leading-snug">
+                  {isKtv ? (
+                    <span>
+                      {p.model}
+                      <span className="font-normal text-slate-500"> · {p.customerName}</span>
+                    </span>
+                  ) : (
+                    <Link href={`/counter/printers/${encodeURIComponent(p.serial)}`}>
+                      {p.customerName}
+                      {p.model && <span className="font-medium text-slate-500"> · {p.model}</span>}
+                    </Link>
+                  )}
+                </div>
                 <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                  {p.location || 'Chưa khai vị trí đặt máy'}
+                  {p.location || 'Chưa khai vị trí đặt máy'} · IP: {p.ip || '—'}
+                </div>
+                <div className="-ml-3.5">
+                  <TonerMiniStrip details={p.details} isColor={p.isColor} />
                 </div>
               </div>
-              <Badge tone={p.closingStatus === 'synced_sct' ? 'emerald' : 'amber'}>
-                {p.closingStatus === 'synced_sct' ? 'Đã đẩy' : 'Chờ chốt'}
-              </Badge>
+              {!isKtv && (
+                <Badge tone={p.closingStatus === 'synced_sct' ? 'emerald' : 'amber'}>
+                  {p.closingStatus === 'synced_sct' ? 'Đã đẩy' : 'Chờ chốt'}
+                </Badge>
+              )}
             </div>
             <div className="grid grid-cols-3 gap-1.5 bg-slate-50 rounded-lg p-2 text-center border border-slate-100">
               <div>
@@ -554,7 +768,8 @@ export function MobileCounterView() {
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="t2 text-slate-400">
-                Kỳ: +{fmtCrNum(p.monthUsage.usedTotal)} · {fmtCrDateTime(p.lastSeenAt)}
+                {p.monthUsage.hasBaseline ? `Kỳ: +${fmtCrNum(p.monthUsage.usedTotal)} · ` : ''}
+                {fmtCrDateTime(p.lastSeenAt)}
                 {p.connectionState === 'agent_offline'
                   ? ' · Agent Offline'
                   : p.connectionState === 'missing_in_lan'
@@ -569,7 +784,8 @@ export function MobileCounterView() {
               )}
             </div>
           </div>
-        ))
+          )
+        })
       )}
     </div>
   )
@@ -686,7 +902,6 @@ export function MobileCounterView() {
           {isKtv ? (
             <>
               {tab === 'primary' && renderAgentsCards(true, true)}
-              {tab === 'second' && renderAlertsList()}
               {tab === 'third' && renderPrintersCards(false)}
             </>
           ) : isStaff ? (
@@ -705,7 +920,11 @@ export function MobileCounterView() {
         </main>
 
         {/* Bottom Navigation Bar */}
-        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-slate-200 grid grid-cols-3 py-1.5 px-2 z-30">
+        <nav
+          className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-slate-200 grid ${
+            isKtv ? 'grid-cols-2' : 'grid-cols-3'
+          } py-1.5 px-2 z-30`}
+        >
           {navConfig.map((item) => {
             const Ic = item.icon
             const active = tab === item.k

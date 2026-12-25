@@ -85,7 +85,7 @@ function CountersContent() {
   const [brandFilter, setBrandFilter] = useState<BrandFilter>('all')
   const [closingDayFilter, setClosingDayFilter] = useState<string>('all')
   const [healthFilter, setHealthFilter] = useState<HealthFilter>('all')
-  const [groupByCustomer, setGroupByCustomer] = useState(false)
+  const [groupByCustomer, setGroupByCustomer] = useState(true)
   const [sortField, setSortField] = useState<SortField>('customerCode')
   const [sortAsc, setSortAsc] = useState(true)
   const [pageSize, setPageSize] = useState(50)
@@ -191,7 +191,7 @@ function CountersContent() {
     }
     arr.sort((a, b) => {
       if (groupByCustomer) {
-        const g = a.customerName.localeCompare(b.customerName, 'vi')
+        const g = (a.customerGroupName || a.customerName).localeCompare(b.customerGroupName || b.customerName, 'vi')
         if (g !== 0) return g
       }
       return compareField(a, b, sortField, sortAsc)
@@ -285,19 +285,24 @@ function CountersContent() {
       items: CrPrinterRow[]
       usedTotal: number
       usedColor: number
+      hasBaseline: boolean
     }> = []
     const byKey = new Map<string, (typeof groups)[number]>()
     for (const p of rows) {
-      const key = normVi(p.customerName) || p.customerCode
+      const groupTitle = p.customerGroupName || p.customerName
+      const key = normVi(groupTitle) || p.customerCode
       let g = byKey.get(key)
       if (!g) {
-        g = { key, customerName: p.customerName, items: [], usedTotal: 0, usedColor: 0 }
+        g = { key, customerName: groupTitle, items: [], usedTotal: 0, usedColor: 0, hasBaseline: false }
         byKey.set(key, g)
         groups.push(g)
       }
       g.items.push(p)
-      g.usedTotal += p.monthUsage.usedTotal
-      g.usedColor += p.monthUsage.usedColor
+      if (p.monthUsage.hasBaseline) {
+        g.hasBaseline = true
+        g.usedTotal += p.monthUsage.usedTotal
+        g.usedColor += p.monthUsage.usedColor
+      }
     }
     return groups
   }, [groupByCustomer, rows])
@@ -454,8 +459,8 @@ function CountersContent() {
       p.total,
       p.bw,
       p.color,
-      p.monthUsage.usedTotal,
-      p.monthUsage.usedColor,
+      p.monthUsage.hasBaseline ? p.monthUsage.usedTotal : '',
+      p.monthUsage.hasBaseline ? p.monthUsage.usedColor : '',
       p.closingStatus === 'synced_sct' ? 'Đã đẩy Sổ công tác' : 'Chờ chốt',
     ])
     const csv = '\uFEFF' + [headers, ...csvRows].map((r) => r.map(esc).join(',')).join('\r\n')
@@ -528,7 +533,8 @@ function CountersContent() {
   const perms = me?.permissions
   const summary = data?.summary
   const showCheckboxCol = Boolean(perms?.closePeriod)
-  const colCount = showCheckboxCol ? 13 : 12
+  const showCustomerCol = !groupByCustomer
+  const colCount = (showCheckboxCol ? 1 : 0) + (showCustomerCol ? 1 : 0) + 11
 
   const pushTargetSerials =
     activeSelectedSerials.length > 0
@@ -555,16 +561,24 @@ function CountersContent() {
             />
           </td>
         )}
-        <td className="px-2.5 py-2 whitespace-nowrap font-medium text-slate-700">{p.customerCode}</td>
-        <td className="px-2.5 py-2 max-w-[230px]">
-          <div className="font-medium text-slate-900 truncate">{p.customerName}</div>
-          {p.location && (
-            <div className="t2 text-slate-400 flex items-center gap-1 mt-0.5 truncate">
-              <MapPin className="w-3 h-3 shrink-0 text-slate-300" />
-              <span className="truncate">{p.location}</span>
-            </div>
+        <td className="px-2.5 py-2 whitespace-nowrap font-medium text-slate-700">
+          {p.machineCode && p.machineCode !== '—' ? (
+            p.machineCode
+          ) : (
+            <span className="text-slate-300 font-normal">—</span>
           )}
         </td>
+        {showCustomerCol && (
+          <td className="px-2.5 py-2 max-w-[230px]">
+            <div className="font-medium text-slate-900 truncate">{p.customerName}</div>
+            {p.location && (
+              <div className="t2 text-slate-400 flex items-center gap-1 mt-0.5 truncate">
+                <MapPin className="w-3 h-3 shrink-0 text-slate-300" />
+                <span className="truncate">{p.location}</span>
+              </div>
+            )}
+          </td>
+        )}
         <td className="px-2.5 py-2 whitespace-nowrap">
           <Link
             href={`/counter/printers/${encodeURIComponent(p.serial)}`}
@@ -584,13 +598,17 @@ function CountersContent() {
             />
             <span>{p.model}</span>
           </Link>
-          <div className="mt-0.5 pl-3.5">
+          <div className="mt-0.5 pl-3.5 flex items-center gap-2 flex-wrap">
             {!p.khachHangId ? (
               <Badge tone="slate" className="text-[10px] px-2 py-[1px]">Chưa ghép Sổ công tác</Badge>
-            ) : p.machineCode && p.machineCode !== '—' && p.machineCode !== p.customerCode ? (
-              <span className="t2 text-slate-400">{p.machineCode}</span>
             ) : (
               <span className="t2 text-slate-400">{p.brand}</span>
+            )}
+            {!showCustomerCol && p.location && (
+              <span className="t2 text-slate-400 inline-flex items-center gap-0.5 truncate max-w-[220px]" title={p.location}>
+                <MapPin className="w-3 h-3 shrink-0 text-slate-300" />
+                <span className="truncate">{p.location}</span>
+              </span>
             )}
           </div>
           <TonerMiniStrip details={p.details} isColor={p.isColor} />
@@ -617,12 +635,20 @@ function CountersContent() {
         <td className="px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 whitespace-nowrap">
           {p.anomalyNote ? (
             <Badge tone="rose" className="text-[10px] px-2 py-[1px]">Tụt số</Badge>
-          ) : (
+          ) : p.monthUsage.hasBaseline ? (
             <span className="font-medium text-emerald-700">+{fmtCrNum(p.monthUsage.usedTotal)}</span>
+          ) : (
+            <span className="text-slate-300" title="Chưa có số counter đã chốt kỳ trước trong Sổ công tác">
+              —
+            </span>
           )}
         </td>
         <td className="px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 border-r border-slate-100 whitespace-nowrap">
-          {p.monthUsage.usedColor > 0 ? (
+          {!p.monthUsage.hasBaseline ? (
+            <span className="text-slate-300" title="Chưa có số counter đã chốt kỳ trước trong Sổ công tác">
+              —
+            </span>
+          ) : p.monthUsage.usedColor > 0 ? (
             <span className="text-indigo-700 font-medium">+{fmtCrNum(p.monthUsage.usedColor)}</span>
           ) : (
             <span className="text-slate-300">0</span>
@@ -1009,7 +1035,7 @@ function CountersContent() {
                   </th>
                 )}
                 <SortTh field="customerCode" label="Mã máy" rowSpan={2} className="align-middle" />
-                <SortTh field="customer" label="Khách hàng" rowSpan={2} className="align-middle" />
+                {showCustomerCol && <SortTh field="customer" label="Khách hàng" rowSpan={2} className="align-middle" />}
                 <SortTh field="model" label="Máy" rowSpan={2} className="align-middle" />
                 <th rowSpan={2} className="px-2.5 py-2 text-left align-middle whitespace-nowrap font-semibold">
                   Serial / IP
@@ -1083,15 +1109,21 @@ function CountersContent() {
                             <Badge tone="slate">{group.items.length} máy</Badge>
                           </div>
                           <div className="hidden sm:flex items-center gap-3 text-[11px] text-slate-500 tabular-nums shrink-0">
-                            <span>
-                              Tổng kỳ:{' '}
-                              <strong className="font-semibold text-emerald-700">+{fmtCrNum(group.usedTotal)}</strong>
-                            </span>
-                            {group.usedColor > 0 && (
-                              <span>
-                                Màu kỳ:{' '}
-                                <strong className="font-semibold text-indigo-700">+{fmtCrNum(group.usedColor)}</strong>
-                              </span>
+                            {group.hasBaseline ? (
+                              <>
+                                <span>
+                                  Tổng kỳ:{' '}
+                                  <strong className="font-semibold text-emerald-700">+{fmtCrNum(group.usedTotal)}</strong>
+                                </span>
+                                {group.usedColor > 0 && (
+                                  <span>
+                                    Màu kỳ:{' '}
+                                    <strong className="font-semibold text-indigo-700">+{fmtCrNum(group.usedColor)}</strong>
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-slate-400">Chưa có số đầu kỳ</span>
                             )}
                           </div>
                         </div>

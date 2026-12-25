@@ -156,15 +156,14 @@ export const KTV_ENABLED_CR_DEFAULTS: CrPermMap = {
   manageCustomers: false,
   deleteRecords: false,
   downloadAgentConfig: true,
-  resolveAlerts: true,
+  resolveAlerts: false,
   configSystem: false,
 }
 
-/** Chỉ 3 quyền này tồn tại trên giao diện Mobile KTV (/counter/m); các quyền còn lại chỉ áp cho PC Office */
+/** Chỉ 2 quyền này tồn tại trên giao diện Mobile KTV (/counter/m); Cảnh báo & các quyền khác chỉ áp cho PC Office */
 export const KTV_MOBILE_ALLOWED_PERMS: ReadonlySet<CrPermKey> = new Set<CrPermKey>([
   'viewCounters',
   'downloadAgentConfig',
-  'resolveAlerts',
 ])
 
 /**
@@ -405,6 +404,13 @@ export function getVietnamDateKey(dateInput?: Date | string): string {
 
 export function getVietnamMonthKey(dateInput?: Date | string): string {
   return getVietnamDateKey(dateInput).slice(0, 7)
+}
+
+export function getPrevMonthKey(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number)
+  if (!y || !m) return monthKey
+  const d = new Date(Date.UTC(y, m - 2, 1))
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
 }
 
 export interface ReadingLite {

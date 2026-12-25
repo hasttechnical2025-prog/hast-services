@@ -57,6 +57,7 @@ export interface CrPrinterRow {
   khachHangId: string | null
   customerCode: string
   customerName: string
+  customerGroupName?: string
   machineCode: string
   brand: string
   model: string
@@ -77,6 +78,7 @@ export interface CrPrinterRow {
   monthUsage: {
     monthKey: string
     hasData: boolean
+    hasBaseline?: boolean
     usedTotal: number
     usedBw: number
     usedColor: number

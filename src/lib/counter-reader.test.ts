@@ -3,6 +3,7 @@ import {
   computeMonthUsage,
   formatScheduleSummary,
   getNextMonthFirstDate,
+  getPrevMonthKey,
   hashAgentKey,
   isScheduleDueNow,
   isValidPrinterSerial,
@@ -89,9 +90,11 @@ describe('counter-reader helpers', () => {
     expect(isValidPrinterSerial('abc def')).toBe(false)
   })
 
-  it('computes next month first date cleanly including year rollover', () => {
+  it('computes next and previous month keys cleanly including year rollover', () => {
     expect(getNextMonthFirstDate('2026-04')).toBe('2026-05-01')
     expect(getNextMonthFirstDate('2026-12')).toBe('2027-01-01')
+    expect(getPrevMonthKey('2026-12')).toBe('2026-11')
+    expect(getPrevMonthKey('2026-01')).toBe('2025-12')
   })
 
   it('derives default counter schedule from soct_khach_hang chot_so fields', () => {

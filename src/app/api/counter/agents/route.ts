@@ -5,6 +5,8 @@ import { requireCrAuth } from '@/lib/counter-reader-server'
 import { logAudit } from '@/lib/audit'
 import { broadcastCounterChanged } from '@/lib/realtime'
 import {
+  CR_AGENT_ONLINE_MS,
+  formatScheduleSummary,
   generateAgentKey,
   generatePairingCode,
   parseCrExcludedMachines,
@@ -29,6 +31,116 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>
     const action = String(body.action || 'create')
+
+    // 0. Tra cứu CHÍNH XÁC 1 điểm máy theo Mã máy (hoặc Serial) cho KTV tại hiện trường — tuyệt đối không liệt kê danh sách khách hàng
+    if (action === 'lookup_site') {
+      const auth = await requireCrAuth('downloadAgentConfig')
+      if (!auth) return NextResponse.json({ error: 'Không có quyền tra cứu điểm máy' }, { status: 401 })
+
+      const rawCode = String(body.code || '').trim()
+      if (rawCode.length < 2 || rawCode.length > 64) {
+        return NextResponse.json({ error: 'Vui lòng nhập chính xác Mã máy (tối thiểu 2 ký tự).' }, { status: 400 })
+      }
+      const escExact = (v: string) => v.replace(/[%_\\]/g, '\\$&')
+      const exactPattern = escExact(rawCode)
+
+      // Ưu tiên khớp chính xác Mã máy (ma_may), sau đó khớp chính xác Serial
+      let { data: kh } = await supabaseAdmin
+        .from('soct_khach_hang')
+        .select('id, ma_khach_cum, ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, loai_hd, chot_so_ngay, chot_so_cuoi_thang')
+        .ilike('ma_may', exactPattern)
+        .limit(1)
+        .maybeSingle()
+
+      if (!kh) {
+        const resSerial = await supabaseAdmin
+          .from('soct_khach_hang')
+          .select('id, ma_khach_cum, ten_khach_hang, dia_chi, vi_tri_dat_may, ma_may, serial, model, loai_hd, chot_so_ngay, chot_so_cuoi_thang')
+          .ilike('serial', exactPattern)
+          .limit(1)
+          .maybeSingle()
+        kh = resSerial.data
+      }
+
+      if (!kh) {
+        return NextResponse.json(
+          { error: `Không tìm thấy điểm máy nào khớp chính xác mã "${rawCode}". Vui lòng kiểm tra lại Mã máy.` },
+          { status: 404 }
+        )
+      }
+
+      // Kiểm tra xem điểm máy này đã có Trạm Agent active chưa
+      const { data: activeAgent } = await supabaseAdmin
+        .from('soct_cr_agents')
+        .select('*')
+        .eq('khach_hang_id', kh.id)
+        .eq('status', 'active')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      let agentData = null
+      if (activeAgent) {
+        const nowMs = Date.now()
+        const lastBeatMs = Math.max(
+          activeAgent.last_heartbeat_at ? new Date(String(activeAgent.last_heartbeat_at)).getTime() : 0,
+          activeAgent.last_sync_at ? new Date(String(activeAgent.last_sync_at)).getTime() : 0
+        )
+        const agentStatus =
+          lastBeatMs === 0 ? 'not_installed' : nowMs - lastBeatMs <= CR_AGENT_ONLINE_MS ? 'online' : 'offline'
+        const schedule = parseCrSchedule(activeAgent.schedule_json)
+        const { count: printerCount } = await supabaseAdmin
+          .from('soct_cr_printers')
+          .select('id', { count: 'exact', head: true })
+          .eq('agent_id', activeAgent.id)
+
+        agentData = {
+          id: String(activeAgent.id),
+          khachHangId: String(kh.id),
+          customerCode: String(kh.ma_may || activeAgent.ma_khach_hang),
+          machineCode: String(kh.ma_may || activeAgent.ma_khach_hang),
+          name: String(activeAgent.ten_diem || kh.ten_khach_hang || ''),
+          model: String(kh.model || ''),
+          viTriDatMay: String(kh.vi_tri_dat_may || ''),
+          address: String(kh.dia_chi || activeAgent.dia_chi || ''),
+          notes: String(activeAgent.ghi_chu || ''),
+          schedule,
+          scheduleLabel: formatScheduleSummary(schedule),
+          status: String(activeAgent.status),
+          agentStatus,
+          agentKeyPrefix: String(activeAgent.agent_key_prefix || ''),
+          onDemandRequestedAt: activeAgent.on_demand_requested_at ? String(activeAgent.on_demand_requested_at) : null,
+          lastHeartbeatAt: activeAgent.last_heartbeat_at ? String(activeAgent.last_heartbeat_at) : null,
+          lastSyncAt: activeAgent.last_sync_at ? String(activeAgent.last_sync_at) : null,
+          lastHost: activeAgent.last_host ? String(activeAgent.last_host) : null,
+          agentVersion: activeAgent.agent_version ? String(activeAgent.agent_version) : null,
+          consentSigned: Boolean(activeAgent.consent_signed),
+          consentDepartment: activeAgent.consent_department ? String(activeAgent.consent_department) : null,
+          consentAt: activeAgent.consent_at ? String(activeAgent.consent_at) : null,
+          consentKtv: activeAgent.consent_ktv ? String(activeAgent.consent_ktv) : null,
+          printerCount: printerCount || 0,
+          createdAt: String(activeAgent.created_at),
+        }
+      }
+
+      return NextResponse.json({
+        data: {
+          site: {
+            id: String(kh.id),
+            customerCode: String(kh.ma_khach_cum || ''),
+            customerName: String(kh.ten_khach_hang || ''),
+            diaChi: String(kh.dia_chi || ''),
+            viTriDatMay: String(kh.vi_tri_dat_may || ''),
+            machineCode: String(kh.ma_may || ''),
+            serial: String(kh.serial || ''),
+            model: String(kh.model || ''),
+            loaiHd: String(kh.loai_hd || ''),
+            hasAgent: Boolean(activeAgent),
+          },
+          agent: agentData,
+        },
+      })
+    }
 
     // 1. Sinh mã cài đặt 6 số dùng 1 lần (hạn 10 phút) cho Trạm Agent đã có
     if (action === 'pairing') {
