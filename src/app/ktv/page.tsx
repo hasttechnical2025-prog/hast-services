@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { MapPin, Clipboard, CheckCircle, Play, AlertTriangle, RefreshCw, Inbox, Hand, Send, ChevronLeft, ChevronRight, Plus, Trash2, Calendar, CalendarClock, FileText, Settings, Home, Users, X, Briefcase, ClipboardList, User } from "lucide-react"
+import { MapPin, Clipboard, CheckCircle, Play, AlertTriangle, RefreshCw, Inbox, Hand, Send, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Trash2, Calendar, CalendarClock, FileText, Settings, Home, Users, X, Briefcase, ClipboardList, User } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import AccountSettings from "@/components/AccountSettings"
@@ -125,6 +125,8 @@ export default function KtvMobileWeb() {
 
   // State phục vụ nghiệp vụ Báo cáo & Nhật ký KTV
   const [ktvTab, setKtvTab] = useState<"jobs" | "report" | "cuatoi">("jobs")
+  // Ngăn "Lịch việc sắp tới" mặc định thu gọn; bấm vùng trên tự đóng, bấm việc bên trong vẫn giữ mở
+  const [upcomingOpen, setUpcomingOpen] = useState(false)
   // Hub "Của tôi": menu → nghỉ phép / làm thêm giờ / quét sổ / tra kho & BBGĐ (nếu được cấp quyền).
   const [cuaToiView, setCuaToiView] = useState<"menu" | "nghi" | "ot" | "quet" | "tracuu" | "bbgd">("menu")
   const [selectedReportDate, setSelectedReportDate] = useState(() => {
@@ -635,12 +637,46 @@ export default function KtvMobileWeb() {
   const isFutureJob = (job: Job) => jobDateStr(job) > todayStr
   const isTomorrowJob = (job: Job) => jobDateStr(job) === tomorrowStr
   const futureLabel = (job: Job) => `${isTomorrowJob(job) ? 'Ngày mai' : 'Sắp tới'} · ${formatDate(job.ngay)}`
+  const DOW_VI = ['Chủ Nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7']
+  const formatDayHeader = (iso: string) => {
+    const dow = DOW_VI[new Date(`${iso}T00:00:00Z`).getUTCDay()] || ''
+    const dm = formatDate(iso).slice(0, 5)
+    return iso === tomorrowStr ? `Ngày mai · ${dm}` : `${dow} · ${formatDate(iso)}`
+  }
+  const todayDowLabel = `${DOW_VI[new Date(`${todayStr}T00:00:00Z`).getUTCDay()] || ''}, ${formatDate(todayStr)}`
 
   // Phân loại: việc của tôi (đang hoạt động) và pool chờ nhận; ẩn việc đã Hoàn thành
   const myJobs = currentKtv
     ? jobs.filter(j => (j.ktv_id === currentKtv.id || j.ktv2_id === currentKtv.id) && j.ket_qua !== 'Hoàn thành')
     : []
   const poolJobs = jobs.filter(j => !j.ktv_id && j.ket_qua !== 'Hoàn thành')
+  // Tách việc Hôm nay (kèm việc tồn chưa xong từ ngày trước) và việc Sắp tới (ngay > hôm nay)
+  const myTodayJobs = myJobs.filter(j => !isFutureJob(j))
+  const poolTodayJobs = poolJobs.filter(j => !isFutureJob(j))
+  const upcomingEntries = [
+    ...myJobs.filter(isFutureJob).map(job => ({ job, inPool: false })),
+    ...poolJobs.filter(isFutureJob).map(job => ({ job, inPool: true })),
+  ].sort((a, b) => {
+    const dCmp = jobDateStr(a.job).localeCompare(jobDateStr(b.job))
+    if (dCmp !== 0) return dCmp
+    return Number(a.inPool) - Number(b.inPool)
+  })
+  const upcomingGroups: Array<{ dateKey: string; label: string; items: typeof upcomingEntries }> = []
+  for (const entry of upcomingEntries) {
+    const dk = jobDateStr(entry.job)
+    const last = upcomingGroups[upcomingGroups.length - 1]
+    if (last && last.dateKey === dk) {
+      last.items.push(entry)
+    } else {
+      upcomingGroups.push({ dateKey: dk, label: formatDayHeader(dk), items: [entry] })
+    }
+  }
+  const upcomingRangeLabel =
+    upcomingGroups.length === 0
+      ? ''
+      : upcomingGroups.length === 1
+        ? upcomingGroups[0].label
+        : `${formatDate(upcomingGroups[0].dateKey).slice(0, 5)} – ${formatDate(upcomingGroups[upcomingGroups.length - 1].dateKey).slice(0, 5)}`
   // Lời mời nhận việc gửi tới mình (người khác chuyển): việc vẫn của họ tới khi mình bấm Nhận.
   const invites = currentKtv
     ? jobs.filter(j => j.moi_ktv_id === currentKtv.id && j.ket_qua === 'Đã nhận')
@@ -687,9 +723,14 @@ export default function KtvMobileWeb() {
       {inPool && (
         <Button
           onClick={(e) => { e.stopPropagation(); requestClaim(job) }}
-          className="w-full bg-amber-500 hover:bg-amber-600 text-white gap-2 h-10 text-sm rounded-lg"
+          className={`w-full gap-2 h-10 text-sm rounded-lg ${
+            isFutureJob(job)
+              ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 shadow-none'
+              : 'bg-amber-500 hover:bg-amber-600 text-white'
+          }`}
         >
-          <Hand className="w-4 h-4" /> Nhận việc này
+          <Hand className="w-4 h-4" />
+          {isFutureJob(job) ? `Nhận trước (${formatDate(job.ngay).slice(0, 5)})` : 'Nhận việc này'}
         </Button>
       )}
     </div>
@@ -772,34 +813,50 @@ export default function KtvMobileWeb() {
         ) : (
           /* MÀN HÌNH KTV ĐÃ VÀO CA */
           <div className="space-y-4">
-            {/* Header thông tin KTV */}
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex justify-between items-center">
-              <div>
-                <p className="text-xs text-slate-400">Nhân viên kỹ thuật</p>
-                <h3 className="font-bold text-slate-800 text-base">{currentKtv.full_name}</h3>
+            {/* Header thông tin KTV gọn 1 thanh (tích hợp trạng thái Telegram + ngày hôm nay) */}
+            <div
+              onClick={() => { if (upcomingOpen) setUpcomingOpen(false) }}
+              className="bg-white px-3.5 py-2.5 rounded-xl shadow-sm border border-slate-200 flex justify-between items-center gap-2"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h3 className="font-semibold text-slate-800 text-sm truncate">{currentKtv.full_name}</h3>
+                  {currentKtv.telegram_id && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium shrink-0">
+                      <CheckCircle className="w-3 h-3" /> Telegram
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">Hôm nay · {todayDowLabel}</p>
               </div>
-              <div className="flex items-center">
-                <button onClick={() => fetchKtvJobs()} className="p-2 text-slate-400 hover:text-emerald-600 transition" title="Làm mới"><RefreshCw className="w-4 h-4" /></button>
-                <button onClick={() => setShowSettings(true)} className="p-2 text-slate-400 hover:text-blue-600 transition" title="Cài đặt (vân tay, đổi mật khẩu)"><Settings className="w-4 h-4" /></button>
+              <div className="flex items-center shrink-0">
+                <button
+                  onClick={(e) => { e.stopPropagation(); fetchKtvJobs() }}
+                  className="p-2 text-slate-400 hover:text-emerald-600 transition"
+                  title="Làm mới"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); setShowSettings(true) }}
+                  className="p-2 text-slate-400 hover:text-blue-600 transition"
+                  title="Cài đặt (vân tay, đổi mật khẩu)"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
             {/* Liên kết Telegram 1 chạm: chỉ hiện khi KTV chưa liên kết (dùng token ký HMAC có hạn) */}
-            {!currentKtv.telegram_id ? (
-              currentKtv.telegram_link_token ? (
-                <a
-                  href={`https://t.me/${TELEGRAM_BOT_USERNAME}?start=${currentKtv.telegram_link_token}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 w-full bg-sky-500 hover:bg-sky-600 text-white font-semibold text-sm h-11 rounded-xl shadow-sm transition"
-                >
-                  <Send className="w-4 h-4" /> Kết nối Telegram để nhận thông báo việc
-                </a>
-              ) : null
-            ) : (
-              <div className="flex items-center gap-1.5 text-xs text-emerald-600 px-1">
-                <CheckCircle className="w-3.5 h-3.5" /> Đã kết nối Telegram nhận thông báo
-              </div>
+            {!currentKtv.telegram_id && currentKtv.telegram_link_token && (
+              <a
+                href={`https://t.me/${TELEGRAM_BOT_USERNAME}?start=${currentKtv.telegram_link_token}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-2 w-full bg-sky-500 hover:bg-sky-600 text-white font-semibold text-sm h-11 rounded-xl shadow-sm transition"
+              >
+                <Send className="w-4 h-4" /> Kết nối Telegram để nhận thông báo việc
+              </a>
             )}
 
             {pendingSync > 0 && (
@@ -898,6 +955,11 @@ export default function KtvMobileWeb() {
                   )
                 ) : ktvTab === "jobs" ? (
                   <>
+                    {/* KHU VỰC PHÍA TRÊN (HÔM NAY): chạm bất kỳ đâu trên vùng này sẽ tự thu gọn ngăn "Lịch việc sắp tới" */}
+                    <div
+                      className="space-y-4"
+                      onClick={() => { if (upcomingOpen) setUpcomingOpen(false) }}
+                    >
                     {/* NHẮC: PHIẾU CỨNG CHƯA NỘP */}
                     {unreturned.length > 0 && (
                       <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
@@ -956,41 +1018,91 @@ export default function KtvMobileWeb() {
                       </div>
                     )}
 
-                    {/* MỤC 1: VIỆC CỦA TÔI */}
+                    {/* MỤC 1: VIỆC CỦA TÔI (HÔM NAY & TỒN) */}
                     <div className="space-y-3">
                       <div className="flex items-center gap-2 px-1">
                         <CheckCircle className="w-4 h-4 text-emerald-600" />
-                        <h4 className="font-bold text-slate-700 text-sm">Việc của tôi</h4>
-                        <span className="text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-semibold">{myJobs.length}</span>
+                        <h4 className="font-semibold text-slate-700 text-sm">Việc của tôi · Hôm nay</h4>
+                        <span className="text-[11px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-medium">{myTodayJobs.length}</span>
                       </div>
 
                       {loading && jobs.length === 0 ? (
                         <p className="text-sm text-slate-400 text-center py-6">Đang đồng bộ công việc...</p>
-                      ) : myJobs.length === 0 ? (
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 text-center text-slate-400 text-sm">
-                          Bạn chưa nhận việc nào. Xem mục &quot;Chờ nhận&quot; bên dưới.
+                      ) : myTodayJobs.length === 0 ? (
+                        <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 text-center text-slate-400 text-sm">
+                          Hôm nay bạn chưa nhận việc nào.
                         </div>
                       ) : (
-                        myJobs.map((job) => <JobCard key={job.id} job={job} inPool={false} />)
+                        myTodayJobs.map((job) => <JobCard key={job.id} job={job} inPool={false} />)
                       )}
                     </div>
 
-                    {/* MỤC 2: CHỜ NHẬN (POOL CHUNG) */}
-                    <div className="space-y-3 pt-2">
+                    {/* MỤC 2: CHỜ NHẬN (HÔM NAY) */}
+                    <div className="space-y-3 pt-1">
                       <div className="flex items-center gap-2 px-1">
                         <Inbox className="w-4 h-4 text-amber-600" />
-                        <h4 className="font-bold text-slate-700 text-sm">Chờ nhận</h4>
-                        <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-semibold">{poolJobs.length}</span>
+                        <h4 className="font-semibold text-slate-700 text-sm">Chờ nhận · Hôm nay</h4>
+                        <span className="text-[11px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-medium">{poolTodayJobs.length}</span>
                       </div>
 
-                      {poolJobs.length === 0 ? (
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 text-center text-slate-400 text-sm">
-                          Không có việc nào đang chờ nhận.
+                      {poolTodayJobs.length === 0 ? (
+                        <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 text-center text-slate-400 text-sm">
+                          Không có việc nào đang chờ nhận hôm nay.
                         </div>
                       ) : (
-                        poolJobs.map((job) => <JobCard key={job.id} job={job} inPool={true} />)
+                        poolTodayJobs.map((job) => <JobCard key={job.id} job={job} inPool={true} />)
                       )}
                     </div>
+                    </div>
+
+                    {/* MỤC 3: LỊCH VIỆC SẮP TỚI — NGĂN THU GỌN MẶC ĐỊNH (bấm bên trong vẫn giữ mở, bấm vùng trên tự đóng) */}
+                    {upcomingEntries.length > 0 && (
+                      <div className="pt-1 space-y-3">
+                        <button
+                          type="button"
+                          onClick={() => setUpcomingOpen((o) => !o)}
+                          className="w-full bg-amber-50 hover:bg-amber-100/70 border border-amber-200 rounded-xl px-3.5 py-3 flex items-center justify-between gap-2 transition cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <CalendarClock className="w-4 h-4 text-amber-600 shrink-0" />
+                            <div className="text-left min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-semibold text-amber-900">Lịch việc sắp tới</span>
+                                <span className="text-[11px] bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full font-medium">
+                                  {upcomingEntries.length}
+                                </span>
+                              </div>
+                              {upcomingRangeLabel && (
+                                <div className="text-xs text-amber-700/80 truncate mt-0.5">{upcomingRangeLabel}</div>
+                              )}
+                            </div>
+                          </div>
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 shrink-0">
+                            <span>{upcomingOpen ? 'Thu gọn' : 'Mở xem'}</span>
+                            {upcomingOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                          </span>
+                        </button>
+
+                        {upcomingOpen && (
+                          <div className="space-y-4">
+                            {upcomingGroups.map((grp) => (
+                              <div key={grp.dateKey} className="space-y-2.5">
+                                <div className="flex items-center justify-between px-1">
+                                  <span className="text-xs font-semibold text-amber-800 inline-flex items-center gap-1.5">
+                                    <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                                    <span>{grp.label}</span>
+                                  </span>
+                                  <span className="text-xs text-slate-400">{grp.items.length} việc</span>
+                                </div>
+                                {grp.items.map(({ job, inPool }) => (
+                                  <JobCard key={job.id} job={job} inPool={inPool} />
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </>
                 ) : (
                   /* TAB 2: BÁO CÁO NHẬT KÝ NGÀY */
