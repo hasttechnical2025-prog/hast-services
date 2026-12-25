@@ -20,6 +20,7 @@ import {
   HelpCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useConfirm } from '@/components/ConfirmDialog'
 import { Badge, SearchInput, normVi, useToast } from '@/ui'
 import { COUNTER_TOPIC, DATA_EVENT } from '@/lib/realtime'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
@@ -49,6 +50,7 @@ const INSTALL_DISPLAY = INSTALL_URL.replace(/^https?:\/\//, '')
 export function MobileCounterView() {
   const router = useRouter()
   const { notify, toastNode } = useToast()
+  const { confirm, confirmNode } = useConfirm()
 
   const [me, setMe] = useState<CrMeData | null>(null)
   const [data, setData] = useState<CrDashboardData | null>(null)
@@ -274,6 +276,26 @@ export function MobileCounterView() {
 
   const handlePushSingle = async (serial: string) => {
     if (!data) return
+    const target = data.printers.find((p) => p.serial === serial)
+    let message = `Đẩy số counter kỳ ${data.summary.month} của máy ${target ? `${target.customerCode} · ${target.model}` : serial} sang Sổ công tác?`
+    let confirmLabel = 'Xác nhận đẩy'
+    let danger = false
+    if (target && !target.online) {
+      const stLabel =
+        target.connectionState === 'agent_offline'
+          ? 'Agent Offline'
+          : target.connectionState === 'missing_in_lan'
+            ? 'Không thấy trong LAN'
+            : 'Mất tín hiệu'
+      message =
+        `⚠️ CẢNH BÁO: Máy ${target.customerCode} · ${target.model} hiện đang ${stLabel}.\n\n` +
+        `Đọc lần cuối: ${fmtCrDateTime(target.lastSeenAt)}\n` +
+        `Nếu đây đã là số đúng ngày chốt kỳ ${data.summary.month}, bạn có thể bấm Vẫn đẩy Sổ công tác.`
+      confirmLabel = 'Vẫn đẩy Sổ công tác'
+      danger = true
+    }
+    const ok = await confirm(message, { confirmLabel, danger })
+    if (!ok) return
     const res = await fetch('/api/counter/push-sct', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -588,6 +610,7 @@ export function MobileCounterView() {
   return (
     <div className="min-h-screen bg-slate-200 flex justify-center">
       {toastNode}
+      {confirmNode}
       <div className="w-full max-w-md min-h-screen bg-slate-200 flex flex-col">
         {/* Sticky Mobile Header */}
         <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-3 py-2.5 flex items-center justify-between gap-2">

@@ -310,10 +310,38 @@ function CountersContent() {
 
   const pushToSct = async (serials: string[], label: string) => {
     if (serials.length === 0) return
-    const ok = await confirm(
-      `Đẩy Counter sang Sổ công tác\n\nXác nhận ghi số counter kỳ ${month} của ${label} thẳng vào bảng Thuê / CPC của App Sổ công tác?`,
-      { confirmLabel: 'Xác nhận đẩy', danger: false }
-    )
+    const serialSet = new Set(serials)
+    const targets = printers.filter((p) => serialSet.has(p.serial))
+    const offlineTargets = targets.filter((p) => !p.online)
+
+    let message = `Đẩy Counter sang Sổ công tác\n\nXác nhận ghi số counter kỳ ${month} của ${label} thẳng vào bảng Thuê / CPC của App Sổ công tác?`
+    let confirmLabel = 'Xác nhận đẩy'
+    let danger = false
+
+    if (offlineTargets.length > 0) {
+      const stateLabel = (st: CrPrinterRow['connectionState']) =>
+        st === 'agent_offline'
+          ? 'Agent Offline'
+          : st === 'missing_in_lan'
+            ? 'Không thấy trong LAN'
+            : 'Mất tín hiệu'
+      const preview = offlineTargets
+        .slice(0, 6)
+        .map(
+          (p) =>
+            `• ${p.customerCode} · ${p.model} — đọc lần cuối ${fmtCrDateTime(p.lastSeenAt)} (${stateLabel(p.connectionState)})`
+        )
+        .join('\n')
+      const extra = offlineTargets.length > 6 ? `\n… và ${offlineTargets.length - 6} máy Offline khác.` : ''
+      message =
+        `⚠️ CẢNH BÁO: Có ${offlineTargets.length}/${targets.length} máy đang Offline khi đẩy kỳ ${month}\n\n` +
+        `${preview}${extra}\n\n` +
+        `Kiểm tra kỹ ngày giờ đọc lần cuối: nếu đây đã là số đúng ngày chốt, bạn có thể tiếp tục đẩy sang Sổ công tác.`
+      confirmLabel = 'Vẫn đẩy Sổ công tác'
+      danger = true
+    }
+
+    const ok = await confirm(message, { confirmLabel, danger })
     if (!ok) return
     setPushing(true)
     try {
