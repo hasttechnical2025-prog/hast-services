@@ -18,7 +18,7 @@ const OFFICE = new Set(['admin', 'tech_admin', 'staff', 'kthc', 'kinh_doanh'])
 const initials = (name: string) => (name || '?').trim().split(/\s+/).slice(-2).map(w => w[0] || '').join('').toUpperCase() || '?'
 
 export default function AccountSheet({ accent = 'blue', onSettings, onLogout, onLock, onClose, notify }: {
-  accent?: 'blue' | 'emerald'
+  accent?: 'blue' | 'emerald' | 'slate'
   onSettings: () => void
   onLogout: () => void
   onLock?: () => void
@@ -36,7 +36,9 @@ export default function AccountSheet({ accent = 'blue', onSettings, onLogout, on
   const target = isOffice ? 'KTV · Hiện trường' : 'Văn phòng'
   const A = accent === 'emerald'
     ? { chipBg: 'bg-emerald-50', chipText: 'text-emerald-700', avBg: 'bg-emerald-100', avText: 'text-emerald-700' }
-    : { chipBg: 'bg-blue-50', chipText: 'text-blue-700', avBg: 'bg-blue-100', avText: 'text-blue-700' }
+    : accent === 'slate'
+      ? { chipBg: 'bg-slate-900', chipText: 'text-white', avBg: 'bg-slate-900', avText: 'text-white' }
+      : { chipBg: 'bg-blue-50', chipText: 'text-blue-700', avBg: 'bg-blue-100', avText: 'text-blue-700' }
 
   const doSwitch = async () => {
     setSwitching(true)

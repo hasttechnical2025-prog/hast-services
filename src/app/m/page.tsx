@@ -9,6 +9,7 @@ import { useConfirm } from "@/components/ConfirmDialog"
 import { SearchInput } from "@/ui"
 import AccountSettings from "@/components/AccountSettings"
 import AccountSheet from "@/components/AccountSheet"
+import AdminMobileConsole from "@/components/AdminMobileConsole"
 import NghiPhepDuyet from "@/components/NghiPhepDuyet"
 import LamTiepBanner from "@/components/LamTiepBanner"
 import { useRealtimeRefetch } from "@/lib/useRealtime"
@@ -73,7 +74,10 @@ export default function OfficeMobile() {
         if (res.ok) {
           const { data } = await res.json()
           if (data.role === 'ktv') { window.location.href = '/ktv'; return }
-          if (OFFICE_ROLES.includes(data.role)) { setUser(data); fetchData() }
+          if (OFFICE_ROLES.includes(data.role)) {
+            setUser(data)
+            if (data.role !== 'admin') fetchData()
+          }
           else setDenied(true)
         }
       } catch { /* chưa đăng nhập */ } finally { setLoading(false) }
@@ -84,10 +88,9 @@ export default function OfficeMobile() {
   const fetchLeaveCount = async () => {
     try { const r = await fetch('/api/admin/nghi-phep?count=1'); const j = await r.json(); if (r.ok) setLeaveCount(j.count || 0) } catch { /* bỏ qua */ }
   }
-  useEffect(() => { if (user) fetchLeaveCount() }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (user && user.role !== 'admin') fetchLeaveCount() }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!user) { setCanCounter(false); return }
-    if (user.role === 'admin') { setCanCounter(true); return }
+    if (!user || user.role === 'admin') { setCanCounter(false); return }
     let cancelled = false
     fetch('/api/counter/me', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -95,7 +98,7 @@ export default function OfficeMobile() {
       .catch(() => { if (!cancelled) setCanCounter(false) })
     return () => { cancelled = true }
   }, [user])
-  useRealtimeRefetch(LEAVE_TOPIC, LEAVE_EVENT, () => fetchLeaveCount(), !!user)
+  useRealtimeRefetch(LEAVE_TOPIC, LEAVE_EVENT, () => fetchLeaveCount(), Boolean(user && user.role !== 'admin'))
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault(); setLoginLoading(true)
@@ -108,7 +111,7 @@ export default function OfficeMobile() {
         await fetch('/api/auth/logout', { method: 'POST' })
         return
       }
-      setUser(j.data); setDenied(false); fetchData()
+      setUser(j.data); setDenied(false); if (j.data.role !== 'admin') fetchData()
     } catch { notify('error', 'Lỗi kết nối') } finally { setLoginLoading(false) }
   }
 
@@ -145,6 +148,15 @@ export default function OfficeMobile() {
       </form>
     </main>
   )
+
+  if (user.role === 'admin') {
+    return (
+      <>
+        {banner}
+        <AdminMobileConsole user={user} notify={notify} onLogout={logout} />
+      </>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
