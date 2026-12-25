@@ -1,9 +1,9 @@
 'use client'
 
 import React, { useState } from 'react'
-import { Plus, X, CalendarClock, Calendar } from 'lucide-react'
+import { Plus, X, CalendarClock, Calendar, Network } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import type { CrSchedule } from '@/lib/counter-reader'
+import { isValidCrTarget, type CrSchedule } from '@/lib/counter-reader'
 import { fmtCrDate } from './types'
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
@@ -28,6 +28,39 @@ export function ScheduleEditor({
   const [specHour, setSpecHour] = useState('10')
   const [specMin, setSpecMin] = useState('00')
   const [specError, setSpecError] = useState('')
+  const [targetInput, setTargetInput] = useState('')
+  const [targetError, setTargetError] = useState('')
+
+  const targets = value.targets || []
+
+  const addTargets = () => {
+    setTargetError('')
+    const parts = targetInput
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (parts.length === 0) return
+
+    const invalid = parts.filter((p) => !isValidCrTarget(p))
+    if (invalid.length > 0) {
+      setTargetError(
+        `Địa chỉ không hợp lệ: ${invalid.join(', ')}. Nhập dạng IP (192.168.2.200), dải /24 (192.168.2.0/24) hoặc khoảng (192.168.2.10-50).`
+      )
+      return
+    }
+
+    const next = [...targets]
+    for (const p of parts) {
+      if (!next.includes(p) && next.length < 30) next.push(p)
+    }
+    onChange({ ...value, targets: next })
+    setTargetInput('')
+  }
+
+  const removeTarget = (idx: number) => {
+    const next = targets.filter((_, i) => i !== idx)
+    onChange({ ...value, targets: next })
+  }
 
   const addRecurring = () => {
     const dayVal: number | 'last' =
@@ -271,6 +304,68 @@ export function ScheduleEditor({
           />
           <span>Nếu rơi vào Thứ 7 / Chủ Nhật thì tự đọc sớm vào Thứ 6 trước đó</span>
         </label>
+      </div>
+
+      {/* IP / Dải mạng đích từ xa (dùng khi máy photo khác lớp mạng /24 hoặc chia VLAN) */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+            <Network className="w-3.5 h-3.5 text-teal-600" />
+            <span>IP / Dải mạng đích (tùy chọn — khi máy photo khác lớp LAN)</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {targets.length === 0 ? (
+            <span className="t2 text-slate-400">
+              Để trống = Agent tự quét dải /24 của PC khách
+            </span>
+          ) : (
+            targets.map((t, idx) => (
+              <span
+                key={`${t}-${idx}`}
+                className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-0.5 rounded-full text-xs font-mono font-medium border border-teal-200 bg-teal-50 text-teal-700"
+              >
+                <span>{t}</span>
+                {!disabled && (
+                  <button
+                    type="button"
+                    onClick={() => removeTarget(idx)}
+                    aria-label="Xóa IP đích"
+                    className="w-4 h-4 rounded-full bg-teal-600/15 hover:bg-teal-600/25 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                )}
+              </span>
+            ))
+          )}
+        </div>
+
+        {!disabled && (
+          <div className="space-y-1.5 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                value={targetInput}
+                onChange={(e) => {
+                  setTargetInput(e.target.value)
+                  if (targetError) setTargetError('')
+                }}
+                placeholder="VD: 192.168.2.200 hoặc 192.168.2.0/24"
+                className="h-8 flex-1 min-w-[200px] px-2.5 rounded-md border border-slate-300 bg-white font-mono text-xs text-slate-800 outline-none focus:border-blue-500"
+              />
+              <Button type="button" variant="outline" size="sm" onClick={addTargets}>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Thêm IP / dải</span>
+              </Button>
+            </div>
+            {targetError && <p className="t2 text-rose-600">{targetError}</p>}
+            <p className="t3 text-slate-400">
+              Dùng khi PC đặt Agent và máy photo ở khác VLAN/lớp mạng (VD: PC 192.168.1.x, máy photo 192.168.2.200). Có thể nhập nhiều IP cách nhau bởi dấu phẩy.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   )

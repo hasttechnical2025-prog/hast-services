@@ -22,6 +22,66 @@ export interface CrSchedule {
   specificDates: CrSpecificDateSlot[]
   catchUpMissed: boolean
   shiftWeekendToFriday: boolean
+  /** IPv4 / dải mạng đích tùy chọn (VD: ["192.168.2.200", "192.168.2.0/24"]) khi máy photo khác lớp mạng LAN */
+  targets?: string[]
+}
+
+function isValidOctet(n: number): boolean {
+  return Number.isInteger(n) && n >= 0 && n <= 255
+}
+
+/**
+ * Validate 1 địa chỉ/dải mạng đích khớp với `expandTargetSpec` của Agent:
+ * - IPv4 đơn: `192.168.2.200`
+ * - CIDR /24: `192.168.2.0/24`
+ * - Dải IP cùng /24: `192.168.2.10-254`
+ */
+export function isValidCrTarget(raw: string): boolean {
+  const s = String(raw || '').trim()
+  if (!s || s.length > 40) return false
+
+  const cidr = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/24$/)
+  if (cidr) {
+    return [1, 2, 3, 4].every((i) => isValidOctet(Number(cidr[i])))
+  }
+
+  const range = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})-(\d{1,3})$/)
+  if (range) {
+    const start = Number(range[4])
+    const end = Number(range[5])
+    return (
+      [1, 2, 3].every((i) => isValidOctet(Number(range[i]))) &&
+      start >= 1 &&
+      start <= 254 &&
+      end >= start &&
+      end <= 254
+    )
+  }
+
+  const ip = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (ip) {
+    return [1, 2, 3, 4].every((i) => isValidOctet(Number(ip[i])))
+  }
+
+  return false
+}
+
+export function parseCrTargets(raw: unknown): string[] {
+  const items = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(/[\s,;]+/)
+      : []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of items) {
+    const clean = String(item || '').trim()
+    if (!clean || seen.has(clean) || !isValidCrTarget(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+    if (out.length >= 30) break
+  }
+  return out
 }
 
 export const DEFAULT_CR_SCHEDULE: CrSchedule = {
@@ -568,11 +628,13 @@ export function parseCrSchedule(raw: unknown): CrSchedule {
         .filter((s) => s && /^\d{4}-\d{2}-\d{2}$/.test(String(s.date || '')) && /^\d{2}:\d{2}$/.test(String(s.time || '')))
         .map((s) => ({ date: String(s.date), time: String(s.time) }))
     : []
+  const targets = parseCrTargets(obj.targets)
   return {
     recurring,
     specificDates,
     catchUpMissed: obj.catchUpMissed !== false,
     shiftWeekendToFriday: obj.shiftWeekendToFriday !== false,
+    ...(targets.length > 0 ? { targets } : {}),
   }
 }
 

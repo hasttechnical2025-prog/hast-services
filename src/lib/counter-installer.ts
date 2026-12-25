@@ -1,3 +1,5 @@
+import { parseCrSchedule } from './counter-reader'
+
 export const AGENT_DISPLAY_VERSION = '2.3.0'
 export const NODE_WIN_X86_URL = 'https://nodejs.org/dist/v22.24.0/win-x86/node.exe'
 export const NODE_WIN_X86_SHA256 =
@@ -19,6 +21,7 @@ export function sanitizeInstallCode(customerCode: string): string {
 }
 
 export function buildAgentConfigJson(params: CounterInstallScriptParams): string {
+  const parsedSchedule = parseCrSchedule(params.schedule)
   return JSON.stringify(
     {
       customerCode: params.customerCode,
@@ -29,7 +32,7 @@ export function buildAgentConfigJson(params: CounterInstallScriptParams): string
       community: 'public',
       onlySupportedBrands: true,
       autoDetectLan: true,
-      targets: [],
+      targets: parsedSchedule.targets || [],
     },
     null,
     2

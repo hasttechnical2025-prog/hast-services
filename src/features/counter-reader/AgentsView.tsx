@@ -628,6 +628,14 @@ export function AgentsView() {
                           {a.schedule.catchUpMissed ? 'Tự quét bù' : 'Đúng hẹn'}
                           {a.schedule.shiftWeekendToFriday ? ' · Tránh T7/CN' : ''}
                         </div>
+                        {a.schedule.targets && a.schedule.targets.length > 0 && (
+                          <div
+                            className="t3 text-teal-700 font-mono truncate max-w-[210px] mt-0.5"
+                            title={`IP / dải mạng đích: ${a.schedule.targets.join(', ')}`}
+                          >
+                            IP đích: {a.schedule.targets.join(', ')}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         {a.agentStatus === 'online' ? (

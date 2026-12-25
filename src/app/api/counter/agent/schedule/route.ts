@@ -81,6 +81,7 @@ export async function GET(request: Request) {
       customerCode: agent.ma_khach_hang,
       customerName: agent.ten_diem,
       schedule,
+      targets: schedule.targets || [],
       shouldScanNow: onDemand || dueCheck.due,
       reason: onDemand ? 'Yêu cầu đọc đột xuất từ Web' : dueCheck.reason || null,
       ...(updatePayload ? { update: updatePayload } : {}),

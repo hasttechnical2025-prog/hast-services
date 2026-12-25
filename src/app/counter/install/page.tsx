@@ -469,6 +469,26 @@ export default function CounterInstallPortalPage() {
                   </ol>
                 </div>
 
+                {/* Lưu ý kiểm tra SNMP trên máy photocopy (MFP) */}
+                <div className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs text-amber-900 leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <b>Lưu ý kiểm tra máy photocopy (MFP):</b> Hãy kiểm tra cấu hình trên máy MFP và đảm bảo rằng{' '}
+                    <code className="font-mono bg-white/80 px-1 py-0.5 rounded border border-amber-200 text-amber-950">
+                      Network SNMP = ON
+                    </code>
+                    ,{' '}
+                    <code className="font-mono bg-white/80 px-1 py-0.5 rounded border border-amber-200 text-amber-950">
+                      SNMP v1/v2c = ON
+                    </code>
+                    ,{' '}
+                    <code className="font-mono bg-white/80 px-1 py-0.5 rounded border border-amber-200 text-amber-950">
+                      Read Community Name = public
+                    </code>
+                    .
+                  </div>
+                </div>
+
                 {/* CÁCH 2: Tải file .cmd (Dự phòng cho Windows 10) */}
                 <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">

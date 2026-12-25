@@ -4,6 +4,7 @@ import {
   AGENT_DISPLAY_VERSION,
   NODE_WIN_X86_SHA256,
   NODE_WIN_X86_URL,
+  buildAgentConfigJson,
   buildInstallCmd,
   buildInstallPs1,
   buildOneLinePsCommand,
@@ -19,11 +20,14 @@ import {
   getPrevMonthKey,
   hashAgentKey,
   isScheduleDueNow,
+  isValidCrTarget,
   isValidPrinterSerial,
   isValidSemver,
   isValidSha256,
   parseCrAgentRelease,
   parseCrExcludedMachines,
+  parseCrSchedule,
+  parseCrTargets,
   parseCrTelegramConfig,
   resolveAgentUpdatePayload,
   resolveCrPermissions,
@@ -254,5 +258,37 @@ describe('counter-reader helpers', () => {
     expect(uninst).toContain('agent.pid')
     expect(uninst).toContain('PhotocopyCounterAgent')
     expect(uninst).not.toMatch(/taskkill.*node\.exe/i)
+  })
+
+  it('validates and preserves remote IP/subnet targets in schedule and config.json', () => {
+    expect(isValidCrTarget('192.168.2.200')).toBe(true)
+    expect(isValidCrTarget('192.168.2.0/24')).toBe(true)
+    expect(isValidCrTarget('192.168.2.10-254')).toBe(true)
+    expect(isValidCrTarget('192.168.999.1')).toBe(false)
+    expect(isValidCrTarget('192.168.2.50-10')).toBe(false)
+    expect(isValidCrTarget('evil;rm -rf')).toBe(false)
+
+    expect(parseCrTargets('192.168.2.200, 192.168.2.0/24; bad-ip, 192.168.2.200')).toEqual([
+      '192.168.2.200',
+      '192.168.2.0/24',
+    ])
+
+    const sched = parseCrSchedule({
+      recurring: [{ day: 25, time: '16:30' }],
+      targets: ['192.168.2.200', 'invalid'],
+    })
+    expect(sched.targets).toEqual(['192.168.2.200'])
+
+    const cfgJson = JSON.parse(
+      buildAgentConfigJson({
+        customerCode: '36288',
+        customerName: 'Mirai',
+        serverUrl: 'https://setup.hasttech.app',
+        agentKey: 'ak_123',
+        schedule: sched,
+        hasBinaryRelease: true,
+      })
+    )
+    expect(cfgJson.targets).toEqual(['192.168.2.200'])
   })
 })
