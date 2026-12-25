@@ -557,11 +557,6 @@ function CountersContent() {
         : isAgentOffline
           ? 'bg-amber-50/45 hover:bg-amber-50/70'
           : 'hover:bg-slate-50/80'
-    const leftAccentCls = isMissingLan
-      ? 'border-l-[3px] border-l-rose-500'
-      : isAgentOffline
-        ? 'border-l-[3px] border-l-amber-500'
-        : 'border-l-[3px] border-l-transparent'
     const counterColBgCls = isMissingLan || isAgentOffline ? '' : 'bg-blue-50/15'
     const usageColBgCls = isMissingLan || isAgentOffline ? '' : 'bg-emerald-50/15'
     const statusDotCls =
@@ -580,7 +575,7 @@ function CountersContent() {
     return (
       <tr key={p.id} className={rowBgCls}>
         {showCheckboxCol && (
-          <td className={`px-2.5 py-2 text-center align-middle w-9 ${leftAccentCls}`}>
+          <td className="px-2.5 py-2 text-center align-middle w-9">
             <input
               type="checkbox"
               checked={checked}
@@ -591,11 +586,7 @@ function CountersContent() {
             />
           </td>
         )}
-        <td
-          className={`px-2.5 py-2 whitespace-nowrap font-medium text-slate-700 ${dimCellCls} ${
-            !showCheckboxCol ? leftAccentCls : ''
-          }`}
-        >
+        <td className={`px-2.5 py-2 whitespace-nowrap font-medium text-slate-700 ${dimCellCls}`}>
           {p.machineCode && p.machineCode !== '—' ? (
             p.machineCode
           ) : (
