@@ -549,14 +549,21 @@ function CountersContent() {
     const displaySerial = formatDisplaySerial(p.serial, p.brand)
     const isMissingLan = p.connectionState === 'missing_in_lan'
     const isAgentOffline = !isMissingLan && !p.online
-    const dimCellCls = isMissingLan ? 'opacity-50' : isAgentOffline ? 'opacity-75' : ''
+    const dimCellCls = isMissingLan ? 'opacity-55' : isAgentOffline ? 'opacity-75' : ''
     const rowBgCls = checked
       ? 'bg-blue-50/45 hover:bg-blue-50/65'
       : isMissingLan
-        ? 'bg-slate-50/75 hover:bg-slate-100/75'
+        ? 'bg-rose-50/45 hover:bg-rose-50/70'
         : isAgentOffline
-          ? 'bg-amber-50/20 hover:bg-amber-50/40'
+          ? 'bg-amber-50/45 hover:bg-amber-50/70'
           : 'hover:bg-slate-50/80'
+    const leftAccentCls = isMissingLan
+      ? 'border-l-[3px] border-l-rose-500'
+      : isAgentOffline
+        ? 'border-l-[3px] border-l-amber-500'
+        : 'border-l-[3px] border-l-transparent'
+    const counterColBgCls = isMissingLan || isAgentOffline ? '' : 'bg-blue-50/15'
+    const usageColBgCls = isMissingLan || isAgentOffline ? '' : 'bg-emerald-50/15'
     const statusDotCls =
       p.connectionState === 'online'
         ? 'bg-emerald-500'
@@ -573,7 +580,7 @@ function CountersContent() {
     return (
       <tr key={p.id} className={rowBgCls}>
         {showCheckboxCol && (
-          <td className="px-2.5 py-2 text-center align-middle w-9">
+          <td className={`px-2.5 py-2 text-center align-middle w-9 ${leftAccentCls}`}>
             <input
               type="checkbox"
               checked={checked}
@@ -584,7 +591,11 @@ function CountersContent() {
             />
           </td>
         )}
-        <td className={`px-2.5 py-2 whitespace-nowrap font-medium text-slate-700 ${dimCellCls}`}>
+        <td
+          className={`px-2.5 py-2 whitespace-nowrap font-medium text-slate-700 ${dimCellCls} ${
+            !showCheckboxCol ? leftAccentCls : ''
+          }`}
+        >
           {p.machineCode && p.machineCode !== '—' ? (
             p.machineCode
           ) : (
@@ -635,23 +646,23 @@ function CountersContent() {
           <div className="t2 text-slate-400">{p.ip}</div>
         </td>
         <td
-          className={`px-2.5 py-2 text-right tabular-nums font-semibold bg-blue-50/15 border-l border-slate-100 whitespace-nowrap ${
+          className={`px-2.5 py-2 text-right tabular-nums font-semibold border-l border-slate-100 whitespace-nowrap ${counterColBgCls} ${
             isMissingLan ? 'text-slate-500' : 'text-slate-900'
           } ${dimCellCls}`}
         >
           {fmtCrNum(p.total)}
         </td>
-        <td className={`px-2.5 py-2 text-right tabular-nums text-slate-700 bg-blue-50/15 whitespace-nowrap ${dimCellCls}`}>
+        <td className={`px-2.5 py-2 text-right tabular-nums text-slate-700 whitespace-nowrap ${counterColBgCls} ${dimCellCls}`}>
           {fmtCrNum(p.bw)}
         </td>
-        <td className={`px-2.5 py-2 text-right tabular-nums bg-blue-50/15 border-r border-slate-100 whitespace-nowrap ${dimCellCls}`}>
+        <td className={`px-2.5 py-2 text-right tabular-nums border-r border-slate-100 whitespace-nowrap ${counterColBgCls} ${dimCellCls}`}>
           {p.color > 0 ? (
             <span className="text-indigo-700 font-medium">{fmtCrNum(p.color)}</span>
           ) : (
             <span className="text-slate-300">0</span>
           )}
         </td>
-        <td className={`px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 whitespace-nowrap ${dimCellCls}`}>
+        <td className={`px-2.5 py-2 text-right tabular-nums whitespace-nowrap ${usageColBgCls} ${dimCellCls}`}>
           {p.anomalyNote ? (
             <Badge tone="rose" className="text-[10px] px-2 py-[1px]">Tụt số</Badge>
           ) : p.monthUsage.hasBaseline ? (
@@ -662,7 +673,7 @@ function CountersContent() {
             </span>
           )}
         </td>
-        <td className={`px-2.5 py-2 text-right tabular-nums bg-emerald-50/15 border-r border-slate-100 whitespace-nowrap ${dimCellCls}`}>
+        <td className={`px-2.5 py-2 text-right tabular-nums border-r border-slate-100 whitespace-nowrap ${usageColBgCls} ${dimCellCls}`}>
           {!p.monthUsage.hasBaseline ? (
             <span className="text-slate-300" title="Chưa có số counter đã chốt kỳ trước trong Sổ công tác">
               —
@@ -1120,12 +1131,12 @@ function CountersContent() {
               ) : groupedRows ? (
                 groupedRows.map((group) => (
                   <React.Fragment key={group.key}>
-                    <tr className="bg-slate-50/90 border-t border-slate-200/80">
-                      <td colSpan={colCount} className="px-3 py-1.5">
+                    <tr className="bg-blue-50/65 border-t border-b border-blue-100/90">
+                      <td colSpan={colCount} className="px-3 py-1.5 border-l-[3px] border-l-blue-600">
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-semibold text-slate-800 truncate">{group.customerName}</span>
-                            <Badge tone="slate">{group.items.length} máy</Badge>
+                            <span className="font-semibold text-blue-950 truncate">{group.customerName}</span>
+                            <Badge tone="sky">{group.items.length} máy</Badge>
                           </div>
                           <div className="hidden sm:flex items-center gap-3 text-[11px] text-slate-500 tabular-nums shrink-0">
                             {group.hasBaseline ? (
