@@ -8,8 +8,6 @@ import {
   ChevronUp,
   Cpu,
   DownloadCloud,
-  FlaskConical,
-  Globe,
   Info,
   RefreshCw,
   Send,
@@ -330,17 +328,15 @@ function SystemAgentUpdateContent() {
         />
       </StatRow>
 
-      {/* Phương án A: Thẻ Đẩy cập nhật Full-width (thu gọn 1 thanh khi Tắt, bung 2 cột cân đối khi Bật) */}
+      {/* Thẻ Đẩy cập nhật Agent từ xa — Bố cục 2 hàng ngang thẳng tắp (thu gọn 1 thanh khi Tắt) */}
       <form
         onSubmit={handleSave}
-        className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-3"
+        className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Header 1 dòng gọn (không lặp badge chế độ vì KPI ngay trên đã hiển thị) */}
+        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm font-semibold text-slate-900">Đẩy cập nhật Agent từ xa (Auto-Update)</h2>
-              <Badge tone={meta.tone}>{meta.label}</Badge>
-            </div>
+            <h2 className="text-sm font-semibold text-slate-900">Đẩy cập nhật Agent từ xa (Auto-Update)</h2>
             <p className="t2 text-slate-500 mt-0.5">
               {release.scope === 'off'
                 ? `Đang tắt tự động cập nhật — các trạm giữ nguyên phiên bản hiện tại (bản gần nhất: v${normalizeSemver(release.version) || '—'}). Gạt công tắc để đẩy bản mới.`
@@ -380,33 +376,35 @@ function SystemAgentUpdateContent() {
 
         {/* Ngăn hướng dẫn Quy trình 3 bước đóng/mở gọn dạng 3 cột ngang */}
         {guideOpen && (
-          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Quy trình nâng cấp an toàn 3 bước</span>
-              </div>
-              <span className="t3 text-slate-400">
-                Trạm v2.2.0+ tự cập nhật 100% từ xa · bản cũ hơn cần cài đè 1 lần
-              </span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-              <div className="rounded-lg bg-white border border-slate-200/80 p-2.5">
-                <div className="font-semibold text-blue-700 mb-0.5">1. Đẩy file lên GitHub Release</div>
-                <div className="text-slate-600 leading-relaxed">
-                  Build <code>agent.cjs</code> (~360 KB), lấy mã <strong>SHA-256</strong> và upload lên bản Latest.
+          <div className="px-4 pb-3">
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Quy trình nâng cấp an toàn 3 bước</span>
                 </div>
+                <span className="t3 text-slate-400">
+                  Trạm v2.2.0+ tự cập nhật 100% từ xa · bản cũ hơn cần cài đè 1 lần
+                </span>
               </div>
-              <div className="rounded-lg bg-white border border-slate-200/80 p-2.5">
-                <div className="font-semibold text-amber-700 mb-0.5">2. Thử nghiệm trên trạm 99999</div>
-                <div className="text-slate-600 leading-relaxed">
-                  Bật Auto-Update → chọn <strong>Chỉ trạm thử nghiệm</strong> → bấm đẩy và chờ ≤15p lên bản mới.
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                <div className="rounded-lg bg-white border border-slate-200/80 p-2.5">
+                  <div className="font-semibold text-blue-700 mb-0.5">1. Đẩy file lên GitHub Release</div>
+                  <div className="text-slate-600 leading-relaxed">
+                    Build <code>agent.cjs</code> (~360 KB), lấy mã <strong>SHA-256</strong> và upload lên bản Latest.
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-lg bg-white border border-slate-200/80 p-2.5">
-                <div className="font-semibold text-emerald-700 mb-0.5">3. Mở đồng loạt toàn bộ trạm</div>
-                <div className="text-slate-600 leading-relaxed">
-                  Sau khi trạm <code>99999</code> đọc counter ổn định → chuyển sang <strong>Toàn bộ trạm</strong>.
+                <div className="rounded-lg bg-white border border-slate-200/80 p-2.5">
+                  <div className="font-semibold text-amber-700 mb-0.5">2. Thử nghiệm trên trạm 99999</div>
+                  <div className="text-slate-600 leading-relaxed">
+                    Bật Auto-Update → chọn <strong>Chỉ trạm thử nghiệm</strong> → bấm đẩy và chờ ≤15p lên bản mới.
+                  </div>
+                </div>
+                <div className="rounded-lg bg-white border border-slate-200/80 p-2.5">
+                  <div className="font-semibold text-emerald-700 mb-0.5">3. Mở đồng loạt toàn bộ trạm</div>
+                  <div className="text-slate-600 leading-relaxed">
+                    Sau khi trạm <code>99999</code> đọc counter ổn định → chuyển sang <strong>Toàn bộ trạm</strong>.
+                  </div>
                 </div>
               </div>
             </div>
@@ -414,188 +412,156 @@ function SystemAgentUpdateContent() {
         )}
 
         {loading ? (
-          <p className="text-xs text-slate-400">Đang tải cấu hình…</p>
+          <p className="px-4 pb-3 text-xs text-slate-400">Đang tải cấu hình…</p>
         ) : release.scope !== 'off' ? (
-          <>
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 pt-2.5 border-t border-slate-100">
-              {/* Cột trái: Chọn Phạm vi + Mã trạm Canary / Cảnh báo Toàn bộ */}
-              <div className="lg:col-span-6 space-y-2.5">
-                <label className="block text-xs font-medium text-slate-600">Phạm vi đẩy cập nhật</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLastActiveScope('canary')
-                      setRelease((r) => ({ ...r, scope: 'canary' }))
-                    }}
-                    className={[
-                      'rounded-lg border p-3 text-left transition cursor-pointer flex items-start gap-2.5',
-                      release.scope === 'canary'
-                        ? 'border-amber-400 bg-amber-50/60 ring-1 ring-amber-300/60'
-                        : 'border-slate-200 bg-white hover:bg-slate-50',
-                    ].join(' ')}
-                  >
-                    <span
-                      className={[
-                        'mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0',
-                        release.scope === 'canary' ? 'border-amber-500' : 'border-slate-300',
-                      ].join(' ')}
-                    >
-                      {release.scope === 'canary' && <span className="w-2 h-2 rounded-full bg-amber-500" />}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                        <FlaskConical className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span>Chỉ trạm thử nghiệm</span>
-                      </div>
-                      <p className="t3 text-slate-500 mt-0.5">Đẩy trước cho trạm test (99999)</p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLastActiveScope('all')
-                      setRelease((r) => ({ ...r, scope: 'all' }))
-                    }}
-                    className={[
-                      'rounded-lg border p-3 text-left transition cursor-pointer flex items-start gap-2.5',
-                      release.scope === 'all'
-                        ? 'border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-300/60'
-                        : 'border-slate-200 bg-white hover:bg-slate-50',
-                    ].join(' ')}
-                  >
-                    <span
-                      className={[
-                        'mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0',
-                        release.scope === 'all' ? 'border-emerald-600' : 'border-slate-300',
-                      ].join(' ')}
-                    >
-                      {release.scope === 'all' && <span className="w-2 h-2 rounded-full bg-emerald-600" />}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                        <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Toàn bộ trạm</span>
-                      </div>
-                      <p className="t3 text-slate-500 mt-0.5">Đồng loạt cập nhật mọi trạm</p>
-                    </div>
-                  </button>
-                </div>
-
-                {release.scope === 'canary' ? (
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Mã trạm thử nghiệm (cách nhau bởi dấu phẩy)
-                    </label>
-                    <input
-                      value={canaryInput}
-                      onChange={(e) => setCanaryInput(e.target.value)}
-                      placeholder="VD: 99999"
-                      className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500 font-mono"
-                    />
-                  </div>
-                ) : (
-                  <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 flex items-start gap-2 text-xs text-amber-900">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <span>
-                      Sẽ đẩy bản <strong>v{normalizeSemver(release.version)}</strong> cho toàn bộ trạm ở nhịp Heartbeat tiếp theo (≤15p). Hãy chắc chắn đã thử nghiệm ổn trên <code>99999</code> trước.
-                    </span>
-                  </div>
-                )}
+          <div className="border-t border-slate-100">
+            {/* HÀNG 1: Thông tin bản phát hành (3 ô thẳng 1 hàng, cùng chiều cao h-9, độ rộng khớp dữ liệu) */}
+            <div className="px-4 py-3.5 flex flex-col lg:flex-row lg:items-end gap-3">
+              <div className="w-full lg:w-[116px] shrink-0">
+                <label className="block text-xs font-medium text-slate-600 mb-1">Phiên bản</label>
+                <input
+                  value={release.version}
+                  onChange={(e) => setRelease((r) => ({ ...r, version: e.target.value }))}
+                  placeholder="2.4.0"
+                  className={[
+                    'h-9 w-full px-2.5 rounded-md border text-xs outline-none font-mono font-semibold',
+                    verOk ? 'border-slate-300 focus:border-blue-500' : 'border-rose-300 focus:border-rose-500',
+                  ].join(' ')}
+                />
               </div>
 
-              {/* Cột phải: Phiên bản + SHA-256 + Ghi chú */}
-              <div className="lg:col-span-6 space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                  <div className="sm:col-span-4">
-                    <label className="block text-xs font-medium text-slate-600 mb-1">Phiên bản mục tiêu</label>
-                    <input
-                      value={release.version}
-                      onChange={(e) => setRelease((r) => ({ ...r, version: e.target.value }))}
-                      placeholder="VD: 2.4.0"
-                      className={[
-                        'h-9 w-full px-2.5 rounded-md border text-xs outline-none font-mono',
-                        verOk ? 'border-slate-300 focus:border-blue-500' : 'border-rose-300 focus:border-rose-500',
-                      ].join(' ')}
-                    />
-                  </div>
-                  <div className="sm:col-span-8">
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-medium text-slate-600">
-                        Mã SHA-256 của <code>agent.cjs</code>
-                      </label>
-                      <span className={`t3 tabular-nums ${shaOk ? 'text-emerald-600' : 'text-slate-400'}`}>
-                        {shaLen}/64 hex
-                      </span>
-                    </div>
-                    <input
-                      value={release.sha256}
-                      onChange={(e) => setRelease((r) => ({ ...r, sha256: e.target.value }))}
-                      placeholder="Dán chuỗi 64 ký tự SHA-256 khi build bản mới"
-                      className={[
-                        'h-9 w-full px-2.5 rounded-md border text-xs outline-none font-mono',
-                        shaLen === 0 || shaOk
-                          ? 'border-slate-300 focus:border-blue-500'
-                          : 'border-rose-300 focus:border-rose-500',
-                      ].join(' ')}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Ghi chú bản cập nhật (tùy chọn)
+              <div className="w-full lg:w-[500px] shrink-0">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-slate-600">
+                    Mã SHA-256 của <code>agent.cjs</code>
                   </label>
-                  <input
-                    value={release.notes}
-                    onChange={(e) => setRelease((r) => ({ ...r, notes: e.target.value }))}
-                    placeholder="VD: Tự đọc IP Printer Ports, hỗ trợ /23 & /22"
-                    className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
-                  />
+                  <span className={`t3 tabular-nums ${shaOk ? 'text-emerald-600' : 'text-slate-400'}`}>
+                    {shaLen}/64 hex
+                  </span>
                 </div>
+                <input
+                  value={release.sha256}
+                  onChange={(e) => setRelease((r) => ({ ...r, sha256: e.target.value }))}
+                  placeholder="Dán chuỗi 64 ký tự SHA-256 khi build bản mới"
+                  className={[
+                    'h-9 w-full px-2.5 rounded-md border text-xs outline-none font-mono',
+                    shaLen === 0 || shaOk
+                      ? 'border-slate-300 focus:border-blue-500'
+                      : 'border-rose-300 focus:border-rose-500',
+                  ].join(' ')}
+                />
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Ghi chú bản cập nhật (tùy chọn)
+                </label>
+                <input
+                  value={release.notes}
+                  onChange={(e) => setRelease((r) => ({ ...r, notes: e.target.value }))}
+                  placeholder="VD: Tự đọc IP Printer Ports, hỗ trợ /23 & /22"
+                  className="h-9 w-full px-2.5 rounded-md border border-slate-300 text-xs outline-none focus:border-blue-500"
+                />
               </div>
             </div>
 
-            <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              {normalizeSemver(release.version) !== DEFAULT_CR_AGENT_RELEASE.version ||
-              shaClean !== DEFAULT_CR_AGENT_RELEASE.sha256 ? (
-                <Button
+            {/* HÀNG 2: Thanh Phạm vi & Thực thi (1 trục ngang duy nhất, căn giữa tuyệt đối) */}
+            <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center gap-3">
+              {/* Chọn phạm vi: 2 nút liền khối sạch sẽ */}
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 shrink-0">
+                <button
                   type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setRelease((r) => ({
-                      ...r,
-                      version: DEFAULT_CR_AGENT_RELEASE.version,
-                      sha256: DEFAULT_CR_AGENT_RELEASE.sha256,
-                      notes: DEFAULT_CR_AGENT_RELEASE.notes,
-                    }))
-                  }
+                  onClick={() => {
+                    setLastActiveScope('canary')
+                    setRelease((r) => ({ ...r, scope: 'canary' }))
+                  }}
+                  className={[
+                    'h-8 px-3 rounded-md text-xs font-semibold transition cursor-pointer',
+                    release.scope === 'canary'
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'text-slate-500 hover:text-slate-800',
+                  ].join(' ')}
                 >
-                  Điền nhanh v{DEFAULT_CR_AGENT_RELEASE.version}
-                </Button>
+                  Chỉ trạm thử nghiệm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLastActiveScope('all')
+                    setRelease((r) => ({ ...r, scope: 'all' }))
+                  }}
+                  className={[
+                    'h-8 px-3 rounded-md text-xs font-semibold transition cursor-pointer',
+                    release.scope === 'all'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'text-slate-500 hover:text-slate-800',
+                  ].join(' ')}
+                >
+                  Toàn bộ trạm
+                </button>
+              </div>
+
+              {/* Phần giữa: Ô Mã trạm ngắn gọn (Canary) HOẶC lưu ý 1 dòng (Toàn bộ) */}
+              {release.scope === 'canary' ? (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label className="text-xs font-medium text-slate-600 shrink-0">Mã trạm:</label>
+                  <input
+                    value={canaryInput}
+                    onChange={(e) => setCanaryInput(e.target.value)}
+                    placeholder="VD: 99999"
+                    className="h-9 w-[176px] px-2.5 rounded-md border border-slate-300 bg-white text-xs outline-none focus:border-blue-500 font-mono"
+                  />
+                  <span className="t2 text-slate-400">Nhiều mã cách nhau bởi dấu phẩy</span>
+                </div>
               ) : (
-                <span />
+                <div className="inline-flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs text-amber-900">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>
+                    Sẽ đẩy <strong>v{normalizeSemver(release.version)}</strong> cho toàn bộ trạm ở nhịp Heartbeat tiếp
+                    theo (≤15p). Hãy thử ổn trên <code>99999</code> trước.
+                  </span>
+                </div>
               )}
-              <Button
-                type="submit"
-                disabled={saving}
-                className={`gap-1.5 ${
-                  release.scope === 'all' ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : ''
-                }`}
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>
-                  {saving
-                    ? 'Đang gửi lệnh…'
-                    : release.scope === 'all'
-                      ? 'Đẩy cập nhật toàn bộ'
-                      : 'Đẩy cập nhật thử nghiệm'}
-                </span>
-              </Button>
+
+              {/* Nhóm nút hành động sát mép phải */}
+              <div className="ml-auto flex items-center gap-2 shrink-0">
+                {(normalizeSemver(release.version) !== DEFAULT_CR_AGENT_RELEASE.version ||
+                  shaClean !== DEFAULT_CR_AGENT_RELEASE.sha256) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setRelease((r) => ({
+                        ...r,
+                        version: DEFAULT_CR_AGENT_RELEASE.version,
+                        sha256: DEFAULT_CR_AGENT_RELEASE.sha256,
+                        notes: DEFAULT_CR_AGENT_RELEASE.notes,
+                      }))
+                    }
+                  >
+                    Điền nhanh v{DEFAULT_CR_AGENT_RELEASE.version}
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  disabled={saving}
+                  className={`gap-1.5 ${
+                    release.scope === 'all' ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : ''
+                  }`}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>
+                    {saving
+                      ? 'Đang gửi lệnh…'
+                      : release.scope === 'all'
+                        ? 'Đẩy cập nhật toàn bộ'
+                        : 'Đẩy cập nhật thử nghiệm'}
+                  </span>
+                </Button>
+              </div>
             </div>
-          </>
+          </div>
         ) : null}
       </form>
 

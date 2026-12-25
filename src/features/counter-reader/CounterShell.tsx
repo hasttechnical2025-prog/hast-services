@@ -71,13 +71,13 @@ function resolveBreadcrumb(pathname: string): string {
     }
   }
   if (pathname.startsWith('/counter/agents') || pathname.startsWith('/counter/customers')) {
-    return 'Trạm Agent & Lịch đọc'
+    return 'Danh sách trạm Agent'
   }
   if (pathname.startsWith('/counter/alerts')) return 'Cảnh báo'
   if (pathname.startsWith('/counter/system/telegram')) return 'Hệ thống › Telegram & Cảnh báo'
   if (pathname.startsWith('/counter/system/agent-update')) return 'Hệ thống › Cập nhật Agent'
   if (pathname.startsWith('/counter/system/permissions')) return 'Hệ thống › Phân quyền'
-  return 'Chốt counter'
+  return 'Danh sách máy'
 }
 
 /**
@@ -316,14 +316,14 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
   const navItems = [
     {
       href: '/counter/counters',
-      label: 'Chốt counter',
+      label: 'Danh sách máy',
       icon: Printer,
       active: pathname.startsWith('/counter/counters') || pathname.startsWith('/counter/printers'),
       badge: 0,
     },
     {
       href: '/counter/agents',
-      label: 'Trạm Agent & Lịch đọc',
+      label: 'Danh sách trạm Agent',
       icon: Cpu,
       active: pathname.startsWith('/counter/agents') || pathname.startsWith('/counter/customers'),
       badge: 0,

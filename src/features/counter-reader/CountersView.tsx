@@ -792,7 +792,7 @@ function CountersContent() {
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-300/80">
         <div className="flex items-center gap-1 overflow-x-auto">
           {[
-            { k: 'all' as TabKey, label: 'Danh sách máy', count: printers.length },
+            { k: 'all' as TabKey, label: 'Tất cả máy', count: printers.length },
             { k: 'pending' as TabKey, label: 'Chờ đẩy Sổ công tác', badge: pendingCount },
             { k: 'synced' as TabKey, label: 'Đã đẩy Sổ công tác', count: syncedCount > 0 ? syncedCount : undefined },
           ].map((t) => (
