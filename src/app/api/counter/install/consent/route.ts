@@ -24,9 +24,9 @@ export async function POST(request: Request) {
 
     const installCodeId = String(body.installCodeId || '').trim()
     const consentDepartment = String(body.consentDepartment || '').trim().slice(0, 120)
-    if (!installCodeId || consentDepartment.length < 3 || !body.agreed) {
+    if (!installCodeId || consentDepartment.length < 2 || !body.agreed) {
       return NextResponse.json(
-        { error: 'Cần nhập Phòng ban/Bộ phận xác nhận (≥3 ký tự) và tick Đồng ý.' },
+        { error: 'Cần nhập Phòng ban/Bộ phận xác nhận (≥2 ký tự) và tick Đồng ý.' },
         { status: 400 }
       )
     }

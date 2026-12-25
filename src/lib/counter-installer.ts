@@ -78,7 +78,7 @@ export function buildUninstallPs1(): string {
       '',
       '# 4. Xoa khoi dong cung Windows, tac vu cu va muc Control Panel',
       "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'PhotocopyCounterAgent' -Force -ErrorAction SilentlyContinue",
-      '& schtasks.exe /Delete /TN "PhotocopyCounterAgent" /F 2>$null | Out-Null',
+      "try { Get-ScheduledTask -TaskName 'PhotocopyCounterAgent' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue } catch {}",
       "Remove-Item -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent' -Force -Recurse -ErrorAction SilentlyContinue",
       '',
       "Write-Host ''",
@@ -162,7 +162,11 @@ export function buildInstallPs1(params: CounterInstallScriptParams): string {
       '      }',
       '    }',
       '  } catch {}',
-      '  & schtasks.exe /Delete /TN "PhotocopyCounterAgent" /F 2>$null | Out-Null',
+      '  try {',
+      "    $ErrorActionPreference = 'SilentlyContinue'",
+      "    Get-ScheduledTask -TaskName 'PhotocopyCounterAgent' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue",
+      '  } catch {}',
+      "  $ErrorActionPreference = 'Stop'",
       '  Start-Sleep -Seconds 1',
       '',
       "  Write-Host '[1/4] Dang ghi cau hinh va trinh go bo...'",
@@ -212,8 +216,10 @@ export function buildInstallPs1(params: CounterInstallScriptParams): string {
       "    Write-Host 'Dang quet thu may photocopy lan dau...'",
       '    Push-Location $installDir',
       '    try {',
+      "      $ErrorActionPreference = 'Continue'",
       "      & $nodePath $agentPath '--once'",
       '    } finally {',
+      "      $ErrorActionPreference = 'Stop'",
       '      Pop-Location',
       '    }',
       "    Start-Process -FilePath $nodePath -ArgumentList 'agent.cjs' -WorkingDirectory $installDir -WindowStyle Hidden",
@@ -353,5 +359,5 @@ export function buildInstallCmd(params: CounterInstallScriptParams): string {
 
 export function buildOneLinePsCommand(serverUrl: string, downloadToken: string): string {
   const base = serverUrl.replace(/\/+$/, '')
-  return `powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol=3072;irm '${base}/api/counter/install/ps?t=${downloadToken}'|iex"`
+  return `[Net.ServicePointManager]::SecurityProtocol=3072; irm '${base}/api/counter/install/ps?t=${downloadToken}' | iex`
 }

@@ -72,7 +72,7 @@ export default function CounterInstallPortalPage() {
 
   const canVerify = otpCode.replace(/\D/g, '').length === 6
   const canConsent =
-    Boolean(verified) && consentDept.trim().length >= 3 && agreed && !submitting
+    Boolean(verified) && consentDept.trim().length >= 2 && agreed && !submitting
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -359,7 +359,7 @@ export default function CounterInstallPortalPage() {
                 <div>
                   <label className="text-xs font-semibold text-slate-700 block mb-1">
                     Phòng ban / Bộ phận xác nhận <span className="text-rose-500">*</span>
-                    <span className="font-normal text-slate-500 ml-1">(không ghi số điện thoại cá nhân)</span>
+                    <span className="font-normal text-slate-500 ml-1">(tối thiểu 2 ký tự, VD: IT, Hành chính)</span>
                   </label>
                   <input
                     type="text"
@@ -439,7 +439,7 @@ export default function CounterInstallPortalPage() {
                   >
                     {copiedPs ? (
                       <>
-                        <Check className="w-4 h-4" /> Đã copy lệnh! Bấm Win + R → Ctrl + V → Enter
+                        <Check className="w-4 h-4" /> Đã copy! Mở PowerShell → Ctrl + V → Enter
                       </>
                     ) : (
                       <>
@@ -453,22 +453,18 @@ export default function CounterInstallPortalPage() {
                       Bấm nút <b>Copy lệnh cài đặt</b> ở trên.
                     </li>
                     <li>
-                      Bấm tổ hợp phím{' '}
-                      <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px]">
-                        Win + R
-                      </kbd>{' '}
-                      (hoặc mở <b>PowerShell</b>), bấm{' '}
+                      Mở <b>PowerShell</b> (bấm phím Windows, gõ <b>PowerShell</b> rồi bấm mở).
+                    </li>
+                    <li>
+                      Dán (
                       <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px]">
                         Ctrl + V
                       </kbd>{' '}
-                      rồi nhấn{' '}
+                      hoặc chuột phải) rồi nhấn{' '}
                       <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px]">
                         Enter
-                      </kbd>
-                      .
-                    </li>
-                    <li>
-                      Chờ khoảng 15–30 giây tới khi hiện <b>[DONE] Cai dat thanh cong!</b> rồi nhấn Enter để đóng.
+                      </kbd>{' '}
+                      → chờ hiện <b>[DONE] Cai dat thanh cong!</b>.
                     </li>
                   </ol>
                 </div>
