@@ -17,6 +17,7 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Unlock,
   Users,
   X,
@@ -160,11 +161,21 @@ export default function AdminMobileConsole({
   const [resetTarget, setResetTarget] = useState<AdminUser | null>(null)
   const [resetPwd, setResetPwd] = useState('')
   const [resetSaving, setResetSaving] = useState(false)
+  const [permTarget, setPermTarget] = useState<AdminUser | null>(null)
+  const [permDraft, setPermDraft] = useState<{
+    can_quet_bao_tri: boolean
+    can_bbgd_thue: boolean
+    can_tra_kho: boolean
+    can_counter_reader: boolean
+  }>({ can_quet_bao_tri: true, can_bbgd_thue: false, can_tra_kho: false, can_counter_reader: false })
+  const [permSaving, setPermSaving] = useState(false)
 
   // Sub-screen: Quản trị Counter Reader
   const [crLoading, setCrLoading] = useState(false)
   const [crSaving, setCrSaving] = useState(false)
+  const [crPermsSaving, setCrPermsSaving] = useState(false)
   const [crRole, setCrRole] = useState<CrConfigurableRole>('tech_admin')
+  const [crPermsSaved, setCrPermsSaved] = useState<Record<'admin' | CrConfigurableRole, CrPermMap> | null>(null)
   const [crPerms, setCrPerms] = useState<Record<'admin' | CrConfigurableRole, CrPermMap> | null>(null)
   const [crTele, setCrTele] = useState<CrTelegramConfig>(DEFAULT_CR_TELEGRAM)
   const [crLimits, setCrLimits] = useState<CrOnDemandLimits>(DEFAULT_CR_ON_DEMAND_LIMITS)
@@ -316,6 +327,7 @@ export default function AdminMobileConsole({
         }>('/api/counter/dashboard', {}),
       ])
       if (sRes.data) {
+        setCrPermsSaved(sRes.data.permissions)
         setCrPerms(sRes.data.permissions)
         setCrTele(sRes.data.telegram)
         setCrLimits(sRes.data.onDemandLimits)
@@ -354,40 +366,56 @@ export default function AdminMobileConsole({
   useRealtimeRefetch(COUNTER_TOPIC, DATA_EVENT, () => loadRadar(), true)
   useRealtimeRefetch(JOBS_TOPIC, 'changed', () => loadRadar(), tab === 'giamsat')
 
-  // Tổng số nhóm/mục cảnh báo hiển thị trên badge tab Giám sát
+  // Đếm theo SỐ LOẠI CẢNH BÁO đang bật (gọn rõ ràng thay vì cộng dồn từng dòng thành 99+)
   const urgentCount =
-    radar.leavePending.length +
-    radar.crAlertsOpen.length +
-    radar.unfinishedPast.length +
-    radar.mucSapHetCount +
-    radar.tonThapItems.length +
-    radar.kanban.col1 +
-    radar.kanban.col2
-  const scheduleCount = radar.hdbtExpiringCount + radar.thueExpiringCount + radar.counterDueCount
-  const dataCleanCount = radar.congNoChuaCumCount + radar.mayChuaViTriCount
+    (radar.leavePending.length > 0 ? 1 : 0) +
+    (radar.crAlertsOpen.length > 0 ? 1 : 0) +
+    (radar.unfinishedPast.length > 0 ? 1 : 0) +
+    (radar.mucSapHetCount > 0 || radar.tonThapItems.length > 0 ? 1 : 0) +
+    (radar.kanban.col1 > 0 || radar.kanban.col2 > 0 ? 1 : 0)
+  const scheduleCount =
+    (radar.hdbtExpiringCount > 0 ? 1 : 0) +
+    (radar.thueExpiringCount > 0 ? 1 : 0) +
+    (radar.counterDueCount > 0 ? 1 : 0)
+  const dataCleanCount =
+    (radar.congNoChuaCumCount > 0 ? 1 : 0) +
+    (radar.mayChuaViTriCount > 0 ? 1 : 0)
   const totalBadge = urgentCount + scheduleCount + dataCleanCount
 
-  // --- Handlers: Nhân sự & Quyền KTV ---
-  const toggleKtvFlag = async (
-    target: AdminUser,
-    field: 'can_quet_bao_tri' | 'can_bbgd_thue' | 'can_tra_kho' | 'can_counter_reader',
-    label: string
-  ) => {
-    const prevVal = field === 'can_quet_bao_tri' ? target[field] !== false : Boolean(target[field])
-    const nextVal = !prevVal
-    setUsers((list) => list.map((u) => (u.id === target.id ? { ...u, [field]: nextVal } : u)))
+  // --- Handlers: Nhân sự & Quyền KTV (chỉ lưu khi bấm Lưu trong Bottom Sheet, chống chạm nhầm khi cuộn) ---
+  const openPermSheet = (target: AdminUser) => {
+    setPermTarget(target)
+    setPermDraft({
+      can_quet_bao_tri: target.can_quet_bao_tri !== false,
+      can_bbgd_thue: Boolean(target.can_bbgd_thue),
+      can_tra_kho: Boolean(target.can_tra_kho),
+      can_counter_reader: Boolean(target.can_counter_reader),
+    })
+  }
+
+  const saveKtvPerms = async () => {
+    if (!permTarget) return
+    setPermSaving(true)
     try {
       const r = await fetch('/api/admin/users', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: target.id, [field]: nextVal }),
+        body: JSON.stringify({
+          id: permTarget.id,
+          ...permDraft,
+        }),
       })
       const j = await r.json().catch(() => ({}))
-      if (!r.ok) throw new Error(j.error || 'Không cập nhật được')
-      notify('success', `${nextVal ? 'Đã bật' : 'Đã tắt'} ${label} cho ${target.full_name}.`)
+      if (!r.ok) throw new Error(j.error || 'Không cập nhật được quyền')
+      setUsers((list) =>
+        list.map((u) => (u.id === permTarget.id ? { ...u, ...permDraft } : u))
+      )
+      notify('success', `Đã lưu phân quyền cho ${permTarget.full_name}.`)
+      setPermTarget(null)
     } catch (e: unknown) {
-      setUsers((list) => list.map((u) => (u.id === target.id ? { ...u, [field]: prevVal } : u)))
       notify('error', e instanceof Error ? e.message : 'Lỗi cập nhật quyền')
+    } finally {
+      setPermSaving(false)
     }
   }
 
@@ -442,18 +470,26 @@ export default function AdminMobileConsole({
     }
   }
 
-  // --- Handlers: Quản trị Counter Reader ---
-  const toggleCrPerm = async (permKey: CrPermKey) => {
+  // --- Handlers: Quản trị Counter Reader (đổi nháp tại chỗ, chỉ lưu khi bấm Lưu phân quyền) ---
+  const crPermsDirty = useMemo(() => {
+    if (!crPerms || !crPermsSaved) return false
+    return JSON.stringify(crPerms) !== JSON.stringify(crPermsSaved)
+  }, [crPerms, crPermsSaved])
+
+  const toggleCrPermDraft = (permKey: CrPermKey) => {
     if (!crPerms) return
-    const prev = crPerms
     const nextRoleMap: CrPermMap = { ...crPerms[crRole], [permKey]: !crPerms[crRole][permKey] }
-    const nextAll = { ...crPerms, [crRole]: nextRoleMap }
-    setCrPerms(nextAll)
+    setCrPerms({ ...crPerms, [crRole]: nextRoleMap })
+  }
+
+  const saveCrPerms = async () => {
+    if (!crPerms || !crPermsDirty) return
+    setCrPermsSaving(true)
     try {
       const payload = {
-        tech_admin: nextAll.tech_admin,
-        staff: nextAll.staff,
-        ktv: nextAll.ktv,
+        tech_admin: crPerms.tech_admin,
+        staff: crPerms.staff,
+        ktv: crPerms.ktv,
       }
       const r = await fetch('/api/counter/settings', {
         method: 'PUT',
@@ -462,10 +498,12 @@ export default function AdminMobileConsole({
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.error || 'Không lưu được phân quyền')
+      setCrPermsSaved(crPerms)
       notify('success', 'Đã lưu phân quyền Counter Reader.')
     } catch (e: unknown) {
-      setCrPerms(prev)
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu phân quyền')
+    } finally {
+      setCrPermsSaving(false)
     }
   }
 
@@ -1084,6 +1122,15 @@ export default function AdminMobileConsole({
                           {u.username && <div className="text-[11px] text-slate-400">@{u.username}</div>}
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {u.role === 'ktv' && (
+                            <button
+                              type="button"
+                              onClick={() => openPermSheet(u)}
+                              className="px-2 py-1 rounded-md border border-slate-300 bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-white inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <SlidersHorizontal className="w-3 h-3" /> Quyền
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -1111,7 +1158,7 @@ export default function AdminMobileConsole({
                       </div>
 
                       {u.role === 'ktv' && (
-                        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+                        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100 select-none">
                           {(
                             [
                               ['can_quet_bao_tri', 'Quét BT', u.can_quet_bao_tri !== false],
@@ -1120,19 +1167,17 @@ export default function AdminMobileConsole({
                               ['can_counter_reader', 'Counter', Boolean(u.can_counter_reader)],
                             ] as const
                           ).map(([field, label, on]) => (
-                            <button
+                            <span
                               key={field}
-                              type="button"
-                              onClick={() => toggleKtvFlag(u, field, label)}
-                              className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
                                 on
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                   : 'bg-slate-50 text-slate-400 border-slate-200'
                               }`}
                             >
                               {on ? '✓ ' : ''}
                               {label}
-                            </button>
+                            </span>
                           ))}
                         </div>
                       )}
@@ -1196,7 +1241,7 @@ export default function AdminMobileConsole({
                           <span className="text-xs text-slate-700 leading-snug">{row.label}</span>
                           <button
                             type="button"
-                            onClick={() => toggleCrPerm(row.key)}
+                            onClick={() => toggleCrPermDraft(row.key)}
                             aria-label={row.label}
                             className={`relative inline-flex h-5 w-9 items-center rounded-full transition cursor-pointer shrink-0 ${
                               on ? 'bg-slate-900' : 'bg-slate-300'
@@ -1211,6 +1256,29 @@ export default function AdminMobileConsole({
                         </div>
                       )
                     })}
+                  </div>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                    {crPermsDirty && crPermsSaved && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={crPermsSaving}
+                        onClick={() => setCrPerms(crPermsSaved)}
+                      >
+                        Hủy
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!crPermsDirty || crPermsSaving}
+                      onClick={saveCrPerms}
+                      className="bg-slate-900 hover:bg-slate-800 text-white gap-1.5"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{crPermsSaving ? 'Đang lưu…' : 'Lưu phân quyền'}</span>
+                    </Button>
                   </div>
                 </div>
 
@@ -1438,6 +1506,94 @@ export default function AdminMobileConsole({
           </div>
         )}
       </main>
+
+      {/* Tấm trượt chỉnh quyền KTV (chống bấm nhầm khi cuộn danh sách) */}
+      {permTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end justify-center"
+          onClick={() => !permSaving && setPermTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-t-2xl p-4 pb-6 space-y-3 shadow-2xl"
+          >
+            <div className="w-10 h-1.5 rounded-full bg-slate-200 mx-auto" />
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Phân quyền KTV</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {permTarget.full_name}
+                  {permTarget.username ? ` (@${permTarget.username})` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={permSaving}
+                onClick={() => setPermTarget(null)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-100 border-y border-slate-100">
+              {(
+                [
+                  ['can_quet_bao_tri', 'Quét sổ bảo trì', 'Quét QR trên sổ tại điểm khách hàng'],
+                  ['can_bbgd_thue', 'Lập BBGĐ máy thuê', 'Tạo biên bản giám định máy thuê/CPC về kho'],
+                  ['can_tra_kho', 'Tra cứu hàng hóa', 'Tra mã hàng, mã tương đương & tồn kho'],
+                  ['can_counter_reader', 'Cài Agent & Đọc Counter', 'Tạo mã OTP cài Agent & kiểm tra máy LAN (/counter/m)'],
+                ] as const
+              ).map(([field, title, desc]) => {
+                const on = permDraft[field]
+                return (
+                  <div key={field} className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-800">{title}</div>
+                      <div className="text-[11px] text-slate-400">{desc}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPermDraft((d) => ({ ...d, [field]: !d[field] }))}
+                      aria-label={title}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition cursor-pointer shrink-0 ${
+                        on ? 'bg-emerald-600' : 'bg-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                          on ? 'translate-x-5' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={permSaving}
+                onClick={() => setPermTarget(null)}
+                className="h-10"
+              >
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                disabled={permSaving}
+                onClick={saveKtvPerms}
+                className="h-10 bg-slate-900 hover:bg-slate-800 text-white gap-1.5"
+              >
+                <Save className="w-4 h-4" />
+                <span>{permSaving ? 'Đang lưu…' : 'Lưu thay đổi'}</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal đặt lại mật khẩu nhanh */}
       {resetTarget && (
