@@ -64,6 +64,7 @@ type User = {
   can_bbgd_thue?: boolean
   can_quet_bao_tri?: boolean
   can_counter_reader?: boolean
+  can_print_deploy?: boolean
   telegram_link_token?: string | null
 }
 
@@ -947,6 +948,16 @@ export default function KtvMobileWeb() {
                           <div className="flex-1">
                             <div className="font-semibold text-slate-800 text-sm">Cài Agent &amp; Đọc Counter</div>
                             <div className="text-xs text-slate-500">Tạo mã OTP cài đặt 1-click · kiểm tra Agent tại khách</div>
+                          </div>
+                          <ChevronRight className="w-5 h-5 text-slate-300" />
+                        </a>
+                      )}
+                      {currentKtv.can_print_deploy && (
+                        <a href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                          <span className="text-2xl">🖨️</span>
+                          <div className="flex-1">
+                            <div className="font-semibold text-slate-800 text-sm">Triển khai In &amp; Scan SMB</div>
+                            <div className="text-xs text-slate-500">Sinh mã 4 số · cài in UPD &amp; Scan SMB · xuất CSV</div>
                           </div>
                           <ChevronRight className="w-5 h-5 text-slate-300" />
                         </a>

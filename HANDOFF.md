@@ -17,10 +17,19 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-26 (sáng) · agent: GA · nhánh: `main` (Dirty-State toàn app + Dọn UI Kinh doanh + Xác nhận đóng chưa lưu) · đã verify xanh (`tsc` + 26/26 file test, 218 tests + `check-ui.mjs`)
+**Cập nhật lần cuối:** 2026-12-26 (tối) · agent: GA · nhánh: `main` (Tích hợp **Triển khai In UPD & Scan SMB** + gom nhóm Sidebar **`Tech Tools`** + Migration `130`/`131` đã chạy Supabase production) · chưa commit/push (chờ user duyệt) · đã verify xanh (`tsc` + 27/27 file test, 223 tests + `check-ui.mjs`)
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Không còn code dở dang.** Đã hoàn thiện trọn bộ **Dirty-State toàn app**, dọn chuẩn UI 2027 cụm Kinh doanh và nâng cấp **xác nhận đóng khi có thay đổi chưa lưu (`ConfirmDialog`, 0% popup trình duyệt)**:
+- **Mới hoàn thành (chưa commit/push — chờ user duyệt):** Tích hợp trọn gói **Triển khai In UPD & Scan SMB** (`/deploy`, `/deploy/install`, Zero-Retention) và gom cụm **`Tech Tools`** trên Sidebar `/qlkt`:
+  - **File bàn giao copy nguyên bản từ `PrintDeployKit\handoff-sct\`:** `src/lib/print-deploy-catalog.ts`, `src/lib/print-deploy-script.ts`, `src/lib/print-deploy-csv.ts`, `migrations/supabase_migration_130_print_deploy.sql`.
+  - **Migration `130` & `131` (ĐÃ CHẠY & XÁC MINH trên Supabase `gdlsyktofnvmzajocfcs` + gộp `migrations/supabase_migrations_ALL.sql`):** `soct_pd_sessions`, `soct_pd_machines` (RLS enabled, `ON DELETE CASCADE`) và `soct_users.can_print_deploy BOOLEAN NOT NULL DEFAULT false`.
+  - **Kho driver 302 GitHub Private Release (Chốt 4B):** mở rộng `resolveGithubPrivateReleaseUrl(requestedAsset, releaseTag?)` hỗ trợ env tùy chọn **`PD_DRIVER_GH_TAG`** (chưa set fallback về `releases/latest` của `CR_AGENT_GH_REPO`). `/api/deploy/driver` trả `302 Redirect` sang signed URL (0 byte egress Vercel/Supabase).
+  - **Cô lập `setup.hasttech.app` (`src/proxy.ts`, `MaintenanceGate.tsx`, `UpdateChecker.tsx`):** URL 1 đường dẫn 2 công dụng `^\/(\d{4,6})$` (`PowerShell` → `/api/deploy/ps?c=`, trình duyệt → `/deploy/install?c=`), `/print` → `/deploy/install`, allowlist cứng 5 API public (chặn `/api/deploy/sessions*` 404 thật), đóng `/deploy/install` & 5 API public trên `services.hasttech.app` (trừ localhost dev).
+  - **Phân quyền chi tiết (Chốt #1 & #2):** `src/lib/print-deploy.ts` + `src/lib/print-deploy-server.ts` + `soct_cau_hinh.pd_role_permissions` + `soct_users.can_print_deploy` (cột thứ 5 `In & Scan` trong `UserManagementTool.tsx` + `AdminMobileConsole.tsx`). `staff`/`kthc`/`kinh_doanh` bị ẩn hoàn toàn & chặn 403; KTV (khi bật `can_print_deploy`) chỉ thấy/thao tác phiên của chính mình; `tech_admin` mặc định tắt hết.
+  - **API (`src/app/api/deploy/*`) & Cron:** `me`, `permissions`, `sessions`, `sessions/[id]`, `sessions/[id]/export` (`cleanup=0|1`), `verify`, `ps`, `cmd`, `driver`, `report` (timing-safe `x-deploy-secret`, rate-limit `__pd_code__`, Realtime `soct_deploy`); gộp 1 dòng xóa phiên hết hạn vào đầu `src/app/api/cron/counter-offline/route.ts`.
+  - **UI:** gom **`Tech Tools`** (`v2-nav.ts`, `AppShell.tsx` hỗ trợ `autoVisible` & `newTabHref` cấp con, `tabs.ts` giữ nguyên quyền `counter_reader` cũ) chứa `Đọc Counter tự động` & `Triển khai In & Scan`. Gắn nút `/deploy` cạnh `/counter/m` trên `/ktv`, `/m` (`OfficeMobile` & `AdminMobileConsole`). Đầy đủ màn `/deploy` (Tạo phiên 1..N máy + tìm nhanh 59 model Fujifilm + Scan SMB 3 chế độ; Phiên đang chạy với mã 4 số, lệnh ngắn, tin Zalo không kèm MK, QR `qrcode`, sửa tên inline Dirty-State, 3 nút Tải CSV tách riêng với Đóng phiên & Xóa sạch `ConfirmDialog`; tab Phân quyền Admin) & `/deploy/install`.
+  - **Test:** `src/lib/print-deploy.test.ts` (5 tests) — `npm run verify` xanh 0 lỗi.
+- **Trước đó — Đã hoàn thiện trọn bộ Dirty-State toàn app**, dọn chuẩn UI 2027 cụm Kinh doanh và nâng cấp **xác nhận đóng khi có thay đổi chưa lưu (`ConfirmDialog`, 0% popup trình duyệt)**:
   - **Lõi dùng chung (`src/lib/dirty-state.ts`, `src/lib/dirty-state.test.ts` — 12 tests, `src/ui/useDirtyState.ts` export ở `@/ui`, cập nhật `docs/design-system.md`):** chuẩn hóa so sánh (trim, null/`""`, key sort, số/mã), chống ghi đè bản nháp khi Realtime/reload nền về (`syncFromServer`), 4 trạng thái nút (`clean` · `dirty` · `saving` · `saved` nháy xanh `✓ Đã lưu` 1,5s rồi tự mờ; giữ sáng nếu lưu lỗi).
   - **Đợt 1–3 (`745ed13` → `acc7246`):** 100% Counter Reader PC + Mobile Admin `/m` + gỡ nút `Mặc định` thừa Sidebar + 10 màn cấu hình/danh mục `/qlkt` + 6 màn sửa nghiệp vụ (`PhiBaoTriModule`, `GiamDinhTool`, `PhieuDeNghiModule`, `JobForm`, `FbvnModule`, Mobile `/m` `tech_admin`).
   - **Đợt hoàn thiện cuối:**
@@ -50,6 +59,8 @@
 - [ ] Nhớ xoay mới GitHub Fine-grained PAT (`CR_AGENT_GH_TOKEN`, hạn 90 ngày, tạo 2026-12-24 → hết hạn khoảng cuối tháng 03/2027).
 
 ## ⚠️ Cảnh báo / đang chờ
-- **Migration SQL:** đã chạy đồng bộ tới **`129` (`cr_consumable_alerts`)** trên Supabase production (`gdlsyktofnvmzajocfcs`) và đã gộp vào `migrations/supabase_migrations_ALL.sql`. *(Máy local đã đăng nhập `supabase` CLI với Management API.)*
+- **Migration SQL:** đã chạy đồng bộ tới **`131` (`soct_pd_sessions`, `soct_pd_machines`, `soct_users.can_print_deploy`)** trên Supabase production (`gdlsyktofnvmzajocfcs`) và đã gộp vào `migrations/supabase_migrations_ALL.sql`. *(Máy local đã đăng nhập `supabase` CLI với Management API.)*
+- **Chứng chỉ Fujifilm trong `ff-apeos-pcl-x64.zip` (`Certificate.cer`):** hết hạn **`2027-05-10`** — nhớ cập nhật gói driver trước hạn.
+- **Ghim Release driver (tùy chọn 4B):** nếu sau này bump `agent.cjs` lên release mới của `CR_AGENT_GH_REPO`, nên tạo 1 Release tag riêng chứa 2 file ZIP (VD `pd-drivers-v1`) và điền env `PD_DRIVER_GH_TAG` trên Vercel để không phải đính kèm lại 63 MB mỗi lần release CounterReader.
 - **GitHub PAT `CR_AGENT_GH_TOKEN`:** tạo ngày 2026-12-24 với hạn 90 ngày — trước khi hết hạn cần tạo PAT mới cập nhật trên Vercel Environment Variables.
 - **Commit/push CHỈ khi user yêu cầu.** Luôn verify bằng `npm run verify` (KHÔNG chạy `npm run build`).

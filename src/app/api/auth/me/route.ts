@@ -15,7 +15,7 @@ export async function GET() {
 
     const { data, error } = await supabaseAdmin
       .from('soct_users')
-      .select('id, full_name, role, telegram_id, is_active, can_tra_kho, can_bbgd_thue, can_quet_bao_tri, can_counter_reader')
+      .select('id, full_name, role, telegram_id, is_active, can_tra_kho, can_bbgd_thue, can_quet_bao_tri, can_counter_reader, can_print_deploy')
       .eq('id', session.id)
       .single()
 
@@ -36,6 +36,7 @@ export async function GET() {
         can_bbgd_thue: !!user.can_bbgd_thue,
         can_quet_bao_tri: user.can_quet_bao_tri !== false,
         can_counter_reader: !!user.can_counter_reader,
+        can_print_deploy: !!user.can_print_deploy,
         telegram_link_token,
       },
     })

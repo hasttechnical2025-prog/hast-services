@@ -66,6 +66,7 @@ type AdminUser = {
   can_bbgd_thue?: boolean
   can_tra_kho?: boolean
   can_counter_reader?: boolean
+  can_print_deploy?: boolean
 }
 
 type AuditRow = {
@@ -201,7 +202,8 @@ export default function AdminMobileConsole({
     can_bbgd_thue: boolean
     can_tra_kho: boolean
     can_counter_reader: boolean
-  }>({ can_quet_bao_tri: true, can_bbgd_thue: false, can_tra_kho: false, can_counter_reader: false })
+    can_print_deploy: boolean
+  }>({ can_quet_bao_tri: true, can_bbgd_thue: false, can_tra_kho: false, can_counter_reader: false, can_print_deploy: false })
   const permDirty = useDirtyState(permDraft)
 
   // Sub-screen: Quản trị Counter Reader (3 khối có snapshot dirty-state lưu độc lập)
@@ -434,6 +436,7 @@ export default function AdminMobileConsole({
       can_bbgd_thue: Boolean(target.can_bbgd_thue),
       can_tra_kho: Boolean(target.can_tra_kho),
       can_counter_reader: Boolean(target.can_counter_reader),
+      can_print_deploy: Boolean(target.can_print_deploy),
     }
     setPermTarget(target)
     setPermDraft(initial)
@@ -1231,6 +1234,7 @@ export default function AdminMobileConsole({
                               ['can_bbgd_thue', 'BBGĐ thuê', Boolean(u.can_bbgd_thue)],
                               ['can_tra_kho', 'Tra kho', Boolean(u.can_tra_kho)],
                               ['can_counter_reader', 'Counter', Boolean(u.can_counter_reader)],
+                              ['can_print_deploy', 'In & Scan', Boolean(u.can_print_deploy)],
                             ] as const
                           ).map(([field, label, on]) => (
                             <span
@@ -1539,6 +1543,13 @@ export default function AdminMobileConsole({
                     <span>Mở Counter Mobile (/counter/m)</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
+                  <a
+                    href="/deploy"
+                    className="w-full py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span>Mở Triển khai In &amp; Scan (/deploy)</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
                 </div>
               </>
             )}
@@ -1687,6 +1698,7 @@ export default function AdminMobileConsole({
                   ['can_bbgd_thue', 'Lập BBGĐ máy thuê', 'Tạo biên bản giám định máy thuê/CPC về kho'],
                   ['can_tra_kho', 'Tra cứu hàng hóa', 'Tra mã hàng, mã tương đương & tồn kho'],
                   ['can_counter_reader', 'Cài Agent & Đọc Counter', 'Tạo mã OTP cài Agent & kiểm tra máy LAN (/counter/m)'],
+                  ['can_print_deploy', 'Triển khai In & Scan SMB', 'Sinh mã 4 số, cài in UPD & Scan SMB, xuất CSV (/deploy)'],
                 ] as const
               ).map(([field, title, desc]) => {
                 const on = permDraft[field]

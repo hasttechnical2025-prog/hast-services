@@ -257,15 +257,25 @@ export function isGithubBinaryConfigured(): boolean {
 /**
  * Resolve a fresh 60-second signed AWS S3 download URL from a GitHub Private Release (0đ, no Visa!).
  * Requires env: CR_AGENT_GH_REPO ("owner/repo"), CR_AGENT_GH_TOKEN, CR_AGENT_GH_ASSET (default "PhotocopyAgent.exe")
+ * Optional `releaseTag`: pins resolution to a specific Release tag (e.g. PD_DRIVER_GH_TAG = "pd-drivers-v1");
+ * when omitted or blank, falls back to `/releases/latest`.
  */
-export async function resolveGithubPrivateReleaseUrl(requestedAsset?: string): Promise<string | null> {
+export async function resolveGithubPrivateReleaseUrl(
+  requestedAsset?: string,
+  releaseTag?: string
+): Promise<string | null> {
   const repo = (process.env.CR_AGENT_GH_REPO || '').trim()
   const token = (process.env.CR_AGENT_GH_TOKEN || '').trim()
   const assetName = (requestedAsset || process.env.CR_AGENT_GH_ASSET || 'PhotocopyAgent.exe').trim()
+  const tag = (releaseTag || '').trim()
   if (!repo || !token || !assetName) return null
 
+  const releaseEndpoint = tag
+    ? `https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`
+    : `https://api.github.com/repos/${repo}/releases/latest`
+
   try {
-    const relRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+    const relRes = await fetch(releaseEndpoint, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/vnd.github+json',

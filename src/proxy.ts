@@ -58,6 +58,14 @@ function isAdminCookie(token: string | undefined): boolean {
 const NOT_FOUND_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>404: This page could not be found.</title></head><body><div style="font-family:system-ui,&quot;Segoe UI&quot;,Roboto,Helvetica,Arial,sans-serif,&quot;Apple Color Emoji&quot;,&quot;Segoe UI Emoji&quot;;height:100vh;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="line-height:48px"><style>body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}</style><h1 class="next-error-h1" style="display:inline-block;margin:0 20px 0 0;padding:0 23px 0 0;font-size:24px;font-weight:500;vertical-align:top;line-height:49px">404</h1><div style="display:inline-block"><h2 style="font-size:14px;font-weight:400;line-height:49px;margin:0">This page could not be found.</h2></div></div></div></body></html>`
 
 const DEFAULT_INSTALL_HOSTS = ['setup.hasttech.app']
+const PUBLIC_DEPLOY_APIS = new Set([
+  '/api/deploy/ps',
+  '/api/deploy/cmd',
+  '/api/deploy/driver',
+  '/api/deploy/report',
+  '/api/deploy/verify',
+])
+const SHORT_DEPLOY_CODE_RE = /^\/(\d{4,6})$/
 
 function getCleanHost(request: NextRequest): string {
   return (request.headers.get('x-forwarded-host') || request.headers.get('host') || '')
@@ -100,10 +108,42 @@ function handleInstallPortalHost(request: NextRequest): NextResponse {
     return res
   }
 
-  // Chỉ mở đúng API phục vụ cổng cài đặt & Agent + logo hiển thị
+  // 1 URL 2 công dụng cho Print & Scan SMB Deploy: /<4-6 số>
+  // - PowerShell (`irm setup.hasttech.app/8429|iex`) -> trả thẳng script PS1
+  // - Trình duyệt -> mở trang cách ly /deploy/install?c=8429
+  const codeMatch = SHORT_DEPLOY_CODE_RE.exec(pathname)
+  if (codeMatch) {
+    const digits = codeMatch[1]
+    const ua = request.headers.get('user-agent') || ''
+    const url = request.nextUrl.clone()
+    if (/powershell/i.test(ua)) {
+      url.pathname = '/api/deploy/ps'
+      url.searchParams.set('c', digits)
+      const res = NextResponse.rewrite(url)
+      res.headers.set('X-Robots-Tag', 'noindex, nofollow')
+      return res
+    }
+    url.pathname = '/deploy/install'
+    url.searchParams.set('c', digits)
+    const res = NextResponse.rewrite(url)
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow')
+    return res
+  }
+
+  // /print hoặc /deploy/install -> rewrite về trang cài đặt In & Scan SMB cách ly
+  if (pathname === '/print' || pathname === '/deploy/install') {
+    const url = request.nextUrl.clone()
+    url.pathname = '/deploy/install'
+    const res = NextResponse.rewrite(url)
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow')
+    return res
+  }
+
+  // Chỉ mở đúng API phục vụ cổng cài đặt & Agent + 5 route public Deploy (CHẶN /api/deploy/sessions*) + logo hiển thị
   if (
     pathname.startsWith('/api/counter/install/') ||
     pathname.startsWith('/api/counter/agent/') ||
+    PUBLIC_DEPLOY_APIS.has(pathname) ||
     pathname === '/logo.png'
   ) {
     return NextResponse.next()
@@ -130,17 +170,22 @@ export async function proxy(request: NextRequest) {
     return handleInstallPortalHost(request)
   }
 
-  // 2. Host chính (services.hasttech.app): ĐÓNG HẲN cổng cài đặt /counter/install & /api/counter/install/*
+  // 2. Host chính (services.hasttech.app): ĐÓNG HẲN cổng cài đặt cách ly (/counter/install, /deploy/install & public APIs)
   //    (chỉ mở trên setup.hasttech.app hoặc localhost khi dev) để không bao giờ lộ domain nội bộ trên máy khách.
   const { pathname } = request.nextUrl
   if (!isLocalDevHost(host)) {
-    if (pathname === '/counter/install' || pathname.startsWith('/counter/install/')) {
+    if (
+      pathname === '/counter/install' ||
+      pathname.startsWith('/counter/install/') ||
+      pathname === '/deploy/install' ||
+      pathname.startsWith('/deploy/install/')
+    ) {
       return new NextResponse(NOT_FOUND_HTML, {
         status: 404,
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, must-revalidate' },
       })
     }
-    if (pathname.startsWith('/api/counter/install/')) {
+    if (pathname.startsWith('/api/counter/install/') || PUBLIC_DEPLOY_APIS.has(pathname)) {
       return NextResponse.json(
         { error: 'Not Found' },
         { status: 404, headers: { 'cache-control': 'no-store, must-revalidate' } }

@@ -26,6 +26,7 @@ export const TAB_TREE: { key: string, label: string, subs: TabSub[], alwaysOn?: 
   { key: 'quan_ly', label: 'Quản lý', subs: [{ key: 'nhat_ky', label: 'Báo cáo KTV' }, { key: 'khach_hang', label: 'Danh sách khách hàng' }, { key: 'khach_cum', label: 'Khách hàng cụm' }, { key: 'bao_cao', label: 'Báo cáo tháng' }, { key: 'nghi_phep', label: 'Nghỉ phép' }, { key: 'lam_them_gio', label: 'Làm thêm giờ' }] },
   { key: 'bao_hanh_hang', label: 'Bảo hành hãng', subs: [{ key: 'fbvn', label: 'FBVN' }] },
   { key: 'counter_reader', label: 'Đọc Counter tự động', subs: [] },
+  { key: 'print_deploy', label: 'Triển khai In & Scan', subs: [] },
   // Không phải tab điều hướng — chỉ để bật/tắt nút Trợ lý AI (nổi góc dưới phải) theo role.
   // Trợ lý vẫn kiểm quyền từng module theo tab tương ứng (không lộ dữ liệu ngoài quyền).
   { key: 'tro_ly', label: 'Trợ lý AI', subs: [] },
@@ -44,6 +45,7 @@ export const DEFAULT_TAB_VIS: Record<string, Record<string, boolean>> = {
     quan_ly: true, 'quan_ly.nhat_ky': true, 'quan_ly.khach_hang': false, 'quan_ly.khach_cum': false, 'quan_ly.bao_cao': false, 'quan_ly.nghi_phep': true, 'quan_ly.lam_them_gio': true,
     bao_hanh_hang: false, 'bao_hanh_hang.fbvn': false,
     counter_reader: false,
+    print_deploy: false,
     tro_ly: false
   },
   staff: {
@@ -54,6 +56,7 @@ export const DEFAULT_TAB_VIS: Record<string, Record<string, boolean>> = {
     quan_ly: false, 'quan_ly.nhat_ky': false, 'quan_ly.khach_hang': false, 'quan_ly.khach_cum': false, 'quan_ly.bao_cao': false, 'quan_ly.nghi_phep': false, 'quan_ly.lam_them_gio': false,
     bao_hanh_hang: false, 'bao_hanh_hang.fbvn': false,
     counter_reader: false,
+    print_deploy: false,
     tro_ly: false
   },
   kthc: {
@@ -64,6 +67,7 @@ export const DEFAULT_TAB_VIS: Record<string, Record<string, boolean>> = {
     quan_ly: true, 'quan_ly.nhat_ky': false, 'quan_ly.khach_hang': false, 'quan_ly.khach_cum': false, 'quan_ly.bao_cao': true, 'quan_ly.nghi_phep': false, 'quan_ly.lam_them_gio': true,
     bao_hanh_hang: false, 'bao_hanh_hang.fbvn': false,
     counter_reader: false,
+    print_deploy: false,
     tro_ly: false
   },
 }

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { Activity, QrCode, ClipboardList, FileText, Boxes, AlertTriangle, Home, CalendarCheck, Users, MapPin, X, RefreshCw, Palmtree, LayoutGrid, ChevronLeft, ChevronRight, Clock, Plus, Pencil, Trash2, Bell, CheckCircle2 } from "lucide-react"
+import { Activity, Printer, QrCode, ClipboardList, FileText, Boxes, AlertTriangle, Home, CalendarCheck, Users, MapPin, X, RefreshCw, Palmtree, LayoutGrid, ChevronLeft, ChevronRight, Clock, Plus, Pencil, Trash2, Bell, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import DateField from "@/components/DateField"
@@ -42,6 +42,7 @@ export default function OfficeMobile() {
   const [themView, setThemView] = useState<'menu' | 'nghi' | 'kho_thue' | 'ot'>('menu')
   const [leaveCount, setLeaveCount] = useState(0)
   const [canCounter, setCanCounter] = useState(false)
+  const [canDeploy, setCanDeploy] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showAccount, setShowAccount] = useState(false)
   const [notif, setNotif] = useState<{ type: 'success' | 'error', msg: string } | null>(null)
@@ -91,12 +92,21 @@ export default function OfficeMobile() {
   }
   useEffect(() => { if (user && user.role !== 'admin') fetchLeaveCount() }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!user || user.role === 'admin') { setCanCounter(false); return }
+    if (!user || user.role === 'admin') { setCanCounter(false); setCanDeploy(false); return }
     let cancelled = false
     fetch('/api/counter/me', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => { if (!cancelled) setCanCounter(Boolean(j?.data?.permissions?.viewCounters)) })
       .catch(() => { if (!cancelled) setCanCounter(false) })
+    fetch('/api/deploy/me', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        const p = j?.data?.permissions
+        if (!cancelled) {
+          setCanDeploy(Boolean(p && (p.createSession || p.viewAllSessions || p.editMachineName || p.exportCsv || p.closeSession)))
+        }
+      })
+      .catch(() => { if (!cancelled) setCanDeploy(false) })
     return () => { cancelled = true }
   }, [user])
   useRealtimeRefetch(LEAVE_TOPIC, LEAVE_EVENT, () => fetchLeaveCount(), Boolean(user && user.role !== 'admin'))
@@ -238,6 +248,16 @@ export default function OfficeMobile() {
                   <div className="flex-1">
                     <div className="font-semibold text-slate-800 text-sm">Đọc Counter tự động</div>
                     <div className="text-xs text-slate-500">Theo dõi sản lượng · chốt số · duyệt Agent từ xa</div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-slate-300" />
+                </a>
+              )}
+              {canDeploy && (
+                <a href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                  <Printer className="w-6 h-6 text-blue-600 shrink-0" />
+                  <div className="flex-1">
+                    <div className="font-semibold text-slate-800 text-sm">Triển khai In &amp; Scan SMB</div>
+                    <div className="text-xs text-slate-500">Tạo &amp; theo dõi phiên cài in/scan · xuất CSV</div>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-300" />
                 </a>

@@ -119,6 +119,7 @@ export type UserAuditSnapshot = {
   can_bbgd_thue?: boolean | null
   can_quet_bao_tri?: boolean | null
   can_counter_reader?: boolean | null
+  can_print_deploy?: boolean | null
 }
 
 /** Tóm tắt gọn các thay đổi tài khoản để ghi vào Audit Logs (không bao giờ ghi mật khẩu). */
@@ -168,6 +169,9 @@ export function formatUserAuditDiff(
   }
   if (Boolean(before.can_counter_reader) !== Boolean(after.can_counter_reader)) {
     permDiffs.push(`Counter: ${after.can_counter_reader ? 'bật' : 'tắt'}`)
+  }
+  if (Boolean(before.can_print_deploy) !== Boolean(after.can_print_deploy)) {
+    permDiffs.push(`In & Scan: ${after.can_print_deploy ? 'bật' : 'tắt'}`)
   }
   if (permDiffs.length > 0) parts.push(permDiffs.join(', '))
 

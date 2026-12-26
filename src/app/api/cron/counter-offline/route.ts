@@ -22,6 +22,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    // Dọn cứng các phiên Print & Scan SMB tạm đã hết hạn (Zero-Retention, không thêm slot cron Vercel)
+    await supabaseAdmin.from('soct_pd_sessions').delete().lt('expires_at', new Date().toISOString())
+
     if (await isBaoTri()) {
       return NextResponse.json({ message: 'Hệ thống đang bảo trì — bỏ qua' })
     }

@@ -21,6 +21,14 @@ export type V2Child = {
   // Mục GỘP nhiều tab con (vd Khách hàng = Điểm máy + Khách cụm): hiện/cho vào nếu BẤT KỲ
   // key con nào trong danh sách được phép (mỗi key dạng tên con dưới permParent).
   permAnyOf?: string[]
+  // Nếu set: kiểm trực tiếp quyền tab cha `permParent` (không phải sub) — dùng cho mục con độc lập trong nhóm gom (vd Tech Tools).
+  permTopLevel?: boolean
+  // Nếu set: mở URL này trong tab trình duyệt mới (target="_blank"), giữ nguyên giao diện độc lập.
+  newTabHref?: string
+  // Tô màu nhấn nhẹ cho mục con (emerald = Counter Reader, blue = Print Deploy).
+  tone?: 'emerald' | 'blue' | 'rose'
+  // Ẩn hẳn với các role bị loại (vd staff không bao giờ thấy Triển khai In & Scan).
+  excludeRoles?: string[]
 }
 
 export type V2Parent = {
@@ -40,6 +48,8 @@ export type V2Parent = {
   // mục "mượn lại" trang của cụm khác cho 1 role riêng (vd kthc xem Đặt hàng) mà không muốn
   // đẻ menu trùng cho admin. Khi set: bỏ qua gate tab_visibility, chỉ xét role nằm trong list.
   onlyRoles?: string[]
+  // Nếu set: nhóm tự hiển thị khi có ít nhất 1 mục con được phép (không cần key riêng ở tabs.ts, bảo toàn quyền cũ).
+  autoVisible?: boolean
   // Nếu set: mở URL này trong tab trình duyệt mới (target="_blank"), giữ nguyên giao diện độc lập.
   newTabHref?: string
 }
@@ -115,9 +125,13 @@ export const V2_NAV: V2Parent[] = [
     ],
   },
   {
-    // Đọc Counter tự động (Konica Minolta / Fujifilm / Epson): mở tab mới để giữ nguyên không gian full-width.
-    slug: 'counter-reader', label: 'Đọc Counter tự động', icon: 'activity', permKey: 'counter_reader', leaf: true, tone: 'emerald', newTabHref: '/counter/counters',
-    children: [],
+    // Nhóm Tech Tools: gom các công cụ kỹ thuật mở tab mới (giữ nguyên key quyền counter_reader cũ trong DB).
+    // autoVisible = chỉ hiện khi có ít nhất 1 công cụ bên trong được phép.
+    slug: 'tech-tools', label: 'Tech Tools', icon: 'wrench', permKey: 'tech_tools', autoVisible: true,
+    children: [
+      { slug: 'counter-reader', label: 'Đọc Counter tự động', permParent: 'counter_reader', permTopLevel: true, newTabHref: '/counter/counters', tone: 'emerald' },
+      { slug: 'print-deploy', label: 'Triển khai In & Scan', permParent: 'print_deploy', permTopLevel: true, newTabHref: '/deploy', tone: 'blue', excludeRoles: ['staff', 'kthc', 'kinh_doanh'] },
+    ],
   },
   {
     // Hệ thống: tab con KHÔNG khai trong tabs.ts — gate theo role ở trang (đa phần admin-only;
@@ -211,7 +225,9 @@ export const V2_PERM_ROWS: V2PermRow[] = [
   { label: 'Bảo hành hãng', key: 'bao_hanh_hang', level: 1 },
   { label: 'FBVN', key: 'bao_hanh_hang.fbvn', level: 2, deps: ['bao_hanh_hang'] },
 
-  { label: 'Đọc Counter tự động', key: 'counter_reader', level: 1 },
+  { label: 'Tech Tools', level: 1 },
+  { label: 'Đọc Counter tự động', key: 'counter_reader', level: 2 },
+  { label: 'Triển khai In & Scan', key: 'print_deploy', level: 2 },
 
   { label: 'Trợ lý AI', key: 'tro_ly', level: 1 },
 ]

@@ -21,6 +21,7 @@ import {
   Square,
   Users,
   Wallet,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -55,6 +56,8 @@ function parentVisible(p: V2Parent, g: Gate): boolean {
 // Role có được xem 1 MỤC CON (nav child)? Dùng CHUNG cho sidebar (ẩn) và route guard (chặn link).
 function childAllowed(c: V2Child, g: Gate): boolean {
   if (c.adminOnly && !g.isAdmin) return false
+  if (c.excludeRoles && c.excludeRoles.includes(g.role)) return false
+  if (c.permTopLevel) return g.tabVisible(c.permParent)
   if (c.permAnyOf) return c.permAnyOf.some(k => g.subVisible(c.permParent, k))
   if (c.permSub) return g.subVisible(c.permParent, c.permSub)
   return true
@@ -67,7 +70,7 @@ function canAccessRoute(parentSlug: string | undefined, childSlug: string | unde
   if (!p) return true // route lạ → để Next trả 404, không chặn ở đây
   if (p.onlyRoles) return p.onlyRoles.includes(g.role) // mục riêng role (vd kthc) → không xét tab
   if (p.leaf) return p.permSub ? g.subVisible(p.permKey, p.permSub) : g.tabVisible(p.permKey)
-  if (!g.tabVisible(p.permKey)) return false
+  if (!p.autoVisible && !g.tabVisible(p.permKey)) return false
   if (!childSlug) return true // vào thẳng trang cha (hiếm) → cho qua, sidebar sẽ dẫn tới con hợp lệ
   const c = p.children.find(x => x.slug === childSlug)
   if (!c) return true // con lạ → 404 tự nhiên
@@ -88,6 +91,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   users: Users,
   'shield-check': ShieldCheck,
   settings: Settings,
+  wrench: Wrench,
 }
 
 function iconOf(name: string): LucideIcon {
@@ -118,6 +122,7 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
       }))
       .filter(({ p, kids }) => {
         if (p.onlyRoles || p.leaf) return parentVisible(p, gate)
+        if (p.autoVisible) return kids.length > 0
         return tabVisible(p.permKey) && kids.length > 0
       })
   }, [tabVisible, subVisible, isAdmin, role])
@@ -192,6 +197,7 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
           const isActive = p.slug === parent
           const isExpanded = expanded.has(p.slug)
           const Ic = iconOf(p.icon)
+          const allKidsNewTab = !p.leaf && kids.length > 0 && kids.every(c => Boolean(c.newTabHref))
           const headHref = p.leaf ? `${V2_BASE}/${p.slug}` : `${V2_BASE}/${p.slug}/${(kids[0] || p.children[0]).slug}`
           // Tổng badge các mục con — hiện trên tab CHA khi nhóm đang THU GỌN, để không mất tín hiệu.
           // Cha "lá" (vd Kanban): badge riêng theo key permKey.permSub, hiện cả khi đang mở (không có con).
@@ -220,6 +226,15 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
                     <span className="flex-1 truncate">{p.label}</span>
                     <ExternalLink className={cn('w-3.5 h-3.5 shrink-0', p.tone === 'emerald' ? 'text-emerald-400' : 'text-slate-400')} />
                   </a>
+                ) : allKidsNewTab ? (
+                  <button
+                    type="button"
+                    onClick={() => toggle(p.slug)}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-md t1 font-semibold flex-1 min-w-0 text-left text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <Ic className={cn('w-4 h-4 shrink-0', isExpanded ? 'text-blue-600' : 'text-slate-400')} />
+                    <span className="flex-1 truncate">{p.label}</span>
+                  </button>
                 ) : (
                   <Link
                     href={headHref}
@@ -246,6 +261,38 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
                   {kids.map(c => {
                     const active = c.slug === child
                     const bk = childBadgeKey(c)
+                    if (c.newTabHref) {
+                      return (
+                        <a
+                          key={c.slug}
+                          href={c.newTabHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`${c.label} (mở tab mới)`}
+                          className={cn(
+                            'flex items-center gap-2 px-2.5 py-1.5 rounded-md t1 cursor-pointer font-medium',
+                            c.tone === 'emerald'
+                              ? 'text-emerald-700 hover:bg-emerald-50'
+                              : c.tone === 'blue'
+                                ? 'text-blue-700 hover:bg-blue-50'
+                                : 'text-slate-600 hover:bg-slate-100'
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'w-1.5 h-1.5 rounded-full shrink-0',
+                              c.tone === 'emerald'
+                                ? 'bg-emerald-500'
+                                : c.tone === 'blue'
+                                  ? 'bg-blue-500'
+                                  : 'bg-slate-300'
+                            )}
+                          />
+                          <span className="flex-1 truncate">{c.label}</span>
+                          <ExternalLink className={cn('w-3 h-3 shrink-0', c.tone === 'emerald' ? 'text-emerald-400' : c.tone === 'blue' ? 'text-blue-400' : 'text-slate-400')} />
+                        </a>
+                      )
+                    }
                     return (
                       <Link
                         key={c.slug}

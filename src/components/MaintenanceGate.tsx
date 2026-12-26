@@ -46,6 +46,7 @@ export default function MaintenanceGate() {
     // Không gọi /api/status nội bộ trên trang cài Agent độc lập ở máy khách hàng
     if (
       window.location.pathname.startsWith('/counter/install') ||
+      window.location.pathname.startsWith('/deploy/install') ||
       window.location.hostname.toLowerCase() === 'setup.hasttech.app'
     ) {
       return

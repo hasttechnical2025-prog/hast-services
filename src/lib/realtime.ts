@@ -27,6 +27,8 @@ export const CSKH_TOPIC = 'soct_cskh'
 export const PHIEUDENGHI_TOPIC = 'soct_phieudenghi'
 // Counter Reader — cập nhật realtime khi KTV cài đặt, Agent đẩy counter/heartbeat đầu tiên, hoặc Office thao tác.
 export const COUNTER_TOPIC = 'soct_counter'
+// Print & Scan SMB Deploy — cập nhật realtime khi PC khách hoàn tất cài đặt, sửa tên hoặc đóng phiên.
+export const DEPLOY_TOPIC = 'soct_deploy'
 export const DATA_EVENT = 'changed'
 
 async function broadcast(topic: string, event: string): Promise<void> {
@@ -105,4 +107,8 @@ export function broadcastPhieuDeNghiChanged(): Promise<void> {
 
 export function broadcastCounterChanged(): Promise<void> {
   return broadcast(COUNTER_TOPIC, DATA_EVENT)
+}
+
+export function broadcastDeployChanged(): Promise<void> {
+  return broadcast(DEPLOY_TOPIC, DATA_EVENT)
 }

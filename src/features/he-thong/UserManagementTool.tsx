@@ -49,6 +49,7 @@ export type UserRow = {
   can_bbgd_thue?: boolean | null
   can_quet_bao_tri?: boolean | null
   can_counter_reader?: boolean | null
+  can_print_deploy?: boolean | null
 }
 
 type FormState = {
@@ -64,6 +65,7 @@ type FormState = {
   can_bbgd_thue: boolean
   can_quet_bao_tri: boolean
   can_counter_reader: boolean
+  can_print_deploy: boolean
 }
 
 type QrModalState = {
@@ -86,6 +88,7 @@ const EMPTY_FORM: FormState = {
   can_bbgd_thue: false,
   can_quet_bao_tri: true,
   can_counter_reader: false,
+  can_print_deploy: false,
 }
 
 type UserSortCol =
@@ -97,6 +100,7 @@ type UserSortCol =
   | 'can_bbgd_thue'
   | 'can_tra_kho'
   | 'can_counter_reader'
+  | 'can_print_deploy'
   | 'telegram'
   | 'active'
 
@@ -133,6 +137,7 @@ function normalizeUserFormForDirty(f: FormState) {
     can_bbgd_thue: f.role === 'ktv' ? Boolean(f.can_bbgd_thue) : false,
     can_quet_bao_tri: f.role === 'ktv' ? Boolean(f.can_quet_bao_tri) : true,
     can_counter_reader: f.role === 'ktv' ? Boolean(f.can_counter_reader) : false,
+    can_print_deploy: f.role === 'ktv' ? Boolean(f.can_print_deploy) : false,
   }
 }
 
@@ -208,6 +213,8 @@ export function UserManagementTool({
         cmp = ktvFlag(a, Boolean(a.can_tra_kho)) - ktvFlag(b, Boolean(b.can_tra_kho))
       else if (sortCol === 'can_counter_reader')
         cmp = ktvFlag(a, Boolean(a.can_counter_reader)) - ktvFlag(b, Boolean(b.can_counter_reader))
+      else if (sortCol === 'can_print_deploy')
+        cmp = ktvFlag(a, Boolean(a.can_print_deploy)) - ktvFlag(b, Boolean(b.can_print_deploy))
       else if (sortCol === 'telegram') cmp = (a.telegram_id ? 1 : 0) - (b.telegram_id ? 1 : 0)
       else cmp = (a.is_active !== false ? 1 : 0) - (b.is_active !== false ? 1 : 0)
       if (cmp === 0) cmp = compareVi(a.full_name || '', b.full_name || '')
@@ -411,6 +418,7 @@ export function UserManagementTool({
       can_bbgd_thue: Boolean(u.can_bbgd_thue),
       can_quet_bao_tri: u.can_quet_bao_tri !== false,
       can_counter_reader: Boolean(u.can_counter_reader),
+      can_print_deploy: Boolean(u.can_print_deploy),
     }
     setFormData(initial)
     editDirty.setBaseline(initial)
@@ -590,7 +598,7 @@ export function UserManagementTool({
                   </th>
                 ))}
                 <th
-                  colSpan={4}
+                  colSpan={5}
                   className="px-3 py-1.5 text-center font-semibold text-blue-700 bg-blue-50/55 border-x border-slate-200 whitespace-nowrap"
                 >
                   Quyền KTV
@@ -623,7 +631,8 @@ export function UserManagementTool({
                     ['can_quet_bao_tri', 'Quét BT', 'border-l border-slate-200'],
                     ['can_bbgd_thue', 'BBGĐ thuê', ''],
                     ['can_tra_kho', 'Tra kho', ''],
-                    ['can_counter_reader', 'Counter', 'border-r border-slate-200'],
+                    ['can_counter_reader', 'Counter', ''],
+                    ['can_print_deploy', 'In & Scan', 'border-r border-slate-200'],
                   ] as const
                 ).map(([k, lbl, borderCls]) => (
                   <th
@@ -642,7 +651,7 @@ export function UserManagementTool({
             <tbody className="divide-y divide-slate-100">
               {paged.pageItems.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-10 text-center text-sm text-slate-400">
+                  <td colSpan={12} className="px-4 py-10 text-center text-sm text-slate-400">
                     {hasFilters ? 'Không tìm thấy tài khoản khớp bộ lọc.' : 'Chưa có tài khoản nào.'}
                   </td>
                 </tr>
@@ -719,7 +728,8 @@ export function UserManagementTool({
                       {renderPermCell(u.can_quet_bao_tri !== false, 'Quét sổ bảo trì trên /ktv', 'border-l border-slate-100')}
                       {renderPermCell(Boolean(u.can_bbgd_thue), 'Lập biên bản giám định máy thuê trên /ktv')}
                       {renderPermCell(Boolean(u.can_tra_kho), 'Tra cứu hàng hóa trên /ktv')}
-                      {renderPermCell(Boolean(u.can_counter_reader), 'Cài Agent & Đọc Counter trên /ktv', 'border-r border-slate-100')}
+                      {renderPermCell(Boolean(u.can_counter_reader), 'Cài Agent & Đọc Counter trên /ktv')}
+                      {renderPermCell(Boolean(u.can_print_deploy), 'Triển khai In & Scan SMB (/deploy)', 'border-r border-slate-100')}
                       <td className="px-3 py-2 text-center whitespace-nowrap">
                         {showTelegram ? (
                           u.telegram_id ? (
@@ -1080,6 +1090,15 @@ export function UserManagementTool({
                         className="w-4 h-4 accent-blue-600 shrink-0"
                       />
                       <span className="text-sm text-slate-700">Cài Agent &amp; Đọc Counter</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={formData.can_print_deploy}
+                        onChange={(e) => setFormData({ ...formData, can_print_deploy: e.target.checked })}
+                        className="w-4 h-4 accent-blue-600 shrink-0"
+                      />
+                      <span className="text-sm text-slate-700">Triển khai In &amp; Scan SMB</span>
                     </label>
                   </div>
                 </div>
