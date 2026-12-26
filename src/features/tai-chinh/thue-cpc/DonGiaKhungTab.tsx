@@ -6,7 +6,8 @@ import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
 import { usePaged, ListFrame, SearchInput, ClearFilters } from '@/ui'
 import { useConfirm } from '@/components/ConfirmDialog'
-import { PenSquare, Trash2, FileText, RefreshCw, Mail, MapPin, Plus, AlertCircle } from 'lucide-react'
+import { PenSquare, Trash2, FileText, RefreshCw, Mail, MapPin, Plus, AlertCircle, Loader2 } from 'lucide-react'
+import { isSameDirtyValue, normDirtyText } from '@/lib/dirty-state'
 import {
   Notify,
   KhachHangBillingRow,
@@ -575,7 +576,43 @@ function DonGiaModal({
   const [saving, setSaving] = useState(false)
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(p => ({ ...p, [k]: v }))
 
+  const normNum = (raw: string) => {
+    const s = raw.trim()
+    if (!s) return ''
+    const n = Number(s)
+    return Number.isFinite(n) ? n : s
+  }
+  const normalizeDonGia = (v: typeof f) => ({
+    nv_kinh_doanh: normDirtyText(v.nv_kinh_doanh),
+    phi_thue_thang: normNum(v.phi_thue_thang),
+    don_gia_bw: normNum(v.don_gia_bw),
+    don_gia_mau: normNum(v.don_gia_mau),
+    dinh_muc_mien_phi_bw: normNum(v.dinh_muc_mien_phi_bw),
+    dinh_muc_mien_phi_mau: normNum(v.dinh_muc_mien_phi_mau),
+    cam_ket_toi_thieu_bw: normNum(v.cam_ket_toi_thieu_bw),
+    cam_ket_toi_thieu_mau: normNum(v.cam_ket_toi_thieu_mau),
+    vat_thue_cpc: normNum(v.vat_thue_cpc),
+    trach_nhiem_ky_thuat: normDirtyText(v.trach_nhiem_ky_thuat),
+    ten_doi_tac_ky_thuat: normDirtyText(v.ten_doi_tac_ky_thuat),
+    ngay_chot_so: normDirtyText(v.ngay_chot_so),
+    chot_pick: normDirtyText(v.chot_pick),
+    kieu_ky: normDirtyText(v.kieu_ky),
+    ten_may_hd: normDirtyText(v.ten_may_hd),
+    vi_tri_dat_may: normDirtyText(v.vi_tri_dat_may),
+    nguoi_lien_he: normDirtyText(v.nguoi_lien_he),
+    email: normDirtyText(v.email),
+    ngay_lap_may: normDirtyText(v.ngay_lap_may),
+    ngay_het_han_hdbt: normDirtyText(v.ngay_het_han_hdbt),
+    id_hop_dong_khung: normDirtyText(v.id_hop_dong_khung),
+    serial: normDirtyText(v.serial),
+    may_mau: Boolean(v.may_mau),
+    counter_online: Boolean(v.counter_online),
+  })
+  const [initialSnap] = useState(() => normalizeDonGia(f))
+  const isDirty = !isSameDirtyValue(initialSnap, normalizeDonGia(f))
+
   const save = async () => {
+    if (!isDirty) return
     setSaving(true)
     try {
       const chot =
@@ -856,8 +893,9 @@ function DonGiaModal({
           <Button variant="outline" onClick={onClose} className="h-9">
             Hủy
           </Button>
-          <Button onClick={save} disabled={saving} className="h-9 bg-blue-600 hover:bg-blue-700">
-            {saving ? 'Đang lưu…' : 'Lưu'}
+          <Button onClick={save} disabled={saving || !isDirty} className="h-9 bg-blue-600 hover:bg-blue-700 gap-1.5">
+            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <span>{saving ? 'Đang lưu…' : 'Lưu'}</span>
           </Button>
         </div>
       </div>
@@ -891,7 +929,30 @@ function KhungModal({
   })
   const [saving, setSaving] = useState(false)
 
+  const normNum = (raw: string) => {
+    const s = raw.trim()
+    if (!s) return ''
+    const n = Number(s)
+    return Number.isFinite(n) ? n : s
+  }
+  const normalizeKhung = (v: typeof form) => ({
+    ten_hop_dong: normDirtyText(v.ten_hop_dong),
+    phi_co_ban: normNum(v.phi_co_ban),
+    vat_thue_cpc: normNum(v.vat_thue_cpc),
+    don_gia_bw: normNum(v.don_gia_bw),
+    don_gia_mau: normNum(v.don_gia_mau),
+    mien_phi_bw: normNum(v.mien_phi_bw),
+    mien_phi_mau: normNum(v.mien_phi_mau),
+    card_reader: normNum(v.card_reader),
+    ten_dv_thue_may: normDirtyText(v.ten_dv_thue_may),
+    ten_dv_dau_doc: normDirtyText(v.ten_dv_dau_doc),
+    ghi_chu: normDirtyText(v.ghi_chu),
+  })
+  const [initialKhungSnap] = useState(() => normalizeKhung(form))
+  const isKhungDirty = !khung || !isSameDirtyValue(initialKhungSnap, normalizeKhung(form))
+
   const save = async () => {
+    if (khung && !isKhungDirty) return
     if (!form.ten_hop_dong.trim()) {
       showNotification('error', 'Nhập tên hợp đồng khung')
       return
@@ -1001,8 +1062,9 @@ function KhungModal({
           <Button variant="outline" onClick={onClose} className="h-9">
             Hủy
           </Button>
-          <Button onClick={save} disabled={saving} className="h-9 bg-blue-600 hover:bg-blue-700">
-            {saving ? 'Đang lưu…' : khung ? 'Cập nhật' : 'Tạo hợp đồng'}
+          <Button onClick={save} disabled={saving || !isKhungDirty} className="h-9 bg-blue-600 hover:bg-blue-700 gap-1.5">
+            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <span>{saving ? 'Đang lưu…' : khung ? 'Cập nhật' : 'Tạo hợp đồng'}</span>
           </Button>
         </div>
       </div>

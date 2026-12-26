@@ -1,12 +1,13 @@
 'use client'
-import { useState, useEffect, useMemo, useCallback } from 'react'
-import { Plus, Trash2, RotateCcw, RefreshCw, AlertTriangle } from 'lucide-react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { Plus, Trash2, RotateCcw, RefreshCw, AlertTriangle, Check, Loader2, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { TAB_ROLES, DEFAULT_TAB_VIS } from '@/lib/tabs'
 import { V2_PERM_ROWS } from '@/lib/v2-nav'
+import { SAVED_FLASH_MS, getSaveButtonState } from '@/lib/dirty-state'
 import { parsePhuongTienList, PHUONG_TIEN_CFG_KEY, type PhuongTien } from '@/lib/km-rule'
 import {
   INT_CFG_RULES,
@@ -229,6 +230,8 @@ function CaiDatHeThongInner({
     serializeRaw(init.cfg, init.v2Roles, init.tabVis, init.phuongTien),
   )
   const [saving, setSaving] = useState(false)
+  const [justSaved, setJustSaved] = useState(false)
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const currentSnapshot = useMemo(
     () => serializeRaw(cfg, v2Roles, tabVis, phuongTien),
@@ -239,6 +242,24 @@ function CaiDatHeThongInner({
     [baseSnapshot, currentSnapshot],
   )
   const dirtyCount = Object.keys(dirtyMap).length
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (dirtyCount > 0 && justSaved) {
+      if (flashTimerRef.current) {
+        clearTimeout(flashTimerRef.current)
+        flashTimerRef.current = null
+      }
+      setJustSaved(false)
+    }
+  }, [dirtyCount, justSaved])
+
+  const saveState = getSaveButtonState({ isDirty: dirtyCount > 0, saving, justSaved })
 
   const tabDirty = useMemo(() => {
     const res = {} as Record<SettingTab, boolean>
@@ -434,6 +455,12 @@ function CaiDatHeThongInner({
           phien_ktv_ngay: validated.phien_ktv_ngay,
         }))
         setBaseSnapshot(validated)
+        if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+        setJustSaved(true)
+        flashTimerRef.current = setTimeout(() => {
+          flashTimerRef.current = null
+          setJustSaved(false)
+        }, SAVED_FLASH_MS)
         showNotification('success', `Đã lưu ${Object.keys(items).length} mục cài đặt hệ thống.`)
         onUpdateSuccess()
       } else {
@@ -834,8 +861,25 @@ function CaiDatHeThongInner({
               Hủy thay đổi
             </Button>
           )}
-          <Button onClick={save} disabled={saving || configEmpty || dirtyCount === 0} className="h-9">
-            {saving ? 'Đang lưu…' : 'Lưu cài đặt'}
+          <Button
+            onClick={save}
+            disabled={configEmpty || saveState !== 'dirty'}
+            className={`h-9 gap-1.5 ${
+              saveState === 'saved'
+                ? 'bg-emerald-600 hover:bg-emerald-600 text-white disabled:opacity-95'
+                : ''
+            }`}
+          >
+            {saveState === 'saving' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : saveState === 'saved' ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {saveState === 'saving' ? 'Đang lưu…' : saveState === 'saved' ? 'Đã lưu' : 'Lưu cài đặt'}
+            </span>
           </Button>
         </div>
       </div>

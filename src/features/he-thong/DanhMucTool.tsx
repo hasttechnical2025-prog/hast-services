@@ -392,7 +392,7 @@ export function DanhMucTool({
                               <Button
                                 type="button"
                                 onClick={saveEdit}
-                                disabled={rowBusy || !editVal.trim()}
+                                disabled={rowBusy || !editVal.trim() || editVal.trim() === it.gia_tri.trim()}
                                 className="h-8 text-xs px-3"
                               >
                                 Lưu

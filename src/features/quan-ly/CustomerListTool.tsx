@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect, useMemo, useDeferredValue, type ReactNode } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Users, Plus, ChevronUp, ChevronDown, PenSquare, MapPin, Printer, FileText, ExternalLink, Trash2 } from 'lucide-react'
+import { Users, Plus, ChevronUp, ChevronDown, PenSquare, MapPin, Printer, FileText, ExternalLink, Trash2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
@@ -9,7 +9,8 @@ import { ClusterCombobox } from '@/components/ClusterCombobox'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { hdbtStatus, hdExpiryBucket } from '@/lib/hd-status'
 import { LOAI_HD_BAO_TRI, fmtThang, moTaLichBaoTri, todayIsoVN } from '@/lib/bao-tri'
-import { usePaged, ListFrame, SearchInput, fmtDate, normVi } from '@/ui'
+import { usePaged, ListFrame, SearchInput, fmtDate, normVi, useDirtyState } from '@/ui'
+import { normDirtyText } from '@/lib/dirty-state'
 
 export interface CustomerClusterRef {
   ten_khach_hang?: string | null
@@ -94,6 +95,29 @@ const EMPTY_CUSTOMER: EditingCustomer = {
   soct_khach_cum: null,
 }
 
+function normalizeCustomerForDirty(c: EditingCustomer | null) {
+  if (!c) return null
+  const loai = normDirtyText(c.loai_hd)
+  const isBaoTri = LOAI_HD_BAO_TRI.includes(loai)
+  const kmRaw = normDirtyText(c.km_mac_dinh)
+  const kmNum = kmRaw === '' ? null : Number(kmRaw)
+  return {
+    ten_khach_hang: normDirtyText(c.ten_khach_hang),
+    ma_may: normDirtyText(c.ma_may),
+    serial: normDirtyText(c.serial),
+    dia_chi: normDirtyText(c.dia_chi),
+    vi_tri_dat_may: normDirtyText(c.vi_tri_dat_may),
+    model: normDirtyText(c.model),
+    hang: normDirtyText(c.hang),
+    loai_hd: loai,
+    ma_khach_cum: normDirtyText(c.ma_khach_cum),
+    ma_so_thue: normDirtyText(c.ma_so_thue),
+    email_ke_toan: normDirtyText(c.email_ke_toan),
+    km_mac_dinh: kmNum !== null && Number.isFinite(kmNum) ? kmNum : kmRaw,
+    ngay_het_han_hdbt: isBaoTri ? '' : normDirtyText(c.ngay_het_han_hdbt),
+  }
+}
+
 export function CustomerListTool({
   customers,
   loaiHdOptions,
@@ -129,6 +153,7 @@ export function CustomerListTool({
   const [editing, setEditing] = useState<EditingCustomer | null>(null)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const editDirty = useDirtyState(editing, { normalize: normalizeCustomerForDirty })
   // Đổi mã điểm máy có cascade (chuẩn hóa mã tạm -> mã chuẩn), admin-only
   const [renameModal, setRenameModal] = useState<{ old: string; val: string; busy: boolean; result: { tong_dong: number; chi_tiet: { bang: string; so_dong: number }[] } | null } | null>(null)
   const [highlightCust, setHighlightCust] = useState('')
@@ -262,10 +287,12 @@ export function CustomerListTool({
   const handleSave = async () => {
     if (!editing) return
     const isNew = !editing.id
+    if (!isNew && !editDirty.isDirty) return
     const id = await persistCustomer()
     if (!id) return
     showNotification('success', isNew ? 'Đã tạo khách hàng mới.' : 'Đã cập nhật khách hàng.')
     setEditing(null)
+    editDirty.setBaseline(null)
     onUpdateSuccess()
   }
 
@@ -284,6 +311,7 @@ export function CustomerListTool({
       if (res.ok) {
         setRenameModal({ old: renameModal.old, val: maMoi, busy: false, result: { tong_dong: j.data?.tong_dong ?? 0, chi_tiet: j.data?.chi_tiet ?? [] } })
         setEditing(prev => prev ? { ...prev, ma_may: maMoi } : prev)
+        if (editDirty.baseline) editDirty.setBaseline({ ...editDirty.baseline, ma_may: maMoi })
         onUpdateSuccess()
       } else {
         showNotification('error', j.error || 'Không đổi được mã điểm máy')
@@ -471,7 +499,13 @@ export function CustomerListTool({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Button onClick={() => setEditing({ ...EMPTY_CUSTOMER })} className="gap-1 bg-blue-600 hover:bg-blue-700 h-9 px-3 text-xs font-semibold whitespace-nowrap">
+            <Button
+              onClick={() => {
+                setEditing({ ...EMPTY_CUSTOMER })
+                editDirty.setBaseline(null)
+              }}
+              className="gap-1 bg-blue-600 hover:bg-blue-700 h-9 px-3 text-xs font-semibold whitespace-nowrap"
+            >
               <Plus className="w-4 h-4" /> Thêm mới
             </Button>
             {toolbarExtra && <div className="h-6 w-px bg-slate-200" />}
@@ -530,7 +564,16 @@ export function CustomerListTool({
                             </span>}
                   </td>}
                   {<td className="px-4 py-3 text-center">
-                    <button onClick={() => setEditing({ ...c, ngay_het_han_hdbt: c.ngay_het_han_hdbt || '' })} className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition"><PenSquare className="w-4 h-4" /></button>
+                    <button
+                      onClick={() => {
+                        const initial: EditingCustomer = { ...c, ngay_het_han_hdbt: c.ngay_het_han_hdbt || '' }
+                        setEditing(initial)
+                        editDirty.setBaseline(initial)
+                      }}
+                      className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 hover:bg-blue-100 rounded-md transition"
+                    >
+                      <PenSquare className="w-4 h-4" />
+                    </button>
                   </td>}
                 </tr>
               )
@@ -763,7 +806,14 @@ export function CustomerListTool({
               ) : <span />}
               <div className="flex items-center gap-2">
                 <Button variant="outline" onClick={() => setEditing(null)} disabled={saving || deleting}>Hủy</Button>
-                <Button onClick={handleSave} disabled={saving || deleting || !!dupCust || !!dupSerial}>{saving ? 'Đang lưu...' : (editing.id ? 'Lưu' : 'Tạo khách hàng')}</Button>
+                <Button
+                  onClick={handleSave}
+                  disabled={saving || deleting || !!dupCust || !!dupSerial || (Boolean(editing.id) && !editDirty.isDirty)}
+                  className="gap-1.5"
+                >
+                  {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{saving ? 'Đang lưu…' : (editing.id ? 'Lưu' : 'Tạo khách hàng')}</span>
+                </Button>
               </div>
             </div>
           </div>

@@ -12,8 +12,10 @@ import {
   ChevronUp,
   ChevronDown,
   Download,
+  Loader2,
 } from 'lucide-react'
-import { usePaged, ListFrame, SearchInput, ClearFilters, TableLoading, fmtDate, normVi } from '@/ui'
+import { usePaged, ListFrame, SearchInput, ClearFilters, TableLoading, fmtDate, normVi, useDirtyState } from '@/ui'
+import { normDirtyText } from '@/lib/dirty-state'
 import { exportRowsToExcel } from '@/lib/excel'
 
 // Kho máy thuê: danh sách biên bản giám định máy thuê/CPC lấy từ app Techbot (bảng
@@ -80,12 +82,34 @@ export default function KhoMayThueTool({
   const [saving, setSaving] = useState(false)
   const [vatTu, setVatTu] = useState<Record<string, string>>({})
 
+  const editDraft = useMemo(
+    () =>
+      editing
+        ? {
+            khach_hang: normDirtyText(editing.khach_hang),
+            dia_chi: normDirtyText(editing.dia_chi),
+            tinh_trang: normDirtyText(editing.tinh_trang),
+            counter: normDirtyText(editing.counter),
+            vat_tu: vatTu,
+          }
+        : null,
+    [editing, vatTu]
+  )
+  const editDirty = useDirtyState(editDraft)
+
   const openEdit = (r: Insp) => {
     const d = r.chi_tiet || {}
     const v: Record<string, string> = {}
     for (const [k] of VAT_TU_FIELDS) v[k] = String(d[k] ?? '')
     setVatTu(v)
     setEditing({ ...r })
+    editDirty.setBaseline({
+      khach_hang: normDirtyText(r.khach_hang),
+      dia_chi: normDirtyText(r.dia_chi),
+      tinh_trang: normDirtyText(r.tinh_trang),
+      counter: normDirtyText(r.counter),
+      vat_tu: { ...v },
+    })
   }
 
   const fetchList = useCallback(async () => {
@@ -224,7 +248,7 @@ export default function KhoMayThueTool({
   }
 
   const save = async () => {
-    if (!editing) return
+    if (!editing || !editDirty.isDirty) return
     setSaving(true)
     try {
       const res = await fetch('/api/admin/kho-may-thue', {
@@ -549,8 +573,9 @@ export default function KhoMayThueTool({
               <Button variant="outline" type="button" onClick={() => setEditing(null)} disabled={saving} className="h-8 text-xs">
                 Hủy
               </Button>
-              <Button type="button" onClick={save} disabled={saving} className="h-8 text-xs">
-                {saving ? 'Đang lưu…' : 'Lưu'}
+              <Button type="button" onClick={save} disabled={saving || !editDirty.isDirty} className="h-8 text-xs gap-1.5">
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{saving ? 'Đang lưu…' : 'Lưu'}</span>
               </Button>
             </div>
           </div>

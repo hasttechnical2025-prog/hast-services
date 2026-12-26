@@ -269,7 +269,7 @@ export function AliasTool({
                             <Button
                               type="button"
                               onClick={saveEdit}
-                              disabled={rowBusy || !editVal.trim()}
+                              disabled={rowBusy || !editVal.trim() || editVal.trim() === it.mo_rong.trim()}
                               className="h-8 text-xs px-3"
                             >
                               Lưu

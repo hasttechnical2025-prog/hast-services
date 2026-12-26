@@ -18,12 +18,14 @@ import {
   ChevronUp,
   ChevronDown,
   Check,
+  Loader2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { useSession } from '@/features/_shell/SessionProvider'
-import { usePaged, ListFrame, SearchInput, compareVi } from '@/ui'
+import { usePaged, ListFrame, SearchInput, compareVi, useDirtyState } from '@/ui'
+import { normDirtyText } from '@/lib/dirty-state'
 import {
   ROLE_LABELS,
   TELEGRAM_CAPABLE_ROLES,
@@ -119,6 +121,21 @@ function canUseTelegram(u: UserRow): boolean {
   return (TELEGRAM_CAPABLE_ROLES as readonly string[]).includes(u.role) || Boolean(u.telegram_id)
 }
 
+function normalizeUserFormForDirty(f: FormState) {
+  return {
+    full_name: normDirtyText(f.full_name),
+    username: normDirtyText(f.username),
+    password: f.password.trim(),
+    role: f.role,
+    kd_quan_ly: f.role === 'kinh_doanh' ? Boolean(f.kd_quan_ly) : false,
+    ma_cham_cong: f.role === 'ktv' ? normDirtyText(f.ma_cham_cong).toUpperCase() : '',
+    can_tra_kho: f.role === 'ktv' ? Boolean(f.can_tra_kho) : false,
+    can_bbgd_thue: f.role === 'ktv' ? Boolean(f.can_bbgd_thue) : false,
+    can_quet_bao_tri: f.role === 'ktv' ? Boolean(f.can_quet_bao_tri) : true,
+    can_counter_reader: f.role === 'ktv' ? Boolean(f.can_counter_reader) : false,
+  }
+}
+
 export function UserManagementTool({
   users,
   onUpdateSuccess,
@@ -145,6 +162,7 @@ export function UserManagementTool({
   const [formOpen, setFormOpen] = useState(false)
   const [showPw, setShowPw] = useState(false)
   const [loading, setLoading] = useState(false)
+  const editDirty = useDirtyState(formData, { normalize: normalizeUserFormForDirty })
 
   // Modal QR & hành động bất đồng bộ
   const [qrModal, setQrModal] = useState<QrModalState | null>(null)
@@ -214,6 +232,7 @@ export function UserManagementTool({
     setFormData(EMPTY_FORM)
     setIsEditing(false)
     setShowPw(false)
+    editDirty.setBaseline(null)
   }
   const openAdd = () => {
     resetForm()
@@ -379,7 +398,7 @@ export function UserManagementTool({
 
   const handleEdit = (u: UserRow) => {
     const validRole = (Object.keys(ROLE_LABELS).includes(u.role) ? u.role : 'ktv') as Role
-    setFormData({
+    const initial: FormState = {
       id: u.id,
       full_name: u.full_name,
       username: u.username || '',
@@ -392,7 +411,9 @@ export function UserManagementTool({
       can_bbgd_thue: Boolean(u.can_bbgd_thue),
       can_quet_bao_tri: u.can_quet_bao_tri !== false,
       can_counter_reader: Boolean(u.can_counter_reader),
-    })
+    }
+    setFormData(initial)
+    editDirty.setBaseline(initial)
     setIsEditing(true)
     setShowPw(false)
     setFormOpen(true)
@@ -400,6 +421,7 @@ export function UserManagementTool({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isEditing && !editDirty.isDirty) return
     const cleanName = formData.full_name.trim()
     if (!cleanName) {
       showNotification('error', 'Vui lòng nhập họ và tên.')
@@ -1067,8 +1089,9 @@ export function UserManagementTool({
                 <Button type="button" variant="outline" onClick={closeForm} className="h-9 text-xs">
                   Hủy
                 </Button>
-                <Button type="submit" disabled={loading} className="h-9 text-xs">
-                  {loading ? 'Đang lưu...' : isEditing ? 'Cập nhật tài khoản' : 'Tạo tài khoản mới'}
+                <Button type="submit" disabled={loading || (isEditing && !editDirty.isDirty)} className="h-9 text-xs gap-1.5">
+                  {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{loading ? 'Đang lưu…' : isEditing ? 'Cập nhật tài khoản' : 'Tạo tài khoản mới'}</span>
                 </Button>
               </div>
             </form>

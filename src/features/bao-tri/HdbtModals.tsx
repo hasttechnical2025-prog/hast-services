@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Printer, Plus, Trash2, X, PauseCircle, CalendarClock, RefreshCw, ChevronUp, ChevronDown } from 'lucide-react'
+import { Download, Printer, Plus, Trash2, X, PauseCircle, CalendarClock, RefreshCw, ChevronUp, ChevronDown, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import DateField from '@/components/DateField'
@@ -14,6 +14,7 @@ import {
   formatThangBaoTri, moTaLichBaoTri, monthsInRange, nextContractPeriod,
   parseThangBaoTri, periodFromSignDate, addDaysIso, todayIsoVN,
 } from '@/lib/bao-tri'
+import { isSameDirtyValue, normDirtyText } from '@/lib/dirty-state'
 import { fmtDate, normVi, SearchInput } from '@/ui'
 import {
   getContractName, unwrapKhach,
@@ -618,6 +619,35 @@ export function HdbtEditModal({
   const [editLichIdx, setEditLichIdx] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
 
+  const currentEditSnap = useMemo(
+    () => ({
+      maCum: normDirtyText(maCum),
+      loaiHd,
+      soHddv: normDirtyText(soHddv),
+      ngayKy: normDirtyText(ngayKy),
+      ngayBatDau: normDirtyText(ngayBatDau),
+      ngayKetThuc: normDirtyText(ngayKetThuc),
+      tamHoanTu: normDirtyText(tamHoanTu),
+      tamHoanDen: normDirtyText(tamHoanDen),
+      ghiChu: normDirtyText(ghiChu),
+      trangThai,
+      items: items.map((m) => ({
+        id_khach_hang: m.id_khach_hang,
+        ma_may: normDirtyText(m.ma_may),
+        thang_bao_tri: normDirtyText(m.thang_bao_tri),
+        bat_dau_tu_thang: normDirtyText(m.bat_dau_tu_thang),
+        tam_dung_tu_thang: normDirtyText(m.tam_dung_tu_thang),
+        tam_dung_den_thang: normDirtyText(m.tam_dung_den_thang),
+        ghi_chu_bao_tri: normDirtyText(m.ghi_chu_bao_tri),
+        don_gia_bt: m.don_gia_bt ?? null,
+        so_thang_bt: m.so_thang_bt ?? null,
+      })),
+    }),
+    [maCum, loaiHd, soHddv, ngayKy, ngayBatDau, ngayKetThuc, tamHoanTu, tamHoanDen, ghiChu, trangThai, items],
+  )
+  const [initialEditSnap] = useState(() => currentEditSnap)
+  const isEditDirty = mode !== 'edit' || !isSameDirtyValue(initialEditSnap, currentEditSnap)
+
   // Chuyển cách tính kỳ tái ký; tự điền lại Từ ngày / Đến hết ngày theo lựa chọn.
   const applyKyMode = (m: 'noi_tiep' | 'theo_ngay_ky') => {
     setKyMode(m)
@@ -1180,8 +1210,9 @@ export function HdbtEditModal({
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={onClose} disabled={saving} className="h-9 text-xs">Hủy</Button>
-            <Button onClick={handleSave} disabled={saving} className="h-9 px-4 text-xs">
-              {saving ? 'Đang lưu…' : mode === 'renew' ? 'Xác nhận tái ký' : mode === 'edit' ? 'Lưu hợp đồng' : 'Tạo hợp đồng'}
+            <Button onClick={handleSave} disabled={saving || !isEditDirty} className="h-9 px-4 text-xs gap-1.5">
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{saving ? 'Đang lưu…' : mode === 'renew' ? 'Xác nhận tái ký' : mode === 'edit' ? 'Lưu hợp đồng' : 'Tạo hợp đồng'}</span>
             </Button>
           </div>
         </div>

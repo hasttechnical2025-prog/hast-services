@@ -1,10 +1,11 @@
 'use client'
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { Users, Boxes, Plus, PenSquare, Trash2, X, FileSpreadsheet, ChevronUp, ChevronDown } from 'lucide-react'
+import { Users, Boxes, Plus, PenSquare, Trash2, X, FileSpreadsheet, ChevronUp, ChevronDown, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { BoxLoading, usePaged, ListFrame, SearchInput, normVi } from '@/ui'
+import { isDirtyValue, normDirtyText } from '@/lib/dirty-state'
 import type { CustomerItem } from './CustomerListTool'
 
 type MinvoiceField = 'ten' | 'dia_chi' | 'email' | 'mst' | 'qhns'
@@ -445,6 +446,27 @@ export function KhachCumTool({
   const dupEditCluster = sel && edMa.trim() && edMa.trim() !== sel.ma_khach_hang
     ? clusters.find(c => c.ma_khach_hang === edMa.trim())
     : null
+  const editClusterDirty = useMemo(() => {
+    if (!sel) return false
+    return isDirtyValue(
+      {
+        ma: normDirtyText(sel.ma_khach_hang),
+        ten: normDirtyText(sel.ten_khach_hang),
+        dc: normDirtyText(sel.dia_chi),
+        mst: normDirtyText(sel.ma_so_thue),
+        qhns: normDirtyText(sel.ma_qhns),
+        email: normDirtyText(sel.email_ke_toan),
+      },
+      {
+        ma: normDirtyText(edMa),
+        ten: normDirtyText(edTen),
+        dc: normDirtyText(edDc),
+        mst: normDirtyText(edMst),
+        qhns: normDirtyText(edQhns),
+        email: normDirtyText(edEmail),
+      },
+    )
+  }, [sel, edMa, edTen, edDc, edMst, edQhns, edEmail])
 
   const call = async (method: string, body?: Record<string, unknown>, qs = '') => {
     setWorking(true)
@@ -476,7 +498,8 @@ export function KhachCumTool({
   }
 
   const saveEdit = async () => {
-    if (!sel || !edTen.trim()) return showNotification('error', 'Tên không được để trống')
+    if (!sel || !editClusterDirty) return
+    if (!edTen.trim()) return showNotification('error', 'Tên không được để trống')
     const maMoi = edMa.trim()
     if (!maMoi) return showNotification('error', 'Mã khách hàng không được để trống')
     if (dupEditCluster) return showNotification('error', `Mã ${maMoi} đã dùng cho cụm: ${dupEditCluster.ten_khach_hang}`)
@@ -747,7 +770,10 @@ export function KhachCumTool({
               <Button variant="outline" onClick={() => delCluster(sel.ma_khach_hang)} className="h-9 text-xs gap-1.5 border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400"><Trash2 className="w-4 h-4" /> Xóa cụm</Button>
               <div className="flex items-center gap-2">
                 <Button variant="outline" onClick={() => setSelMa(null)} className="h-9 text-xs">Đóng</Button>
-                <Button onClick={saveEdit} disabled={working || !!dupEditCluster} className="h-9 text-xs">Lưu thông tin</Button>
+                <Button onClick={saveEdit} disabled={working || !!dupEditCluster || !editClusterDirty} className="h-9 text-xs gap-1.5">
+                  {working && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{working ? 'Đang lưu…' : 'Lưu thông tin'}</span>
+                </Button>
               </div>
             </div>
           </div>

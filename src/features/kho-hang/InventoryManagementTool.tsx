@@ -1,10 +1,11 @@
 'use client'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
-import { Package, Boxes, AlertTriangle, Trash2, ChevronUp, ChevronDown, ToggleLeft, ToggleRight, PenSquare, Plus, X } from 'lucide-react'
+import { Package, Boxes, AlertTriangle, Trash2, ChevronUp, ChevronDown, ToggleLeft, ToggleRight, PenSquare, Plus, X, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
-import { usePaged, ListFrame, StatCard, StatRow, SearchInput, ClearFilters, normVi } from '@/ui'
+import { usePaged, ListFrame, StatCard, StatRow, SearchInput, ClearFilters, normVi, useDirtyState } from '@/ui'
+import { normDirtyCodeList, normDirtyText } from '@/lib/dirty-state'
 
 type StockFilter = 'all' | 'in_stock' | 'low' | 'out' | 'negative' | 'committed' | 'cho_ve'
 
@@ -125,6 +126,20 @@ export function InventoryManagementTool({
   const hangOptions = dmOptions('hang', ['Konica', 'Fuji', 'Epson', 'Khác'])
   const [isEditing, setIsEditing] = useState(false)
   const [loading, setLoading] = useState(false)
+  const editDirty = useDirtyState(formData, {
+    normalize: (f) => {
+      const tonRaw = f.ton_kho.trim()
+      const tonNum = tonRaw === '' ? null : Number(tonRaw)
+      return {
+        ten_hang: normDirtyText(f.ten_hang),
+        model: normDirtyText(f.model),
+        hang: normDirtyText(f.hang),
+        ton_kho: tonNum !== null && Number.isFinite(tonNum) ? Math.trunc(tonNum) : tonRaw,
+        ngung_su_dung: Boolean(f.ngung_su_dung),
+        ma_thay_the: normDirtyCodeList(f.ma_thay_the, { lowerCase: true, sort: true }),
+      }
+    },
+  })
   const [highlightMH, setHighlightMH] = useState('')
   const pendingScrollRef = useRef('')
   const [formOpen, setFormOpen] = useState(false)
@@ -146,12 +161,13 @@ export function InventoryManagementTool({
   const resetForm = () => {
     setFormData({ ma_hang: '', ten_hang: '', model: '', hang: '', ton_kho: '0', ngung_su_dung: false, ma_thay_the: '' })
     setIsEditing(false)
+    editDirty.setBaseline(null)
   }
   const openAdd = () => { resetForm(); setFormOpen(true) }
   const closeForm = () => { resetForm(); setFormOpen(false) }
 
   const handleEdit = (item: KhoItem) => {
-    setFormData({
+    const initial = {
       ma_hang: item.ma_hang,
       ten_hang: item.ten_hang,
       model: item.model || '',
@@ -159,7 +175,9 @@ export function InventoryManagementTool({
       ton_kho: String(item.ton_kho ?? 0),
       ngung_su_dung: !!item.ngung_su_dung,
       ma_thay_the: item.ma_thay_the || '',
-    })
+    }
+    setFormData(initial)
+    editDirty.setBaseline(initial)
     setIsEditing(true)
     setHighlightMH(item.ma_hang)
     setFormOpen(true)
@@ -167,6 +185,7 @@ export function InventoryManagementTool({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isEditing && !editDirty.isDirty) return
     const tonParsed = parseInt(formData.ton_kho.trim(), 10)
     if (!Number.isFinite(tonParsed)) {
       showNotification('error', 'Số lượng tồn phải là số nguyên hợp lệ.')
@@ -536,7 +555,10 @@ export function InventoryManagementTool({
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <Button type="button" variant="outline" onClick={closeForm} className="h-9 text-xs">Hủy</Button>
-                <Button type="submit" disabled={loading} className="h-9 text-xs px-4">{loading ? 'Đang lưu…' : isEditing ? 'Cập nhật' : 'Thêm mới'}</Button>
+                <Button type="submit" disabled={loading || (isEditing && !editDirty.isDirty)} className="h-9 text-xs px-4 gap-1.5">
+                  {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{loading ? 'Đang lưu…' : isEditing ? 'Cập nhật' : 'Thêm mới'}</span>
+                </Button>
               </div>
             </form>
           </div>
