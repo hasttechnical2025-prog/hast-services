@@ -365,7 +365,14 @@ function CaiDatHeThongInner({
     }
   }
 
-  const resetUnsaved = () => {
+  const resetUnsaved = async () => {
+    if (dirtyCount > 0) {
+      const ok = await confirm(
+        `Hủy ${dirtyCount} mục thay đổi chưa lưu ở Cài đặt hệ thống?\n\nToàn bộ thông số sẽ quay về bản đang lưu trên máy chủ.`,
+        { confirmLabel: 'Hủy thay đổi', danger: true },
+      )
+      if (!ok) return
+    }
     const fresh = buildFormFromConfig(cauHinh)
     setCfg(fresh.cfg)
     setV2Roles(fresh.v2Roles)

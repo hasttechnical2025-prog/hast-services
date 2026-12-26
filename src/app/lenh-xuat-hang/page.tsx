@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/button"
 import DateField from "@/components/DateField"
 import { useConfirm } from "@/components/ConfirmDialog"
 import ThuTienPanel from "@/components/ThuTienPanel"
-import { MoneyInput, fmtMoneyDec, parseDecMoney } from "@/ui"
+import { Badge, ClearFilters, MoneyInput, SearchInput, compareVi, fmtMoneyDec, parseDecMoney, useDirtyState } from "@/ui"
+import { normDirtyText } from "@/lib/dirty-state"
 import { INVOICE_MAX_DECIMALS, roundDec } from "@/lib/invoice-math"
 import { supabase } from "@/lib/supabase"
-import { Plus, FileText, PenSquare, Trash2, X, Save, RefreshCw, LogOut, Package, Boxes, Send, List, LayoutGrid, Clock, FileDown, Users, KeyRound, Monitor, Search, Download, ChevronUp, ChevronDown } from "lucide-react"
+import { Plus, FileText, PenSquare, Trash2, X, Save, RefreshCw, LogOut, Package, Boxes, Send, List, LayoutGrid, Clock, FileDown, Users, KeyRound, Monitor, Download, ChevronUp, ChevronDown, Loader2 } from "lucide-react"
 
 // Bỏ dấu + gộp khoảng trắng + lowercase (tìm kiếm kiểu Google: không dấu, không phân biệt hoa/thường).
 const norm = (s: any) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/\s+/g, ' ').trim()
@@ -130,6 +131,18 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
   const [busy, setBusy] = useState(false)
   const emptyF = { ma_hang: '', ten_hang: '', dvt: 'Cái', don_gia_niem_yet: '', hang: '' }
   const [f, setF] = useState(emptyF)
+  const normCatalogSnap = (v: typeof emptyF) => {
+    const rawGia = normDirtyText(v.don_gia_niem_yet)
+    const parsedGia = rawGia ? parseDecMoney(rawGia) : 0
+    return {
+      ma_hang: normDirtyText(v.ma_hang).toUpperCase(),
+      ten_hang: normDirtyText(v.ten_hang),
+      dvt: normDirtyText(v.dvt) || 'Cái',
+      don_gia_niem_yet: parsedGia != null && Number.isFinite(parsedGia) ? roundDec(parsedGia, INVOICE_MAX_DECIMALS) : rawGia,
+      hang: normDirtyText(v.hang),
+    }
+  }
+  const editDirty = useDirtyState(f, { normalize: normCatalogSnap })
   // Nhập hàng loạt (dán từ Excel) — có bước KIỂM TRA trước khi nhập
   const [bulkOpen, setBulkOpen] = useState(false)
   const [bulkText, setBulkText] = useState('')
@@ -165,8 +178,13 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
       <span className={`inline-flex items-center gap-1 ${extra.includes('text-right') ? 'justify-end' : extra.includes('text-center') ? 'justify-center' : ''}`}>{label}{sortField === field && (sortAsc ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}</span>
     </th>
   )
-  const reset = () => { setF(emptyF); setEditing(false) }
-  const pick = (c: HangHoa) => { setEditing(true); setF({ ma_hang: c.ma_hang, ten_hang: c.ten_hang, dvt: c.dvt || 'Cái', don_gia_niem_yet: c.don_gia_niem_yet != null ? String(c.don_gia_niem_yet) : '', hang: c.hang || '' }) }
+  const reset = () => { setF(emptyF); setEditing(false); editDirty.setBaseline(null) }
+  const pick = (c: HangHoa) => {
+    const initial = { ma_hang: c.ma_hang, ten_hang: c.ten_hang, dvt: c.dvt || 'Cái', don_gia_niem_yet: c.don_gia_niem_yet != null ? String(c.don_gia_niem_yet) : '', hang: c.hang || '' }
+    setEditing(true)
+    setF(initial)
+    editDirty.setBaseline(initial)
+  }
 
   // Bóc tách dòng dán: "Mã ⇥ Tên ⇥ ĐVT ⇥ Đơn giá" (tab, hoặc nhiều dấu cách/; , ) + gắn trạng thái.
   const parseRows = (text: string): PRow[] => {
@@ -204,6 +222,7 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
     } catch { notify('error', 'Lỗi kết nối') } finally { setImporting(false) }
   }
   const save = async () => {
+    if (editing && !editDirty.isDirty) return
     if (!f.ma_hang.trim()) { notify('error', 'Nhập mã hàng'); return }
     if (!f.ten_hang.trim()) { notify('error', 'Nhập tên hàng'); return }
     setBusy(true)
@@ -256,10 +275,10 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
                     const er = preview.filter(r => r.status === 'err').length
                     return (
                       <div className="space-y-1.5">
-                        <div className="flex flex-wrap gap-2 text-[11px]">
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">Mới hợp lệ: {ok}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold">Ghi đè: {ow}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold">Lỗi (bỏ qua): {er}</span>
+                        <div className="flex flex-wrap gap-2">
+                          <Badge tone="emerald">Mới hợp lệ: {ok}</Badge>
+                          <Badge tone="amber">Ghi đè: {ow}</Badge>
+                          <Badge tone="rose">Lỗi (bỏ qua): {er}</Badge>
                         </div>
                         <div className="border border-slate-200 rounded-lg overflow-hidden max-h-56 overflow-y-auto">
                           <table className="w-full text-left text-[11px] text-slate-600">
@@ -312,17 +331,20 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
                     <MoneyInput value={f.don_gia_niem_yet} maxDecimals={INVOICE_MAX_DECIMALS} onChange={val => setF({ ...f, don_gia_niem_yet: val })} placeholder="0" className="h-8 text-xs text-right bg-white" />
                   </div>
                   <div className="sm:col-span-5 flex items-end gap-2">
-                    <Button onClick={save} disabled={busy} className="h-8 flex-1 text-xs bg-blue-600 hover:bg-blue-700 text-white">{editing ? 'Lưu' : 'Thêm'}</Button>
+                    <Button onClick={save} disabled={busy || (editing && !editDirty.isDirty)} className="h-8 flex-1 text-xs gap-1.5">
+                      {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{busy ? 'Đang lưu…' : editing ? 'Lưu' : 'Thêm'}</span>
+                    </Button>
                     {editing && <Button variant="outline" onClick={reset} className="h-8 text-xs">Hủy</Button>}
                   </div>
                 </div>
               )}
             </div>
           )}
-          <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm mã / tên / hãng / model..." className="h-8 bg-white" />
+          <SearchInput value={q} onChange={setQ} placeholder="Tìm mã / tên / hãng / model…" className="max-w-sm" />
           <div className="border border-slate-200 rounded-lg overflow-hidden">
             <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 text-slate-500 text-[11px] font-semibold uppercase border-b border-slate-200">
+              <thead className="bg-slate-50 text-slate-500 text-[10.5px] font-semibold uppercase tracking-wider border-b border-slate-200">
                 <tr>{sortTh('ma_hang', 'Mã')}{sortTh('ten_hang', 'Tên')}{sortTh('dvt', 'ĐVT', 'text-center')}{sortTh('don_gia_niem_yet', 'Đơn giá niêm yết', 'text-right')}{sortTh('hang', 'Hãng')}{isManager && <th className="px-2.5 py-2 text-center">Thao tác</th>}</tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -330,10 +352,10 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
                   <tr><td colSpan={isManager ? 6 : 5} className="px-4 py-6 text-center text-slate-400">Chưa có mã nào.</td></tr>
                 ) : list.map(c => (
                   <tr key={c.ma_hang} className="hover:bg-slate-50">
-                    <td className="px-2.5 py-1.5 font-mono font-semibold text-slate-800">{c.ma_hang}</td>
-                    <td className="px-2.5 py-1.5">{c.ten_hang}</td>
+                    <td className="px-2.5 py-1.5 font-mono font-medium text-slate-800">{c.ma_hang}</td>
+                    <td className="px-2.5 py-1.5 font-medium text-slate-700">{c.ten_hang}</td>
                     <td className="px-2.5 py-1.5 text-center">{c.dvt || '—'}</td>
-                    <td className="px-2.5 py-1.5 text-right">{fmtMoneyDec(Number(c.don_gia_niem_yet) || 0, INVOICE_MAX_DECIMALS)}</td>
+                    <td className="px-2.5 py-1.5 text-right tabular-nums">{fmtMoneyDec(Number(c.don_gia_niem_yet) || 0, INVOICE_MAX_DECIMALS)}</td>
                     <td className="px-2.5 py-1.5 text-[11px] text-slate-500">{c.hang || '—'}</td>
                     {isManager && <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
                       <button onClick={() => pick(c)} title="Sửa" className="p-1 rounded text-amber-600 hover:bg-amber-50"><PenSquare className="w-4 h-4" /></button>
@@ -354,7 +376,7 @@ function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, 
     <div className="fixed inset-0 bg-slate-900/60 z-[60] flex items-center justify-center p-3 overflow-y-auto">
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl my-6 flex flex-col max-h-[92vh] overflow-hidden border border-slate-200">
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
-          <h3 className="text-base font-bold text-slate-800 flex items-center gap-2"><Boxes className="w-5 h-5 text-blue-600" />Danh mục Máy &amp; Hàng hóa</h3>
+          <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2"><Boxes className="w-5 h-5 text-blue-600" />Danh mục Máy &amp; Hàng hóa</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1"><X className="w-5 h-5" /></button>
         </div>
         {body}
@@ -394,7 +416,7 @@ function KanbanBoard({ rows, isManager, onOpen, onHandoverDrop }: { rows: Lenh[]
           <div key={col.key} className="border border-slate-200 rounded-xl bg-white flex flex-col shadow-sm">
             <div className={`p-3 rounded-t-xl flex items-center gap-2 ${col.head}`}>
               <span className={`w-2 h-2 rounded-full ${col.dot}`} />
-              <h3 className="text-xs font-bold uppercase tracking-wider">{col.title.slice(3)}</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wider">{col.title.slice(3)}</h3>
               <span className="ml-auto text-xs font-semibold opacity-70">{cards.length}</span>
             </div>
             <div
@@ -410,26 +432,26 @@ function KanbanBoard({ rows, isManager, onOpen, onHandoverDrop }: { rows: Lenh[]
                   <div key={r.id} onClick={() => onOpen(r)}
                     draggable={canDrag}
                     onDragStart={canDrag ? (e => e.dataTransfer.setData('text/plain', JSON.stringify({ id: r.id, state: r.trang_thai_hd }))) : undefined}
-                    className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-sm hover:shadow hover:bg-slate-50/60 transition cursor-pointer">
+                    className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-xs hover:shadow-sm hover:bg-slate-50/60 transition cursor-pointer">
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-[10px] font-mono font-semibold text-slate-500">{r.so_lenh || '—'}</span>
-                      <span className="text-[10px] text-slate-400 flex items-center gap-0.5"><Clock className="w-3 h-3" />{fmtDate(r.ngay)}</span>
+                      <span className="text-[11px] font-mono font-medium text-slate-500">{r.so_lenh || '—'}</span>
+                      <span className="text-[11px] text-slate-400 flex items-center gap-0.5"><Clock className="w-3 h-3" />{fmtDate(r.ngay)}</span>
                     </div>
-                    <div className="text-sm font-bold text-slate-800 leading-tight">{r.ten_khach_hang}</div>
-                    {r.so_hop_dong && <div className="text-[10px] text-slate-400">HĐ: <span className="font-mono">{r.so_hop_dong}</span></div>}
-                    {isManager && <div className="text-[10px] text-slate-500 mt-0.5">NV: {r.nguoi_kd?.full_name || '—'}</div>}
+                    <div className="text-sm font-semibold text-slate-800 leading-tight">{r.ten_khach_hang}</div>
+                    {r.so_hop_dong && <div className="text-[11px] text-slate-400">HĐ: <span className="font-mono">{r.so_hop_dong}</span></div>}
+                    {isManager && <div className="text-[11px] text-slate-500 mt-0.5">NV: {r.nguoi_kd?.full_name || '—'}</div>}
                     <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-slate-400">{(r.soct_lenh_xuat_ct || []).length} dòng</span>
-                      <span className="text-sm font-bold text-slate-800">{fmtVnd(tong(r))} đ</span>
+                      <span className="text-[11px] text-slate-400">{(r.soct_lenh_xuat_ct || []).length} dòng</span>
+                      <span className="text-sm font-semibold text-slate-800 tabular-nums">{fmtVnd(tong(r))} đ</span>
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                      {r.so_hoa_don && <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-mono font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">HĐ {r.so_hoa_don}</span>}
-                      {isCol1 && r.ly_do_tra && <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold bg-rose-50 text-rose-600 border-rose-200" title={r.ly_do_tra}>⚠ KT trả lại</span>}
-                      {!!r.da_thu && <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">Đã thu {fmtVnd(r.da_thu)}</span>}
-                      {!!r.cho_duyet && <span className="inline-block border rounded-full px-2 py-0.5 text-[9px] font-semibold bg-amber-50 text-amber-700 border-amber-200">Chờ duyệt {fmtVnd(r.cho_duyet)}</span>}
+                      {r.so_hoa_don && <Badge tone="emerald" className="font-mono">HĐ {r.so_hoa_don}</Badge>}
+                      {isCol1 && r.ly_do_tra && <Badge tone="rose" title={r.ly_do_tra}>⚠ KT trả lại</Badge>}
+                      {!!r.da_thu && <Badge tone="emerald">Đã thu {fmtVnd(r.da_thu)}</Badge>}
+                      {!!r.cho_duyet && <Badge tone="amber">Chờ duyệt {fmtVnd(r.cho_duyet)}</Badge>}
                     </div>
-                    {isCol1 && r.ly_do_tra && <div className="mt-1 text-[10px] text-rose-600 leading-snug">{r.ly_do_tra}</div>}
-                    {canDrag && <div className="mt-1.5 pt-1.5 border-t border-dashed border-slate-100 text-[9px] text-slate-400 flex items-center gap-1">⠿ Kéo sang cột 2 để bàn giao · bấm để xem</div>}
+                    {isCol1 && r.ly_do_tra && <div className="mt-1 text-[11px] text-rose-600 leading-snug">{r.ly_do_tra}</div>}
+                    {canDrag && <div className="mt-1.5 pt-1.5 border-t border-dashed border-slate-100 text-[10px] text-slate-400 flex items-center gap-1">⠿ Kéo sang cột 2 để bàn giao · bấm để xem</div>}
                   </div>
                 )
               })}
@@ -457,14 +479,11 @@ function CumModal({ onPick, onClose, notify }: { onPick: (c: KhachCum) => void; 
     <div className="fixed inset-0 bg-slate-900/60 z-[80] flex items-center justify-center p-3">
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl my-6 flex flex-col max-h-[85vh] overflow-hidden border border-slate-200" onClick={e => e.stopPropagation()}>
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
-          <h3 className="text-base font-bold text-slate-800">Lấy từ khách Kỹ thuật (cụm)</h3>
+          <h3 className="text-base font-semibold text-slate-800">Lấy từ khách Kỹ thuật (cụm)</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1"><X className="w-5 h-5" /></button>
         </div>
         <div className="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <Input value={kw} onChange={e => setKw(e.target.value)} placeholder="Tìm tên khách / MST / địa chỉ…" className="h-9 pl-9 bg-white" />
-          </div>
+          <SearchInput value={kw} onChange={setKw} placeholder="Tìm tên khách / MST / địa chỉ…" className="w-full" />
           {cum === null ? <p className="text-center text-slate-400 py-6">Đang tải…</p> : (
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <table className="w-full text-left text-xs text-slate-600">
@@ -524,15 +543,12 @@ function KhachPicker({ khList, caps, notify, onReload, onPick, onClose }: {
     <div className="fixed inset-0 bg-slate-900/60 z-[75] flex items-center justify-center p-3">
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl my-6 flex flex-col max-h-[88vh] overflow-hidden border border-slate-200" onClick={e => e.stopPropagation()}>
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
-          <h3 className="text-base font-bold text-slate-800 flex items-center gap-2"><Users className="w-5 h-5 text-blue-600" />Chọn khách hàng</h3>
+          <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2"><Users className="w-5 h-5 text-blue-600" />Chọn khách hàng</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1"><X className="w-5 h-5" /></button>
         </div>
         <div className="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <Input value={kw} onChange={e => setKw(e.target.value)} placeholder="Tìm tên / MST / địa chỉ…" className="h-9 pl-9 bg-white" />
-            </div>
+            <SearchInput value={kw} onChange={setKw} placeholder="Tìm tên / MST / địa chỉ…" className="flex-1 min-w-[200px]" />
             {caps?.canCreate && <Button variant="outline" onClick={() => setShowNew(v => !v)} className="h-9 text-xs gap-1"><Plus className="w-4 h-4" /> Khách mới</Button>}
             {caps?.canCreate && <Button variant="outline" onClick={() => setShowCum(true)} className="h-9 text-xs gap-1"><Download className="w-4 h-4" /> Lấy từ khách Kỹ thuật</Button>}
           </div>
@@ -576,7 +592,8 @@ function KhachManager({ khList, caps, notify, onReload }: { khList: KhachKD[]; c
   const [showCum, setShowCum] = useState(false)
   const emptyF = { ten_khach_hang: '', dia_chi: '', ma_so_thue: '', email_nhan_hd: '', so_hop_dong: '', ghi_chu: '' }
   const [f, setF] = useState(emptyF)
-  const reset = () => { setF(emptyF); setEditing(null) }
+  const khachDirty = useDirtyState(f)
+  const reset = () => { setF(emptyF); setEditing(null); khachDirty.setBaseline(null) }
   const [sortField, setSortField] = useState('ten')
   const [sortAsc, setSortAsc] = useState(true)
   const handleSort = (f: string) => { if (sortField === f) setSortAsc(p => !p); else { setSortField(f); setSortAsc(true) } }
@@ -601,8 +618,14 @@ function KhachManager({ khList, caps, notify, onReload }: { khList: KhachKD[]; c
       <span className="inline-flex items-center gap-1">{label}{sortField === field && (sortAsc ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />)}</span>
     </th>
   )
-  const pick = (k: KhachKD) => { setEditing(k.id); setF({ ten_khach_hang: k.ten_khach_hang, dia_chi: k.dia_chi || '', ma_so_thue: k.ma_so_thue || '', email_nhan_hd: k.email_nhan_hd || '', so_hop_dong: k.so_hop_dong || '', ghi_chu: k.ghi_chu || '' }) }
+  const pick = (k: KhachKD) => {
+    const initial = { ten_khach_hang: k.ten_khach_hang, dia_chi: k.dia_chi || '', ma_so_thue: k.ma_so_thue || '', email_nhan_hd: k.email_nhan_hd || '', so_hop_dong: k.so_hop_dong || '', ghi_chu: k.ghi_chu || '' }
+    setEditing(k.id)
+    setF(initial)
+    khachDirty.setBaseline(initial)
+  }
   const save = async () => {
+    if (editing && !khachDirty.isDirty) return
     if (!f.ten_khach_hang.trim()) { notify('error', 'Nhập tên khách'); return }
     setBusy(true)
     try {
@@ -637,23 +660,26 @@ function KhachManager({ khList, caps, notify, onReload }: { khList: KhachKD[]; c
             <div className="sm:col-span-5"><label className="block text-slate-600 font-semibold mb-1">Email nhận HĐ</label><Input value={f.email_nhan_hd} onChange={e => setF({ ...f, email_nhan_hd: e.target.value })} className="h-8 bg-white" /></div>
             <div className="sm:col-span-12 flex items-center gap-2 justify-end">
               {editing && <Button variant="outline" onClick={reset} className="h-8 text-xs">Hủy</Button>}
-              <Button onClick={save} disabled={busy} className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white">{busy ? 'Đang lưu…' : (editing ? 'Lưu' : 'Thêm khách')}</Button>
+              <Button onClick={save} disabled={busy || (Boolean(editing) && !khachDirty.isDirty)} className="h-8 text-xs gap-1.5">
+                {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{busy ? 'Đang lưu…' : (editing ? 'Lưu' : 'Thêm khách')}</span>
+              </Button>
             </div>
           </div>
         </div>
       )}
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-        <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm tên / MST / địa chỉ…" className="h-9 pl-9 bg-white" />
-      </div>
+      <SearchInput value={q} onChange={setQ} placeholder="Tìm tên / MST / địa chỉ…" className="max-w-sm" />
       <div className="border border-slate-200 rounded-lg overflow-hidden">
         <table className="w-full text-left text-xs text-slate-600">
-          <thead className="bg-slate-50 text-slate-500 text-[11px] font-semibold uppercase border-b border-slate-200"><tr>{sortTh('ten', 'Tên khách')}{sortTh('mst', 'MST')}{sortTh('dia_chi', 'Địa chỉ')}{sortTh('email', 'Email')}{caps?.isManager && sortTh('nv', 'NV tạo')}<th className="px-2.5 py-2 text-center">Thao tác</th></tr></thead>
+          <thead className="bg-slate-50 text-slate-500 text-[10.5px] font-semibold uppercase tracking-wider border-b border-slate-200"><tr>{sortTh('ten', 'Tên khách')}{sortTh('mst', 'MST')}{sortTh('dia_chi', 'Địa chỉ')}{sortTh('email', 'Email')}{caps?.isManager && sortTh('nv', 'NV tạo')}<th className="px-2.5 py-2 text-center">Thao tác</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {list.length === 0 ? <tr><td colSpan={caps?.isManager ? 6 : 5} className="px-4 py-6 text-center text-slate-400">Chưa có khách nào.</td></tr>
               : list.map(k => (
                 <tr key={k.id} className="hover:bg-slate-50">
-                  <td className="px-2.5 py-1.5 font-medium text-slate-800">{k.ten_khach_hang}{k.nguon_cum_ma && <span className="ml-1.5 text-[9px] text-violet-500" title="Lấy từ khách kỹ thuật">KT</span>}</td>
+                  <td className="px-2.5 py-1.5 font-medium text-slate-800">
+                    <span>{k.ten_khach_hang}</span>
+                    {k.nguon_cum_ma && <Badge tone="violet" className="ml-1.5" title="Lấy từ khách kỹ thuật">KT</Badge>}
+                  </td>
                   <td className="px-2.5 py-1.5 font-mono text-[11px]">{k.ma_so_thue || '—'}</td>
                   <td className="px-2.5 py-1.5 text-[11px] text-slate-500 truncate max-w-[220px]">{k.dia_chi || '—'}</td>
                   <td className="px-2.5 py-1.5 text-[11px] text-slate-500">{k.email_nhan_hd || '—'}</td>
@@ -708,6 +734,7 @@ function ChangePwTab({ notify }: { notify: (t: 'success' | 'error', m: string) =
 }
 
 export default function LenhXuatHangPage() {
+  const { confirm, confirmNode } = useConfirm()
   const [me, setMe] = useState<{ id?: string; full_name: string; role: string } | null>(null)
   const [authErr, setAuthErr] = useState(false)       // đã đăng nhập nhưng SAI vai trò
   const [needLogin, setNeedLogin] = useState(false)   // chưa đăng nhập -> hiện form
@@ -717,6 +744,8 @@ export default function LenhXuatHangPage() {
   const [isManager, setIsManager] = useState(false)
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
+  const [sortField, setSortField] = useState<'ngay' | 'khach' | 'nv' | 'so_dong' | 'tong' | 'trang_thai'>('ngay')
+  const [sortAsc, setSortAsc] = useState(false)
   const [tab, setTab] = useState<'lenh' | 'danhmuc' | 'kanban' | 'hethong'>('lenh')
   const [dmSub, setDmSub] = useState<'khach' | 'may'>('khach')
   const [isMobile, setIsMobile] = useState(false)
@@ -803,14 +832,76 @@ export default function LenhXuatHangPage() {
   }, [me, load])
 
   const filtered = useMemo(() => {
-    const kw = q.trim().toLowerCase()
+    const kw = norm(q)
     if (!kw) return rows
-    return rows.filter(r => [r.so_lenh, r.ten_khach_hang, r.so_hop_dong, r.so_hoa_don, r.nguoi_kd?.full_name].filter(Boolean).join(' ').toLowerCase().includes(kw))
+    return rows.filter(r => norm([r.so_lenh, r.ten_khach_hang, r.so_hop_dong, r.so_hoa_don, r.nguoi_kd?.full_name].filter(Boolean).join(' ')).includes(kw))
   }, [rows, q])
+
+  const cardTong = (r: Lenh) => (r.soct_lenh_xuat_ct || []).reduce((s, l) => s + (Number(l.so_luong) || 0) * (Number(l.don_gia) || 0), 0)
+
+  const handleLenhSort = (field: typeof sortField) => {
+    if (sortField === field) setSortAsc(p => !p)
+    else { setSortField(field); setSortAsc(field === 'ngay' || field === 'tong' ? false : true) }
+  }
+
+  const sortedRows = useMemo(() => {
+    const arr = [...filtered]
+    arr.sort((a, b) => {
+      let c = 0
+      if (sortField === 'ngay') c = String(a.ngay || '').localeCompare(String(b.ngay || '')) || String(a.so_lenh || '').localeCompare(String(b.so_lenh || ''))
+      else if (sortField === 'khach') c = compareVi(a.ten_khach_hang || '', b.ten_khach_hang || '')
+      else if (sortField === 'nv') c = compareVi(a.nguoi_kd?.full_name || '', b.nguoi_kd?.full_name || '')
+      else if (sortField === 'so_dong') c = (a.soct_lenh_xuat_ct?.length || 0) - (b.soct_lenh_xuat_ct?.length || 0)
+      else if (sortField === 'tong') c = cardTong(a) - cardTong(b)
+      else if (sortField === 'trang_thai') {
+        const la = !a.tren_kanban ? '0-Nháp' : `1-${a.trang_thai_hd || ''}`
+        const lb = !b.tren_kanban ? '0-Nháp' : `1-${b.trang_thai_hd || ''}`
+        c = compareVi(la, lb)
+      }
+      if (c === 0) c = String(b.ngay || '').localeCompare(String(a.ngay || ''))
+      return sortAsc ? c : -c
+    })
+    return arr
+  }, [filtered, sortField, sortAsc])
+
+  const lenhSortTh = (field: typeof sortField, label: string, align = 'text-left') => (
+    <th
+      onClick={() => handleLenhSort(field)}
+      className={`px-3 py-2.5 cursor-pointer select-none transition-colors hover:bg-slate-100 whitespace-nowrap ${align} ${sortField === field ? 'text-blue-600 bg-blue-50/60' : ''}`}
+    >
+      <span className={`inline-flex items-center gap-1 ${align === 'text-right' ? 'justify-end' : align === 'text-center' ? 'justify-center' : ''}`}>
+        {label}
+        {sortField === field && (sortAsc ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />)}
+      </span>
+    </th>
+  )
 
   const lineTotal = (l: Line) => (Number(l.so_luong) || 0) * (Number(l.don_gia) || 0)
   const formTong = lines.reduce((s, l) => s + lineTotal(l), 0)
-  const cardTong = (r: Lenh) => (r.soct_lenh_xuat_ct || []).reduce((s, l) => s + (Number(l.so_luong) || 0) * (Number(l.don_gia) || 0), 0)
+
+  const buildLenhSnap = (f: typeof form, list: Line[]) => ({
+    ngay: normDirtyText(f.ngay),
+    ten_khach_hang: normDirtyText(f.ten_khach_hang),
+    dia_chi: normDirtyText(f.dia_chi),
+    ma_so_thue: normDirtyText(f.ma_so_thue),
+    email_nhan_hd: normDirtyText(f.email_nhan_hd),
+    so_hop_dong: normDirtyText(f.so_hop_dong),
+    ghi_chu: normDirtyText(f.ghi_chu),
+    id_kh_kinh_doanh: normDirtyText(f.id_kh_kinh_doanh),
+    lines: list
+      .filter((l) => normDirtyText(l.ma_hang) || normDirtyText(l.ten_hang))
+      .map((l) => ({
+        ma_hang: normDirtyText(l.ma_hang).toUpperCase(),
+        ten_hang: normDirtyText(l.ten_hang),
+        dvt: normDirtyText(l.dvt) || 'Cái',
+        so_luong: String(l.so_luong ?? '').trim(),
+        don_gia: String(l.don_gia ?? '').trim(),
+        vat: String(l.vat ?? '').trim(),
+        ghi_chu: normDirtyText(l.ghi_chu),
+      })),
+  })
+  const lenhSnap = useMemo(() => buildLenhSnap(form, lines), [form, lines])
+  const lenhDirty = useDirtyState(lenhSnap)
 
   // Xin số lệnh gợi ý (YYMMDD-xx) theo ngày lập -> điền vào ô (readonly). Server cấp lại lúc lưu.
   const fetchNextLenh = (ngay: string) => {
@@ -820,29 +911,47 @@ export default function LenhXuatHangPage() {
   const openCreate = () => {
     setEditingId(null)
     const ngay = new Date().toISOString().slice(0, 10)
-    setForm({ so_lenh: '…', ngay, ten_khach_hang: '', dia_chi: '', ma_so_thue: '', email_nhan_hd: '', so_hop_dong: '', ghi_chu: '', id_kh_kinh_doanh: '' })
-    setLines([emptyLine(), emptyLine()])
+    const initForm = { so_lenh: '…', ngay, ten_khach_hang: '', dia_chi: '', ma_so_thue: '', email_nhan_hd: '', so_hop_dong: '', ghi_chu: '', id_kh_kinh_doanh: '' }
+    const initLines = [emptyLine(), emptyLine()]
+    setForm(initForm)
+    setLines(initLines)
+    lenhDirty.setBaseline(buildLenhSnap(initForm, initLines))
     setOpen(true)
     fetchNextLenh(ngay)
   }
   const openEdit = async (r: Lenh) => {
     setEditingId(r.id)
-    setForm({ so_lenh: r.so_lenh || '', ngay: r.ngay ? r.ngay.slice(0, 10) : new Date().toISOString().slice(0, 10), ten_khach_hang: r.ten_khach_hang || '', dia_chi: r.dia_chi || '', ma_so_thue: r.ma_so_thue || '', email_nhan_hd: r.email_nhan_hd || '', so_hop_dong: r.so_hop_dong || '', ghi_chu: r.ghi_chu || '', id_kh_kinh_doanh: r.id_kh_kinh_doanh || '' })
+    const initForm = { so_lenh: r.so_lenh || '', ngay: r.ngay ? r.ngay.slice(0, 10) : new Date().toISOString().slice(0, 10), ten_khach_hang: r.ten_khach_hang || '', dia_chi: r.dia_chi || '', ma_so_thue: r.ma_so_thue || '', email_nhan_hd: r.email_nhan_hd || '', so_hop_dong: r.so_hop_dong || '', ghi_chu: r.ghi_chu || '', id_kh_kinh_doanh: r.id_kh_kinh_doanh || '' }
+    setForm(initForm)
+    let list: Line[] = [emptyLine(), emptyLine()]
     try {
       const res = await fetch(`/api/admin/lenh-xuat?id=${r.id}`)
       const j = await res.json()
       const ct: Line[] = (res.ok && j.data?.soct_lenh_xuat_ct) ? j.data.soct_lenh_xuat_ct : []
-      const list: Line[] = ct.map(c => ({ ma_hang: c.ma_hang || '', ten_hang: c.ten_hang || '', dvt: c.dvt || 'Cái', so_luong: c.so_luong ?? '', don_gia: c.don_gia ?? '', vat: c.vat ?? 8, ghi_chu: (c as any).ghi_chu || '' }))
+      list = ct.map(c => ({ ma_hang: c.ma_hang || '', ten_hang: c.ten_hang || '', dvt: c.dvt || 'Cái', so_luong: c.so_luong ?? '', don_gia: c.don_gia ?? '', vat: c.vat ?? 8, ghi_chu: (c as any).ghi_chu || '' }))
       while (list.length < 2) list.push(emptyLine())
-      setLines(list)
-    } catch { setLines([emptyLine(), emptyLine()]) }
+    } catch { list = [emptyLine(), emptyLine()] }
+    setLines(list)
+    lenhDirty.setBaseline(buildLenhSnap(initForm, list))
     setOpen(true)
+  }
+  const requestCloseLenhModal = async () => {
+    if (submitting) return
+    if (lenhDirty.isDirty) {
+      const ok = await confirm(
+        'Lệnh xuất hàng đang có thay đổi chưa lưu.\n\nBạn chắc chắn muốn đóng và bỏ các nội dung vừa chỉnh sửa?',
+        { confirmLabel: 'Đóng bỏ thay đổi', danger: true },
+      )
+      if (!ok) return
+    }
+    setOpen(false)
   }
   const updLine = (i: number, k: keyof Line, v: any) => setLines(prev => { const n = [...prev]; n[i] = { ...n[i], [k]: v }; return n })
   const addLine = () => setLines(prev => [...prev, emptyLine()])
   const rmLine = (i: number) => setLines(prev => prev.filter((_, idx) => idx !== i))
 
   const save = async () => {
+    if (editingId && !lenhDirty.isDirty) return
     if (!form.ten_khach_hang.trim()) { notify('error', 'Vui lòng nhập tên khách hàng'); return }
     setSubmitting(true)
     try {
@@ -976,7 +1085,7 @@ export default function LenhXuatHangPage() {
           <div className="flex items-center gap-2">
             <Package className="w-6 h-6 text-blue-600" />
             <div>
-              <h1 className="text-lg font-bold text-slate-800">Lệnh xuất hàng</h1>
+              <h1 className="text-lg font-semibold text-slate-800">Lệnh xuất hàng</h1>
               <p className="text-xs text-slate-400">Phòng Kinh doanh{me ? ` · ${me.full_name}${isManager ? ' (Quản lý)' : ''}` : ''}</p>
             </div>
           </div>
@@ -1000,51 +1109,51 @@ export default function LenhXuatHangPage() {
         {note && <div className={`fixed top-4 right-4 z-[120] px-4 py-2.5 rounded-lg text-sm font-medium shadow-lg border ${note.t === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>{note.m}</div>}
 
         {tab === 'lenh' && (<>
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-[220px] max-w-sm">
-            <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm khách, số lệnh, số HĐ..." className="h-9 pl-3" />
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="p-3 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+              <SearchInput value={q} onChange={setQ} placeholder="Tìm khách, số lệnh, số HĐ…" className="flex-1 max-w-sm" />
+              <ClearFilters show={Boolean(q.trim())} onClear={() => setQ('')} />
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={load} className="h-8 w-8 p-0" title="Làm mới"><RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /></Button>
+              <Button onClick={openCreate} className="h-8 gap-1.5"><Plus className="w-3.5 h-3.5" /> Tạo lệnh</Button>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={load} className="h-9 w-9 p-0" title="Làm mới"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></Button>
-            <Button onClick={openCreate} className="h-9 gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"><Plus className="w-4 h-4" /> Tạo lệnh</Button>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-slate-600">
-              <thead className="bg-slate-50 text-slate-500 text-[11px] font-semibold uppercase border-b border-slate-200">
+              <thead className="bg-slate-50 text-slate-500 text-[10.5px] font-semibold uppercase tracking-wider border-b border-slate-200">
                 <tr>
-                  <th className="px-3 py-2.5 text-left">Ngày</th>
-                  <th className="px-3 py-2.5 text-left">Khách hàng</th>
-                  {isManager && <th className="px-3 py-2.5 text-left">NV kinh doanh</th>}
-                  <th className="px-3 py-2.5 text-center">Số dòng</th>
-                  <th className="px-3 py-2.5 text-right">Tổng (chưa VAT)</th>
-                  <th className="px-3 py-2.5 text-center">Trạng thái</th>
+                  {lenhSortTh('ngay', 'Ngày')}
+                  {lenhSortTh('khach', 'Khách hàng')}
+                  {isManager && lenhSortTh('nv', 'NV kinh doanh')}
+                  {lenhSortTh('so_dong', 'Số dòng', 'text-center')}
+                  {lenhSortTh('tong', 'Tổng (chưa VAT)', 'text-right')}
+                  {lenhSortTh('trang_thai', 'Trạng thái', 'text-center')}
                   <th className="px-3 py-2.5 text-center">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
-                  <tr><td colSpan={isManager ? 7 : 6} className="px-4 py-8 text-center text-slate-400"><RefreshCw className="w-5 h-5 animate-spin mx-auto mb-1.5 text-blue-600" />Đang tải...</td></tr>
-                ) : filtered.length === 0 ? (
+                  <tr><td colSpan={isManager ? 7 : 6} className="px-4 py-8 text-center text-slate-400"><RefreshCw className="w-5 h-5 animate-spin mx-auto mb-1.5 text-blue-600" />Đang tải…</td></tr>
+                ) : sortedRows.length === 0 ? (
                   <tr><td colSpan={isManager ? 7 : 6} className="px-4 py-8 text-center text-slate-400">Chưa có lệnh xuất hàng nào.</td></tr>
-                ) : filtered.map(r => {
+                ) : sortedRows.map(r => {
                   const tt = TT_LABEL[r.trang_thai_hd] || TT_LABEL['Chờ xuất HĐ']
                   const editable = !r.tren_kanban   // NHÁP: chưa đẩy Kanban -> sửa/xóa/đẩy được
                   return (
                     <tr key={r.id} className="hover:bg-slate-50">
-                      <td className="px-3 py-2.5 whitespace-nowrap">{fmtDate(r.ngay)}{r.so_lenh ? <div className="text-[10px] text-slate-400 font-mono">{r.so_lenh}</div> : null}</td>
-                      <td className="px-3 py-2.5"><div className="font-medium text-slate-800">{r.ten_khach_hang}</div>{r.so_hop_dong && <div className="text-[10px] text-slate-500">HĐ: <span className="font-mono">{r.so_hop_dong}</span></div>}{r.dia_chi && <div className="text-[10px] text-slate-400">{r.dia_chi}</div>}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{fmtDate(r.ngay)}{r.so_lenh ? <div className="text-[11px] text-slate-400 font-mono">{r.so_lenh}</div> : null}</td>
+                      <td className="px-3 py-2.5"><div className="font-medium text-slate-800">{r.ten_khach_hang}</div>{r.so_hop_dong && <div className="text-[11px] text-slate-500">HĐ: <span className="font-mono">{r.so_hop_dong}</span></div>}{r.dia_chi && <div className="text-[11px] text-slate-400">{r.dia_chi}</div>}</td>
                       {isManager && <td className="px-3 py-2.5">{r.nguoi_kd?.full_name || <span className="text-slate-300">—</span>}</td>}
-                      <td className="px-3 py-2.5 text-center">{(r.soct_lenh_xuat_ct || []).length}</td>
-                      <td className="px-3 py-2.5 text-right font-semibold text-slate-800">{fmtVnd(cardTong(r))} đ</td>
+                      <td className="px-3 py-2.5 text-center tabular-nums">{(r.soct_lenh_xuat_ct || []).length}</td>
+                      <td className="px-3 py-2.5 text-right font-medium text-slate-800 tabular-nums">{fmtVnd(cardTong(r))} đ</td>
                       <td className="px-3 py-2.5 text-center whitespace-nowrap">
                         {editable
-                          ? <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-slate-100 text-slate-500 border-slate-200">Nháp</span>
-                          : <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border ${tt.cls}`}>{tt.label}</span>}
-                        {r.so_hoa_don && <div className="text-[10px] text-emerald-600 font-mono mt-0.5">HĐ {r.so_hoa_don}</div>}
-                        {editable && r.ly_do_tra && <div className="text-[10px] text-rose-600 mt-0.5 max-w-[180px] whitespace-normal" title={r.ly_do_tra}>⚠ KT trả lại: {r.ly_do_tra}</div>}
+                          ? <Badge tone="slate">Nháp</Badge>
+                          : <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${tt.cls}`}>{tt.label}</span>}
+                        {r.so_hoa_don && <div className="text-[11px] text-emerald-600 font-mono mt-0.5">HĐ {r.so_hoa_don}</div>}
+                        {editable && r.ly_do_tra && <div className="text-[11px] text-rose-600 mt-0.5 max-w-[180px] whitespace-normal" title={r.ly_do_tra}>⚠ KT trả lại: {r.ly_do_tra}</div>}
                       </td>
                       <td className="px-3 py-2.5 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1">
@@ -1055,7 +1164,7 @@ export default function LenhXuatHangPage() {
                               <button onClick={() => setDelTarget(r)} title="Xóa lệnh" className="p-1 rounded text-rose-600 hover:bg-rose-50"><Trash2 className="w-4 h-4" /></button>
                               <button onClick={() => setPushTarget(r)} title="Đẩy lên Kanban" className="p-1 rounded text-blue-600 hover:bg-blue-50"><Send className="w-4 h-4" /></button>
                             </>
-                          ) : <span className="text-[10px] text-slate-400 italic">đã lên Kanban</span>}
+                          ) : <span className="text-[11px] text-slate-400 italic">đã lên Kanban</span>}
                         </div>
                       </td>
                     </tr>
@@ -1093,8 +1202,8 @@ export default function LenhXuatHangPage() {
         <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-3 overflow-y-auto">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl my-6 flex flex-col max-h-[92vh] overflow-hidden border border-slate-200">
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2"><FileText className="w-5 h-5 text-blue-600" />{editingId ? 'Sửa lệnh xuất hàng' : 'Tạo lệnh xuất hàng'}</h3>
-              <button onClick={() => setOpen(false)} disabled={submitting} className="text-slate-400 hover:text-slate-600 p-1"><X className="w-5 h-5" /></button>
+              <h3 className="text-base font-semibold text-slate-800 flex items-center gap-2"><FileText className="w-5 h-5 text-blue-600" />{editingId ? 'Sửa lệnh xuất hàng' : 'Tạo lệnh xuất hàng'}</h3>
+              <button onClick={requestCloseLenhModal} disabled={submitting} className="text-slate-400 hover:text-slate-600 p-1"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
               <div className="flex flex-col sm:flex-row gap-3 bg-slate-50/80 p-3.5 rounded-lg border border-slate-200">
@@ -1191,8 +1300,11 @@ export default function LenhXuatHangPage() {
               </div>
             </div>
             <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5 shrink-0">
-              <Button variant="outline" onClick={() => setOpen(false)} disabled={submitting} className="h-9 px-4 text-xs">Hủy</Button>
-              <Button onClick={save} disabled={submitting} className="h-9 px-4 text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"><Save className="w-4 h-4" />{submitting ? 'Đang lưu...' : (editingId ? 'Lưu cập nhật' : 'Tạo lệnh')}</Button>
+              <Button variant="outline" onClick={requestCloseLenhModal} disabled={submitting} className="h-9 px-4 text-xs">Hủy</Button>
+              <Button onClick={save} disabled={submitting || (Boolean(editingId) && !lenhDirty.isDirty)} className="h-9 px-4 text-xs font-semibold gap-1.5">
+                {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>{submitting ? 'Đang lưu…' : (editingId ? 'Lưu cập nhật' : 'Tạo lệnh')}</span>
+              </Button>
             </div>
           </div>
         </div>
@@ -1229,7 +1341,7 @@ export default function LenhXuatHangPage() {
           <div className="fixed inset-0 bg-slate-900/60 z-[60] flex items-center justify-center p-3 overflow-y-auto" onClick={() => setDetail(null)}>
             <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl my-6 flex flex-col max-h-[92vh] overflow-hidden border border-slate-200" onClick={e => e.stopPropagation()}>
               <div className="px-5 py-3.5 border-b border-slate-200 bg-blue-50 flex items-center justify-between shrink-0">
-                <h3 className="text-base font-bold text-slate-800">Lệnh xuất {detail.so_lenh || ''}</h3>
+                <h3 className="text-base font-semibold text-slate-800">Lệnh xuất {detail.so_lenh || ''}</h3>
                 <button onClick={() => setDetail(null)} className="text-slate-400 hover:text-slate-600 p-1"><X className="w-5 h-5" /></button>
               </div>
               <div className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
@@ -1325,15 +1437,16 @@ export default function LenhXuatHangPage() {
       {delTarget && (
         <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4 border border-slate-200">
-            <h3 className="text-base font-bold text-slate-800">Xác nhận xóa lệnh</h3>
+            <h3 className="text-base font-semibold text-slate-800">Xác nhận xóa lệnh</h3>
             <p className="text-xs text-slate-500">Xóa lệnh xuất hàng của <b>{delTarget.ten_khach_hang}</b>? Không thể khôi phục.</p>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setDelTarget(null)} className="h-9 text-xs">Hủy</Button>
-              <Button onClick={doDelete} className="h-9 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white">Xác nhận xóa</Button>
+              <Button onClick={doDelete} variant="destructive" className="h-9 text-xs">Xác nhận xóa</Button>
             </div>
           </div>
         </div>
       )}
+      {confirmNode}
     </div>
   )
 }

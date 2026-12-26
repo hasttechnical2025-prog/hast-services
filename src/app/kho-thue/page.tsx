@@ -1,8 +1,9 @@
 "use client"
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, useDeferredValue } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { RefreshCw, Search, X, LogOut, AlertTriangle, Boxes, FileText, ChevronUp, ChevronDown } from "lucide-react"
+import { Badge, ClearFilters, SearchInput, normVi, fmtDate as fmtDateUi } from "@/ui"
+import { RefreshCw, X, LogOut, AlertTriangle, Boxes, FileText, ChevronUp, ChevronDown } from "lucide-react"
 
 // Trang CHỈ ĐỌC cho bộ phận Kinh doanh: tra cứu Kho máy thuê (biên bản giám định từ
 // Techbot). Tối ưu cho PC (bảng rộng). Không sửa. GET /api/admin/kho-may-thue mở cho role kinh_doanh.
@@ -24,8 +25,6 @@ const VAT_TU_FIELDS: [string, string][] = [
   ['finisher', 'Finisher'], ['options', 'Tùy chọn'], ['others', 'Khác'],
 ]
 
-const norm = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
-const fmtDate = (s: string) => { if (!s) return ''; const d = new Date(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` }
 const OK_ROLES = ['kinh_doanh', 'admin']
 
 export default function KhoThuePage() {
@@ -77,16 +76,17 @@ export default function KhoThuePage() {
 
   const logout = async () => { try { await fetch('/api/auth/logout', { method: 'POST' }) } catch {} setUser(null); setRows([]) }
 
+  const deferredQ = useDeferredValue(q)
   const chuaThueCount = useMemo(() => rows.filter(r => !String(r.khach_hien_tai || '').trim()).length, [rows])
   const filtered = useMemo(() => {
-    const toks = norm(q.trim()).split(/\s+/).filter(Boolean)
+    const toks = normVi(deferredQ.trim()).split(/\s+/).filter(Boolean)
     return rows.filter(r => {
       if (chuaChoThue && String(r.khach_hien_tai || '').trim() !== '') return false // chỉ giữ máy CHƯA cho thuê
       if (!toks.length) return true
-      const hay = norm(`${r.serial} ${r.model} ${r.khach_hang} ${r.khach_hien_tai} ${r.dia_chi}`)
+      const hay = normVi(`${r.serial} ${r.model} ${r.khach_hang} ${r.khach_hien_tai} ${r.dia_chi}`)
       return toks.every(t => hay.includes(t))
     })
-  }, [rows, q, chuaChoThue])
+  }, [rows, deferredQ, chuaChoThue])
 
   const handleSort = (field: string) => {
     if (sortField === field) {
@@ -129,27 +129,31 @@ export default function KhoThuePage() {
   if (!user) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 w-full max-w-sm p-6 space-y-4">
+        <form
+          onSubmit={(e) => { e.preventDefault(); void login() }}
+          data-allow-enter
+          className="bg-white rounded-2xl shadow-sm border border-slate-200 w-full max-w-sm p-6 space-y-4"
+        >
           <div className="text-center space-y-1">
             <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto"><Boxes className="w-6 h-6" /></div>
-            <h1 className="text-lg font-bold text-slate-800">Kho máy thuê</h1>
+            <h1 className="text-lg font-semibold text-slate-800">Kho máy thuê</h1>
             <p className="text-xs text-slate-400">Đăng nhập để tra cứu</p>
           </div>
           <div className="space-y-3">
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-600">Tên đăng nhập</label>
+              <label className="text-xs font-medium text-slate-600">Tên đăng nhập</label>
               <Input value={loginForm.username} onChange={e => setLoginForm({ ...loginForm, username: e.target.value })} className="bg-white" autoComplete="username" />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-600">Mật khẩu</label>
+              <label className="text-xs font-medium text-slate-600">Mật khẩu</label>
               <Input type="password" value={loginForm.password} onChange={e => setLoginForm({ ...loginForm, password: e.target.value })} className="bg-white" autoComplete="current-password" />
             </div>
-            {err && <p className="text-sm text-rose-600">{err}</p>}
-            <Button onClick={login} disabled={loginLoading || !loginForm.username || !loginForm.password} className="w-full h-11">
+            {err && <p className="text-xs text-rose-600">{err}</p>}
+            <Button type="submit" disabled={loginLoading || !loginForm.username || !loginForm.password} className="w-full h-10">
               {loginLoading ? 'Đang đăng nhập…' : 'Đăng nhập'}
             </Button>
           </div>
-        </div>
+        </form>
       </div>
     )
   }
@@ -162,110 +166,105 @@ export default function KhoThuePage() {
         <div className="max-w-7xl mx-auto px-6 py-3 flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0"><Boxes className="w-5 h-5" /></div>
           <div className="min-w-0">
-            <div className="text-base font-bold text-slate-800 leading-tight">Kho máy thuê</div>
+            <div className="text-base font-semibold text-slate-800 leading-tight">Kho máy thuê</div>
             <div className="text-xs text-slate-400">{user.full_name}</div>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <Button variant="outline" onClick={fetchList} disabled={loading} className="gap-1 h-9"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Làm mới</Button>
-            <Button variant="outline" onClick={logout} className="gap-1 h-9 text-slate-600"><LogOut className="w-4 h-4" /> Đăng xuất</Button>
+            <Button variant="outline" onClick={fetchList} disabled={loading} className="gap-1.5 h-8"><RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Làm mới</Button>
+            <Button variant="outline" onClick={logout} className="gap-1.5 h-8 text-slate-600"><LogOut className="w-3.5 h-3.5" /> Đăng xuất</Button>
           </div>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-6 py-6 space-y-4">
-        {/* Bộ lọc */}
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm serial / model / khách..." className="pl-9 pr-7 bg-white w-80" />
-            {q && (
-              <button
-                type="button"
-                onClick={() => setQ('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-semibold"
-                title="Xóa tìm kiếm"
-              >
-                ✕
-              </button>
-            )}
+      <div className="max-w-7xl mx-auto px-6 py-5 space-y-3">
+        {/* Khung danh sách chuẩn ListFrame */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="p-3 border-b border-slate-100 flex items-center gap-3 flex-wrap">
+            <SearchInput
+              value={q}
+              onChange={setQ}
+              placeholder="Tìm serial / model / khách…"
+              className="w-80"
+            />
+            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+              <input type="checkbox" checked={chuaChoThue} onChange={e => setChuaChoThue(e.target.checked)} className="w-3.5 h-3.5 accent-blue-600" />
+              <span>Chỉ máy chưa cho thuê</span>
+              {chuaThueCount > 0 && <Badge tone="amber">{chuaThueCount}</Badge>}
+            </label>
+            <ClearFilters show={Boolean(q.trim() || chuaChoThue)} onClear={() => { setQ(''); setChuaChoThue(false) }} />
+            <span className="text-xs text-slate-500 ml-auto">{filtered.length} máy</span>
           </div>
-          <label className="flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer select-none">
-            <input type="checkbox" checked={chuaChoThue} onChange={e => setChuaChoThue(e.target.checked)} className="w-4 h-4 accent-amber-600" />
-            Chỉ máy chưa cho thuê {chuaThueCount > 0 && <span className="text-amber-600 font-semibold">({chuaThueCount})</span>}
-          </label>
-          <span className="text-sm text-slate-500 ml-auto">{filtered.length} máy</span>
-        </div>
 
-        {/* Bảng */}
-        <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th onClick={() => handleSort('serial')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'serial' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Serial
-                    {sortField === 'serial' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSort('model')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'model' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Model
-                    {sortField === 'model' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSort('khach_hang')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'khach_hang' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Khách lúc giám định
-                    {sortField === 'khach_hang' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSort('khach_hien_tai')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'khach_hien_tai' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Khách đang thuê
-                    {sortField === 'khach_hien_tai' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSort('tinh_trang')} className={`text-left px-3 py-2.5 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'tinh_trang' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Trạng thái
-                    {sortField === 'tinh_trang' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th onClick={() => handleSort('counter')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'counter' ? 'text-blue-600 font-bold bg-blue-50/60' : ''}`}>
-                  <div className="flex items-center gap-1">
-                    Counter
-                    {sortField === 'counter' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
-                  </div>
-                </th>
-                <th className="text-center px-3 py-2.5 font-semibold whitespace-nowrap">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && rows.length === 0 ? (
-                <tr><td colSpan={7} className="text-center text-slate-400 py-10">Đang tải…</td></tr>
-              ) : sortedRows.length === 0 ? (
-                <tr><td colSpan={7} className="text-center text-slate-400 py-10">Không có máy nào.</td></tr>
-              ) : sortedRows.map(r => (
-                <tr key={r.id} className={`border-t border-slate-100 align-top hover:bg-slate-50/60 ${r.da_thue_lai ? 'bg-rose-50/40' : ''}`}>
-                  <td className="px-3 py-2.5 font-mono whitespace-nowrap">{r.serial || '—'}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">{r.model || '—'}</td>
-                  <td className="px-3 py-2.5">{r.khach_hang || '—'}</td>
-                  <td className="px-3 py-2.5">
-                    {r.khach_hien_tai
-                      ? <span className={r.da_thue_lai ? 'text-rose-700 font-medium' : 'text-slate-600'}>
-                          {r.da_thue_lai && <AlertTriangle className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{r.khach_hien_tai}
-                        </span>
-                      : <span className="text-slate-300">—</span>}
-                  </td>
-                  <td className="px-3 py-2.5 min-w-[16rem] text-slate-600">{r.tinh_trang || '—'}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">{r.counter || '—'}</td>
-                  <td className="px-3 py-2.5 text-center">
-                    <button onClick={() => setDetail(r)} title="Xem chi tiết vật tư" className="text-slate-500 hover:text-blue-700 inline-flex"><FileText className="w-4 h-4" /></button>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-500 text-[10.5px] uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th onClick={() => handleSort('serial')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'serial' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      Serial
+                      {sortField === 'serial' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('model')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'model' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      Model
+                      {sortField === 'model' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('khach_hang')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'khach_hang' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      Khách lúc giám định
+                      {sortField === 'khach_hang' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('khach_hien_tai')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'khach_hien_tai' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      Khách đang thuê
+                      {sortField === 'khach_hien_tai' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('tinh_trang')} className={`text-left px-3 py-2.5 font-semibold cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'tinh_trang' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      Trạng thái
+                      {sortField === 'tinh_trang' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('counter')} className={`text-left px-3 py-2.5 font-semibold whitespace-nowrap cursor-pointer select-none transition-colors hover:bg-slate-100 ${sortField === 'counter' ? 'text-blue-600 bg-blue-50/60' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      Counter
+                      {sortField === 'counter' && (sortAsc ? <ChevronUp className="w-3.5 h-3.5 text-blue-600" /> : <ChevronDown className="w-3.5 h-3.5 text-blue-600" />)}
+                    </div>
+                  </th>
+                  <th className="text-center px-3 py-2.5 font-semibold whitespace-nowrap">Thao tác</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading && rows.length === 0 ? (
+                  <tr><td colSpan={7} className="text-center text-slate-400 py-10 text-sm">Đang tải…</td></tr>
+                ) : sortedRows.length === 0 ? (
+                  <tr><td colSpan={7} className="text-center text-slate-400 py-10 text-sm">Không có máy nào.</td></tr>
+                ) : sortedRows.map(r => (
+                  <tr key={r.id} className={`align-top hover:bg-slate-50/60 ${r.da_thue_lai ? 'bg-rose-50/40' : ''}`}>
+                    <td className="px-3 py-2.5 font-mono font-medium text-slate-800 whitespace-nowrap">{r.serial || '—'}</td>
+                    <td className="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">{r.model || '—'}</td>
+                    <td className="px-3 py-2.5 text-slate-700">{r.khach_hang || '—'}</td>
+                    <td className="px-3 py-2.5">
+                      {r.khach_hien_tai
+                        ? <span className={r.da_thue_lai ? 'text-rose-700 font-medium' : 'text-slate-600'}>
+                            {r.da_thue_lai && <AlertTriangle className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{r.khach_hien_tai}
+                          </span>
+                        : <Badge tone="amber">Chưa cho thuê</Badge>}
+                    </td>
+                    <td className="px-3 py-2.5 min-w-[16rem] text-slate-600">{r.tinh_trang || '—'}</td>
+                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums text-slate-700">{r.counter || '—'}</td>
+                    <td className="px-3 py-2.5 text-center">
+                      <button onClick={() => setDetail(r)} title="Xem chi tiết vật tư" className="text-slate-500 hover:text-blue-600 inline-flex p-1 rounded hover:bg-blue-50 cursor-pointer"><FileText className="w-4 h-4" /></button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -295,23 +294,23 @@ export default function KhoThuePage() {
                   <Info label="Khách đang thuê" value={detail.khach_hien_tai} />
                   <Info label="Counter" value={detail.counter} />
                   <Info label="KTV giám định" value={detail.ktv} />
-                  <Info label="Ngày lập" value={fmtDate(detail.ngay)} />
+                  <Info label="Ngày lập" value={fmtDateUi(detail.ngay)} />
                   <Info label="Ngày kiểm tra" value={d.ins_date} />
                 </div>
                 {String(d.machine_condition ?? '').trim() && (
                   <div className="space-y-1">
-                    <div className="text-[11px] font-bold text-slate-400 uppercase">Tình trạng chung</div>
+                    <div className="text-[11px] font-semibold text-slate-400 uppercase">Tình trạng chung</div>
                     <div className="text-sm text-slate-700 bg-slate-50 rounded-md px-3 py-2 whitespace-pre-wrap">{d.machine_condition}</div>
                   </div>
                 )}
                 {String(d.ly_do ?? '').trim() && (
                   <div className="space-y-1">
-                    <div className="text-[11px] font-bold text-slate-400 uppercase">Lý do giám định</div>
+                    <div className="text-[11px] font-semibold text-slate-400 uppercase">Lý do giám định</div>
                     <div className="text-sm text-slate-700 bg-slate-50 rounded-md px-3 py-2 whitespace-pre-wrap">{d.ly_do}</div>
                   </div>
                 )}
                 <div className="space-y-2">
-                  <div className="text-[11px] font-bold text-slate-400 uppercase">Chi tiết vật tư / bộ phận ({vt.length})</div>
+                  <div className="text-[11px] font-semibold text-slate-400 uppercase">Chi tiết vật tư / bộ phận ({vt.length})</div>
                   {vt.length === 0 ? (
                     <p className="text-xs text-slate-400">Biên bản không ghi chi tiết vật tư.</p>
                   ) : (
@@ -340,7 +339,7 @@ export default function KhoThuePage() {
 function Info({ label, value, mono }: { label: string; value: any; mono?: boolean }) {
   return (
     <div className="space-y-0.5">
-      <div className="text-[10px] font-bold text-slate-400 uppercase">{label}</div>
+      <div className="text-[10.5px] font-semibold text-slate-400 uppercase">{label}</div>
       <div className={`text-sm text-slate-800 break-words ${mono ? 'font-mono' : ''}`}>{String(value ?? '').trim() || '—'}</div>
     </div>
   )

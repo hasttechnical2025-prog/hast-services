@@ -646,7 +646,20 @@ export function HdbtEditModal({
     [maCum, loaiHd, soHddv, ngayKy, ngayBatDau, ngayKetThuc, tamHoanTu, tamHoanDen, ghiChu, trangThai, items],
   )
   const [initialEditSnap] = useState(() => currentEditSnap)
-  const isEditDirty = mode !== 'edit' || !isSameDirtyValue(initialEditSnap, currentEditSnap)
+  const hasUnsavedChanges = !isSameDirtyValue(initialEditSnap, currentEditSnap)
+  const isEditDirty = mode !== 'edit' || hasUnsavedChanges
+
+  const requestClose = async () => {
+    if (saving) return
+    if (hasUnsavedChanges) {
+      const ok = await confirm(
+        'Hợp đồng đang có thay đổi chưa lưu.\n\nBạn chắc chắn muốn đóng và bỏ các chỉnh sửa vừa nhập?',
+        { confirmLabel: 'Đóng bỏ thay đổi', danger: true },
+      )
+      if (!ok) return
+    }
+    onClose()
+  }
 
   // Chuyển cách tính kỳ tái ký; tự điền lại Từ ngày / Đến hết ngày theo lựa chọn.
   const applyKyMode = (m: 'noi_tiep' | 'theo_ngay_ky') => {
@@ -893,7 +906,7 @@ export function HdbtEditModal({
               Kỳ hợp đồng hỗ trợ vắt ngang 2 năm (VD 01/07/2026 → 30/06/2027). Tại đây chỉ Admin sửa <b>cấu trúc</b> (kỳ · máy · lịch · trạng thái); còn <b>Số HĐDV · Ngày ký · Đơn giá · Số tháng</b> do Office nhập ở màn &ldquo;Phí bảo trì&rdquo; (cả staff) và được giữ nguyên khi sửa HĐ.
             </p>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700 p-1"><X className="w-5 h-5" /></button>
+          <button onClick={requestClose} className="text-slate-400 hover:text-slate-700 p-1"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
@@ -1209,7 +1222,7 @@ export function HdbtEditModal({
             )}
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={onClose} disabled={saving} className="h-9 text-xs">Hủy</Button>
+            <Button variant="outline" onClick={requestClose} disabled={saving} className="h-9 text-xs">Hủy</Button>
             <Button onClick={handleSave} disabled={saving || !isEditDirty} className="h-9 px-4 text-xs gap-1.5">
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>{saving ? 'Đang lưu…' : mode === 'renew' ? 'Xác nhận tái ký' : mode === 'edit' ? 'Lưu hợp đồng' : 'Tạo hợp đồng'}</span>

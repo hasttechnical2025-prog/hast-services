@@ -828,8 +828,7 @@ export default function PhieuDeNghiModule({
     setEditingId(null)
     setViewOnly(false)
     setViewingRow(null)
-    editDirty.setBaseline(null)
-    setForm({
+    const initForm = {
       so_phieu: nextSoPhieu,
       ngay_lap: todayIsoVN(),
       ten_may: '',
@@ -846,10 +845,26 @@ export default function PhieuDeNghiModule({
       ky_pkt: 'Trần Kiên',
       nguoi_lap: currentUserName || 'Admin',
       tac_dong_ton: true,
-    })
-    setLinesXuat([makeEmptyLine('xuat_ra', 1), makeEmptyLine('xuat_ra', 2)])
-    setLinesNhap([makeEmptyLine('nhap_lai', 1), makeEmptyLine('nhap_lai', 2)])
+    }
+    const initXuat = [makeEmptyLine('xuat_ra', 1), makeEmptyLine('xuat_ra', 2)]
+    const initNhap = [makeEmptyLine('nhap_lai', 1), makeEmptyLine('nhap_lai', 2)]
+    setForm(initForm)
+    setLinesXuat(initXuat)
+    setLinesNhap(initNhap)
+    editDirty.setBaseline(buildPdnSnap(initForm, initXuat, initNhap))
     setModalOpen(true)
+  }
+
+  const requestCloseModal = async () => {
+    if (submitting) return
+    if (!viewOnly && editDirty.isDirty) {
+      const ok = await confirm(
+        'Phiếu đề nghị đang có thay đổi chưa lưu.\n\nBạn chắc chắn muốn đóng và bỏ các nội dung vừa nhập?',
+        { confirmLabel: 'Đóng bỏ thay đổi', danger: true },
+      )
+      if (!ok) return
+    }
+    setModalOpen(false)
   }
 
   const openDetailModal = async (phieu: PhieuDeNghi, readOnly: boolean) => {
@@ -1549,7 +1564,7 @@ export default function PhieuDeNghiModule({
               </div>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={requestCloseModal}
                 disabled={submitting}
                 aria-label="Đóng"
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
@@ -1985,7 +2000,7 @@ export default function PhieuDeNghiModule({
               )}
               <Button
                 variant="outline"
-                onClick={() => setModalOpen(false)}
+                onClick={requestCloseModal}
                 disabled={submitting}
                 className="h-9 px-4 text-xs"
               >

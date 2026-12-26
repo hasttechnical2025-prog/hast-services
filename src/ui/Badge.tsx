@@ -26,9 +26,9 @@ export const KET_QUA_TONE: Record<string, BadgeTone> = {
   'Chưa hoàn thành': 'rose',
 }
 
-export function Badge({ children, tone = 'slate', className }: { children: React.ReactNode, tone?: BadgeTone, className?: string }) {
+export function Badge({ children, tone = 'slate', className, title }: { children: React.ReactNode, tone?: BadgeTone, className?: string, title?: string }) {
   return (
-    <span className={cn('inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap', TONES[tone], className)}>
+    <span title={title} className={cn('inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap', TONES[tone], className)}>
       {children}
     </span>
   )

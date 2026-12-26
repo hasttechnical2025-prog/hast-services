@@ -27,7 +27,8 @@ import { useRealtimeRefetch } from '@/lib/useRealtime'
 import { DATHANG_TOPIC, DATA_EVENT } from '@/lib/realtime'
 import { exportRowsToExcel } from '@/lib/excel'
 import { todayIsoVN } from '@/lib/bao-tri'
-import { usePaged, ListFrame, StatCard, StatRow, BoxLoading, DateRangeField, SearchInput, ClearFilters, fmtDate, normVi } from '@/ui'
+import { usePaged, ListFrame, StatCard, StatRow, BoxLoading, DateRangeField, SearchInput, ClearFilters, fmtDate, normVi, useDirtyState } from '@/ui'
+import { normDirtyNumber, normDirtyText } from '@/lib/dirty-state'
 import type { DatHangLine } from './useDatHangCart'
 
 export interface DatHangInventoryItem {
@@ -184,6 +185,24 @@ export function DatHangTool({
   const [draftLines, setDraftLines] = useState<DatHangLine[]>([])
   const activeLines = editingDraftId ? draftLines : lines
   const setActiveLines: React.Dispatch<React.SetStateAction<DatHangLine[]>> = editingDraftId ? setDraftLines : setLines
+
+  const buildDraftSnap = (
+    f: { ngay_dat: string; nha_cung_cap: string; so_don_hang: string; ghi_chu: string },
+    list: DatHangLine[],
+  ) => ({
+    ngay_dat: normDirtyText(f.ngay_dat),
+    nha_cung_cap: normDirtyText(f.nha_cung_cap),
+    so_don_hang: normDirtyText(f.so_don_hang),
+    ghi_chu: normDirtyText(f.ghi_chu),
+    lines: list
+      .filter((l) => normDirtyText(l.ma_hang))
+      .map((l) => ({
+        ma_hang: normDirtyText(l.ma_hang).toUpperCase(),
+        sl_dat: normDirtyNumber(l.sl_dat, 0, { integer: true }),
+      })),
+  })
+  const draftSnap = useMemo(() => buildDraftSnap(form, draftLines), [form, draftLines])
+  const draftDirty = useDirtyState(draftSnap)
 
   const [excelSuccessModal, setExcelSuccessModal] = useState<{ isOpen: boolean; order: DatHangOrder } | null>(null)
   const [tab, setTab] = useState<'tao_don' | 'danh_sach'>(readOnly ? 'danh_sach' : 'tao_don')
@@ -409,6 +428,7 @@ export function DatHangTool({
   }
 
   const handleCreate = async (isDaDat: boolean) => {
+    if (!isDaDat && editingDraftId && !draftDirty.isDirty) return
     if (!form.nha_cung_cap.trim()) return showNotification('error', 'Vui lòng chọn hoặc nhập Nhà cung cấp')
     const valid = activeLines.filter(l => l.ma_hang && parseInt(l.sl_dat, 10) > 0)
     if (valid.length === 0) return showNotification('error', 'Thêm ít nhất một dòng hàng hợp lệ')
@@ -426,6 +446,7 @@ export function DatHangTool({
         if (editingDraftId) {
           setEditingDraftId(null)
           setDraftLines([])
+          draftDirty.setBaseline(null)
         } else {
           setLines([])
         }
@@ -555,22 +576,33 @@ export function DatHangTool({
   }
 
   const startEditDraft = (o: DatHangOrder) => {
-    setEditingDraftId(o.id)
-    setForm({
+    const initForm = {
       ngay_dat: o.ngay_dat || todayIsoVN(),
       nha_cung_cap: o.nha_cung_cap || '',
       so_don_hang: o.so_don_hang || '',
       ghi_chu: o.ghi_chu || '',
       da_dat: false,
-    })
-    setDraftLines((o.soct_dat_hang_ct || []).map(l => ({ ma_hang: l.ma_hang, sl_dat: String(l.sl_dat) })))
+    }
+    const initLines = (o.soct_dat_hang_ct || []).map(l => ({ ma_hang: l.ma_hang, sl_dat: String(l.sl_dat) }))
+    setEditingDraftId(o.id)
+    setForm(initForm)
+    setDraftLines(initLines)
+    draftDirty.setBaseline(buildDraftSnap(initForm, initLines))
     setTab('tao_don')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const cancelEditDraft = () => {
+  const cancelEditDraft = async () => {
+    if (draftDirty.isDirty) {
+      const ok = await confirm(
+        'Đơn nháp đang chỉnh sửa có thay đổi chưa lưu.\n\nBạn chắc chắn muốn hủy chỉnh sửa và bỏ các thay đổi này?',
+        { confirmLabel: 'Bỏ thay đổi', danger: true },
+      )
+      if (!ok) return
+    }
     setEditingDraftId(null)
     setDraftLines([])
+    draftDirty.setBaseline(null)
     setForm({ ngay_dat: todayIsoVN(), nha_cung_cap: '', so_don_hang: '', ghi_chu: '', da_dat: false })
   }
 
@@ -1044,7 +1076,7 @@ export function DatHangTool({
               <Button
                 type="button"
                 onClick={() => handleCreate(false)}
-                disabled={saving || activeLines.length === 0}
+                disabled={saving || activeLines.length === 0 || (Boolean(editingDraftId) && !draftDirty.isDirty)}
                 variant="outline"
                 className="w-1/2 h-9 gap-1.5 text-xs border-blue-200 text-blue-700 hover:bg-blue-50"
               >

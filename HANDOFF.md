@@ -17,14 +17,17 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-26 (sáng) · agent: GA · nhánh: `main` (Dirty-State Đợt 1 + 2 + 3 — chốt sổ 100% PC & Mobile) · đã verify xanh (`tsc` + 26/26 file test, 218 tests + `check-ui.mjs`)
+**Cập nhật lần cuối:** 2026-12-26 (sáng) · agent: GA · nhánh: `main` (Dirty-State toàn app + Dọn UI Kinh doanh + Xác nhận đóng chưa lưu) · đã verify xanh (`tsc` + 26/26 file test, 218 tests + `check-ui.mjs`)
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Không còn code dở dang.** Đã hoàn thiện & đẩy **Cơ chế Dirty-State trọn bộ 3 đợt (100% Counter Reader PC, Sổ công tác `/qlkt`, và Mobile mọi role)**:
+- **Không còn code dở dang.** Đã hoàn thiện trọn bộ **Dirty-State toàn app**, dọn chuẩn UI 2027 cụm Kinh doanh và nâng cấp **xác nhận đóng khi có thay đổi chưa lưu (`ConfirmDialog`, 0% popup trình duyệt)**:
   - **Lõi dùng chung (`src/lib/dirty-state.ts`, `src/lib/dirty-state.test.ts` — 12 tests, `src/ui/useDirtyState.ts` export ở `@/ui`, cập nhật `docs/design-system.md`):** chuẩn hóa so sánh (trim, null/`""`, key sort, số/mã), chống ghi đè bản nháp khi Realtime/reload nền về (`syncFromServer`), 4 trạng thái nút (`clean` · `dirty` · `saving` · `saved` nháy xanh `✓ Đã lưu` 1,5s rồi tự mờ; giữ sáng nếu lưu lỗi).
-  - **Đợt 1 — Counter Reader PC (100%) + Mobile Admin `/m` (`745ed13`, `4d01e6f`):** `SystemAgentUpdateView`, `SystemTelegramView`, `SystemPermissionsView`, Modal *Thiết lập & Liên kết* (`PrinterDetailView`), Modal *Sửa lịch / targets* (`AgentsView`), và `AdminMobileConsole` (Bottom Sheet Quyền KTV + 3 khối Quản trị Counter Reader độc lập). Gỡ nút `Mặc định` thừa ở Sidebar (`CounterShell.tsx`, giữ click đúp cạnh để reset `208px`).
-  - **Đợt 2 — Sổ công tác `/qlkt` Cấu hình & Danh mục lõi (`7df56c7`):** đồng bộ 4 trạng thái nháy `✓ Đã lưu` cho `CaiDatHeThongTool`; gắn Dirty-State cho chế độ Sửa ở `UserManagementTool`, `DanhMucTool`, `AliasTool`, `CustomerListTool` (đồng bộ baseline khi *Đổi mã…*), `KhachCumTool`, `HdbtModals` (`mode === 'edit'`), `InventoryManagementTool`, `KhoMayThueTool`, và `DonGiaKhungTab` (cả 2 modal *Đơn giá máy* & *Hợp đồng khung*).
-  - **Đợt 3 — Form sửa nghiệp vụ PC & Mobile `/m` (`tech_admin`):** `PhiBaoTriModule` (Modal sửa Số HĐDV & đơn giá phí BT), `GiamDinhTool` (Sửa biên bản), `PhieuDeNghiModule` (Sửa phiếu, `syncFromServer` chống dirty oan khi nạp chi tiết), `JobForm` (Sửa phiếu giao việc, tính cả tick BBGĐ + fix giữ nguyên KM cũ lúc mới mở modal sửa), `FbvnModule` (nút *Lưu* thuần ở Sửa hồ sơ bảo hành — giữ 2 nút xuất Word luôn sáng — và Sửa dòng `RefTable` PL-Invoice / DM hàng), cùng 2 modal Mobile `/m` cho `tech_admin` (`JobEditSheet` & *Sửa ca OT*). *(Giữ nguyên mọi chế độ Tạo mới / Tái ký và các thao tác 1 chạm.)*
+  - **Đợt 1–3 (`745ed13` → `acc7246`):** 100% Counter Reader PC + Mobile Admin `/m` + gỡ nút `Mặc định` thừa Sidebar + 10 màn cấu hình/danh mục `/qlkt` + 6 màn sửa nghiệp vụ (`PhiBaoTriModule`, `GiamDinhTool`, `PhieuDeNghiModule`, `JobForm`, `FbvnModule`, Mobile `/m` `tech_admin`).
+  - **Đợt hoàn thiện cuối:**
+    - `DatHangTool.tsx`: giữ nguyên UI hiện tại (đã note coi như xong trong `docs/design-system.md`), gắn Dirty-State cho nút *Lưu đè nháp* + `ConfirmDialog` khi hủy đơn nháp đang sửa dở.
+    - Cụm Kinh doanh (`/lenh-xuat-hang`, `/kho-thue`): dọn chuẩn UI 2027 (`SearchInput`, `ClearFilters`, `Badge` pill, sort cột danh sách Lệnh xuất, chuẩn hóa typography) + gắn Dirty-State cho 3 form sửa (*Lệnh xuất*, *Danh mục máy*, *Danh mục khách*).
+    - Xác nhận **`/admin` legacy đã khai tử sạch** (`src/app/admin/page.tsx` chỉ còn 15 dòng `redirect('/qlkt')`; giữ nguyên `/admin/scan` cho quét QR từ `/m` & sổ theo dõi, và giữ `/api/admin/*`).
+    - Nâng cấp **cảnh báo có thay đổi chưa lưu khi bấm Hủy / Đóng** bằng `ConfirmDialog` (không dùng popup trình duyệt) trên 7 form dài: `CaiDatHeThongTool`, `HdbtModals`, `JobForm`, `PhieuDeNghiModule`, `GiamDinhTool`, `DatHangTool`, `/lenh-xuat-hang`.
 - **Đợt nâng cấp 2026-12-25 đã ổn định trên production (`de2e9ac`):**
   - **Agent v2.4.0 ĐÃ TEST LIVE THÀNH CÔNG tại khách hàng (Mirai Clinic / 36288):** bản `agent.cjs` v2.4.0 (360,3 KB, SHA-256 `7a9f8ee0064175bf640e3e2540c4ab9002628fe69a37b5f51764d8f8cc7d2612`, chạy trên `node.exe` 32-bit chính chủ vượt Win 11 Smart App Control) đã tự đọc IP từ Windows TCP/IP Printer Ports / quét ra máy photo tại khách hàng thực tế và đồng bộ counter lên server ổn định.
   - **Hoàn thiện UI/UX Counter Reader PC (`1397ef4` → `de2e9ac`):**
@@ -42,10 +45,9 @@
 - **Agent v2.4.0 (`agent.cjs` + `node.exe` 32-bit chính chủ):** chuẩn cài đặt mới trên Win 10 & Win 11 Smart App Control (lệnh PowerShell 1 dòng dán trực tiếp không bọc `powershell.exe` tránh ClickFix, `Get-ScheduledTask` thay `schtasks`, `uninstall.ps1`).
 
 ## ✅ Việc cần làm tiếp
-- [x] **Hoàn tất trọn bộ Dirty-State (Đợt 1 + 2 + 3):** Counter Reader PC, Sổ công tác `/qlkt`, và Mobile `/m` (Admin + Tech Admin).
+- [x] **Hoàn tất trọn bộ Dirty-State + Dọn UI Kinh doanh + Cảnh báo đóng chưa lưu (`ConfirmDialog`).**
 - [ ] Admin hoàn tất training KTV trên điểm test `99999` và mở dần công tắc `Counter` cho từng KTV / bật quyền cho `tech_admin`, `staff` khi sẵn sàng.
 - [ ] Nhớ xoay mới GitHub Fine-grained PAT (`CR_AGENT_GH_TOKEN`, hạn 90 ngày, tạo 2026-12-24 → hết hạn khoảng cuối tháng 03/2027).
-- [ ] (Tùy chọn) Dọn UI cho phần còn lại: `DatHangTool.tsx`, cụm Kinh doanh (`/lenh-xuat-hang`, `/kho-thue`), mobile (`/ktv`, `/m`).
 
 ## ⚠️ Cảnh báo / đang chờ
 - **Migration SQL:** đã chạy đồng bộ tới **`129` (`cr_consumable_alerts`)** trên Supabase production (`gdlsyktofnvmzajocfcs`) và đã gộp vào `migrations/supabase_migrations_ALL.sql`. *(Máy local đã đăng nhập `supabase` CLI với Management API.)*

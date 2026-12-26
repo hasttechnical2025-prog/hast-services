@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { X, Plus, Trash2, Loader2, MapPin, AlertTriangle, Check } from 'lucide-react'
 import DateField from '@/components/DateField'
+import { useConfirm } from '@/components/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { loaiHdBadge } from '@/lib/hd-status'
 import { LOAI_HD_BAO_TRI, nghiBaoTri, coBaoTriThang, moTaLichBaoTri, fmtThang } from '@/lib/bao-tri'
@@ -43,6 +44,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   refetchInventory: () => void
 }) {
   const editing = !!editingJob
+  const { confirm, confirmNode } = useConfirm()
   const { config } = useSession()
   const ptList = useMemo(() => parsePhuongTienList(config[PHUONG_TIEN_CFG_KEY]), [config])
   const [form, setForm] = useState<JForm>(() => {
@@ -366,7 +368,20 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   })
   const [initialJobSnap] = useState(() => normalizeJobSnap(form))
   const hasGdAction = gdSelectedIds.size > 0 || dongGdKhongVt
-  const isJobDirty = !editing || hasGdAction || !isSameDirtyValue(initialJobSnap, normalizeJobSnap(form))
+  const hasFormDiff = !isSameDirtyValue(initialJobSnap, normalizeJobSnap(form))
+  const isJobDirty = !editing || hasGdAction || hasFormDiff
+
+  const requestClose = async () => {
+    if (submitting) return
+    if (hasFormDiff || (editing && hasGdAction)) {
+      const ok = await confirm(
+        'Phiếu giao việc đang có thay đổi chưa lưu.\n\nBạn chắc chắn muốn đóng và bỏ các nội dung vừa nhập?',
+        { confirmLabel: 'Đóng bỏ thay đổi', danger: true },
+      )
+      if (!ok) return
+    }
+    onClose()
+  }
 
   const save = async () => {
     if (lock.current) return
@@ -453,7 +468,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
       <div className="bg-white rounded-xl shadow-xl w-full max-w-6xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="p-6 border-b border-slate-100 flex justify-between items-center sticky top-0 bg-white z-10">
           <h2 className="text-xl font-semibold text-slate-800">{editing ? 'Sửa công việc' : 'Giao công việc mới'}</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X className="w-6 h-6" /></button>
+          <button onClick={requestClose} className="text-slate-400 hover:text-slate-600"><X className="w-6 h-6" /></button>
         </div>
 
         {editing && !canEdit && <div className="mx-5 mt-3 px-3 py-2 rounded-md bg-amber-50 border border-amber-200 t2 text-amber-800">KTV đã bắt đầu việc — chỉ admin mới sửa được phiếu này.</div>}
@@ -810,7 +825,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
         </div>
 
         <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-100">
-          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Hủy</Button>
+          <Button type="button" variant="outline" onClick={requestClose} disabled={submitting}>Hủy</Button>
           <Button onClick={save} disabled={submitting || (editing && (!canEdit || !isJobDirty))} className="bg-blue-600 hover:bg-blue-700 text-white">
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />}{editing ? 'Cập nhật công việc' : 'Lưu công việc & Báo KTV'}
           </Button>
@@ -964,6 +979,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
           </div>
         </div>
       )}
+      {confirmNode}
     </div>
   )
 }

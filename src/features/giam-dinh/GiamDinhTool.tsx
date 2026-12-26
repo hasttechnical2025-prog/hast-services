@@ -321,12 +321,35 @@ export function GiamDinhTool({
   const editDirty = useDirtyState(editDraft)
 
   const openCreateForm = () => {
+    const initForm = makeEmptyForm()
     setEditingId(null)
-    setForm(makeEmptyForm())
+    setForm(initForm)
     setVatTu([])
-    editDirty.setBaseline(null)
+    editDirty.setBaseline({
+      ma_may: normDirtyText(initForm.ma_may),
+      ngay_giam_dinh: normDirtyText(initForm.ngay_giam_dinh),
+      ktv_giam_dinh: normDirtyText(initForm.ktv_giam_dinh),
+      vi_tri: normDirtyText(initForm.vi_tri),
+      so_dem: normDirtyText(initForm.so_dem),
+      tinh_trang_may: normDirtyText(initForm.tinh_trang_may),
+      da_bao_gia: Boolean(initForm.da_bao_gia),
+      ghi_chu: normDirtyText(initForm.ghi_chu),
+      vat_tu: [],
+    })
     setOnlyModel(true)
     setFormOpen(true)
+  }
+
+  const requestCloseForm = async () => {
+    if (saving) return
+    if (editDirty.isDirty) {
+      const ok = await confirm(
+        'Biên bản giám định đang có thay đổi chưa lưu.\n\nBạn chắc chắn muốn đóng và bỏ các nội dung vừa nhập?',
+        { confirmLabel: 'Đóng bỏ thay đổi', danger: true },
+      )
+      if (!ok) return
+    }
+    setFormOpen(false)
   }
 
   const openEditForm = (r: GiamDinhRecord) => {
@@ -728,7 +751,7 @@ export function GiamDinhTool({
                 <ClipboardCheck className="w-5 h-5 text-blue-600" />
                 {editingId ? 'Sửa biên bản giám định' : 'Lập biên bản giám định'}
               </h3>
-              <button type="button" onClick={() => setFormOpen(false)} className="text-slate-400 hover:text-slate-600 text-xl leading-none">✕</button>
+              <button type="button" onClick={requestCloseForm} className="text-slate-400 hover:text-slate-600 text-xl leading-none">✕</button>
             </div>
 
             <div className="overflow-y-auto p-6 space-y-4">
@@ -846,7 +869,7 @@ export function GiamDinhTool({
                   Đã báo giá
                 </label>
                 <div className="flex items-center gap-2">
-                  <Button type="button" variant="outline" onClick={() => setFormOpen(false)} className="h-10">Hủy</Button>
+                  <Button type="button" variant="outline" onClick={requestCloseForm} className="h-10">Hủy</Button>
                   <Button onClick={handleSave} disabled={saving || (Boolean(editingId) && !editDirty.isDirty)} className="h-10 gap-2 bg-emerald-600 hover:bg-emerald-700">
                     {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ClipboardCheck className="w-4 h-4" />}
                     {saving ? 'Đang lưu…' : (editingId ? 'Lưu thay đổi' : 'Lưu biên bản')}
