@@ -9,6 +9,7 @@ import { CustomerCombobox } from './CustomerCombobox'
 import { MaterialCombobox } from './MaterialCombobox'
 import { createCustomer, saveJob, importPdf, fetchMayStatus, addKhoItem, closeGiamDinh, updateGiamDinhItems, checkReport, type ReportDup, type GiamDinhItemUpdate } from './api'
 import { fmtDate, MoneyInput } from '@/ui'
+import { isSameDirtyValue, normDirtyNumber, normDirtyText } from '@/lib/dirty-state'
 import { INVOICE_MAX_DECIMALS } from '@/lib/invoice-math'
 import { emptyForm, emptyVatTu, todayVN, LOAI_CV_CAN_VAT_TU, RENTAL_LOAI_HD, type Job, type JobForm as JForm } from './types'
 import { useSession } from '@/features/_shell/SessionProvider'
@@ -128,7 +129,11 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
     : (ptList.find(p => p.ten === form.phuong_tien && p.km0)?.ten || (/cpn/i.test(form.ghi_chu) ? 'CPN' : form.phuong_tien))
 
   // Autofill km khi chọn khách; điền mã máy theo khách nếu đang trống. KHÔNG autofill km nếu đang thuộc luật km=0.
+  // Khi sửa phiếu cũ, bỏ qua lần mount đầu để giữ đúng KM đã lưu trên phiếu (chỉ autofill khi đổi khách).
+  const prevCustIdRef = useRef(form.id_khach_hang)
   useEffect(() => {
+    if (editing && prevCustIdRef.current === form.id_khach_hang) return
+    prevCustIdRef.current = form.id_khach_hang
     if (!form.id_khach_hang || form.id_khach_hang === 'NEW') return
     const c = customers.find(x => x.id === form.id_khach_hang)
     if (c) setForm(prev => ({ ...prev, km: kmZero ? prev.km : (c.km_mac_dinh ?? prev.km), ma_may: prev.ma_may || c.ma_may || '' }))
@@ -331,8 +336,41 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
     finally { lock.current = false; setSubmitting(false) }
   }
 
+  const normalizeJobSnap = (f: JForm) => ({
+    ngay: normDirtyText(f.ngay),
+    ma_may: normDirtyText(f.ma_may),
+    id_khach_hang: normDirtyText(f.id_khach_hang),
+    loai_cong_viec: normDirtyText(f.loai_cong_viec),
+    km: normDirtyNumber(f.km, 0),
+    so_luong: normDirtyNumber(f.so_luong, 1, { integer: true }),
+    ktv_id: normDirtyText(f.ktv_id),
+    ktv2_id: normDirtyText(f.ktv2_id),
+    report: normDirtyText(f.report),
+    ghi_chu: normDirtyText(f.ghi_chu),
+    phuong_tien: normDirtyText(f.phuong_tien),
+    mien_phi: Boolean(f.mien_phi),
+    ten_khach_hang_moi: normDirtyText(f.ten_khach_hang_moi),
+    dia_chi_moi: normDirtyText(f.dia_chi_moi),
+    model_moi: normDirtyText(f.model_moi),
+    vi_tri_dat_may_moi: normDirtyText(f.vi_tri_dat_may_moi),
+    vat_tu: f.vat_tu
+      .filter(v => normDirtyText(v.ma_hang))
+      .map(v => ({
+        ma_hang: normDirtyText(v.ma_hang),
+        so_luong: normDirtyNumber(v.so_luong, 1),
+        don_gia: normDirtyText(v.don_gia),
+        vat: normDirtyText(v.vat),
+        hoa_don: Boolean(v.hoa_don),
+        da_tra: Boolean(v.da_tra),
+      })),
+  })
+  const [initialJobSnap] = useState(() => normalizeJobSnap(form))
+  const hasGdAction = gdSelectedIds.size > 0 || dongGdKhongVt
+  const isJobDirty = !editing || hasGdAction || !isSameDirtyValue(initialJobSnap, normalizeJobSnap(form))
+
   const save = async () => {
     if (lock.current) return
+    if (editing && !isJobDirty) return
     const loai = form.loai_cong_viec.trim()
     // Validate khách.
     let custId = form.id_khach_hang
@@ -773,7 +811,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
 
         <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-100">
           <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Hủy</Button>
-          <Button onClick={save} disabled={submitting || (editing && !canEdit)} className="bg-blue-600 hover:bg-blue-700 text-white">
+          <Button onClick={save} disabled={submitting || (editing && (!canEdit || !isJobDirty))} className="bg-blue-600 hover:bg-blue-700 text-white">
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />}{editing ? 'Cập nhật công việc' : 'Lưu công việc & Báo KTV'}
           </Button>
         </div>

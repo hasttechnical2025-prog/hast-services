@@ -16,8 +16,9 @@ import { GIAMDINH_TOPIC, DATA_EVENT } from '@/lib/realtime'
 import { todayIsoVN } from '@/lib/bao-tri'
 import {
   usePaged, ListFrame, StatCard, StatRow, BoxLoading, SearchInput, ClearFilters,
-  fmtDate, normVi, useComboboxKeys,
+  fmtDate, normVi, useComboboxKeys, useDirtyState,
 } from '@/ui'
+import { normDirtyNumber, normDirtyText } from '@/lib/dirty-state'
 
 interface CustomerItem {
   id?: string
@@ -297,17 +298,40 @@ export function GiamDinhTool({
   const [quoteDiaChi, setQuoteDiaChi] = useState('')
   const [formOpen, setFormOpen] = useState(false)
 
+  const editDraft = useMemo(
+    () => ({
+      ma_may: normDirtyText(form.ma_may),
+      ngay_giam_dinh: normDirtyText(form.ngay_giam_dinh),
+      ktv_giam_dinh: normDirtyText(form.ktv_giam_dinh),
+      vi_tri: normDirtyText(form.vi_tri),
+      so_dem: normDirtyText(form.so_dem),
+      tinh_trang_may: normDirtyText(form.tinh_trang_may),
+      da_bao_gia: Boolean(form.da_bao_gia),
+      ghi_chu: normDirtyText(form.ghi_chu),
+      vat_tu: vatTu
+        .filter((v) => v.ma_hang.trim())
+        .map((v) => ({
+          ma_hang: normDirtyText(v.ma_hang),
+          so_luong: normDirtyNumber(v.so_luong, 1, { min: 1, integer: true }),
+          ghi_chu: normDirtyText(v.ghi_chu),
+        })),
+    }),
+    [form, vatTu],
+  )
+  const editDirty = useDirtyState(editDraft)
+
   const openCreateForm = () => {
     setEditingId(null)
     setForm(makeEmptyForm())
     setVatTu([])
+    editDirty.setBaseline(null)
     setOnlyModel(true)
     setFormOpen(true)
   }
 
   const openEditForm = (r: GiamDinhRecord) => {
     setEditingId(r.id)
-    setForm({
+    const initialForm = {
       ma_may: r.ma_may || '',
       ngay_giam_dinh: r.ngay_giam_dinh || todayIsoVN(),
       ktv_giam_dinh: r.ktv_giam_dinh || '',
@@ -316,7 +340,8 @@ export function GiamDinhTool({
       tinh_trang_may: r.tinh_trang_may || '',
       da_bao_gia: !!r.da_bao_gia,
       ghi_chu: r.ghi_chu || '',
-    })
+    }
+    setForm(initialForm)
     const existingVt = (r.soct_giam_dinh_vat_tu || []).map((v) => ({
       ma_hang: v.ma_hang || '',
       so_luong: String(v.so_luong || 1),
@@ -326,6 +351,23 @@ export function GiamDinhTool({
       so_report: v.so_report || null,
     }))
     setVatTu(existingVt)
+    editDirty.setBaseline({
+      ma_may: normDirtyText(initialForm.ma_may),
+      ngay_giam_dinh: normDirtyText(initialForm.ngay_giam_dinh),
+      ktv_giam_dinh: normDirtyText(initialForm.ktv_giam_dinh),
+      vi_tri: normDirtyText(initialForm.vi_tri),
+      so_dem: normDirtyText(initialForm.so_dem),
+      tinh_trang_may: normDirtyText(initialForm.tinh_trang_may),
+      da_bao_gia: Boolean(initialForm.da_bao_gia),
+      ghi_chu: normDirtyText(initialForm.ghi_chu),
+      vat_tu: existingVt
+        .filter((v) => v.ma_hang.trim())
+        .map((v) => ({
+          ma_hang: normDirtyText(v.ma_hang),
+          so_luong: normDirtyNumber(v.so_luong, 1, { min: 1, integer: true }),
+          ghi_chu: normDirtyText(v.ghi_chu),
+        })),
+    })
     // Nếu biên bản có vật tư ngoài model máy thì tự tắt lọc model để hiển thị đủ tên hàng
     const cModel = r.soct_khach_hang?.model || customers.find((c) => c.ma_may?.toLowerCase() === (r.ma_may || '').toLowerCase())?.model
     const hasOutOfModel = !!cModel && existingVt.some((v) => {
@@ -411,6 +453,7 @@ export function GiamDinhTool({
   const removeVt = (i: number) => setVatTu((prev) => prev.filter((_, idx) => idx !== i))
 
   const handleSave = async () => {
+    if (editingId && !editDirty.isDirty) return
     if (!form.ma_may.trim()) return showNotification('error', 'Nhập mã máy')
     setSaving(true)
     try {
@@ -804,7 +847,7 @@ export function GiamDinhTool({
                 </label>
                 <div className="flex items-center gap-2">
                   <Button type="button" variant="outline" onClick={() => setFormOpen(false)} className="h-10">Hủy</Button>
-                  <Button onClick={handleSave} disabled={saving} className="h-10 gap-2 bg-emerald-600 hover:bg-emerald-700">
+                  <Button onClick={handleSave} disabled={saving || (Boolean(editingId) && !editDirty.isDirty)} className="h-10 gap-2 bg-emerald-600 hover:bg-emerald-700">
                     {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ClipboardCheck className="w-4 h-4" />}
                     {saving ? 'Đang lưu…' : (editingId ? 'Lưu thay đổi' : 'Lưu biên bản')}
                   </Button>

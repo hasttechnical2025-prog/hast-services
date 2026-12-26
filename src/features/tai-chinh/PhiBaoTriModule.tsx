@@ -14,7 +14,9 @@ import {
   fmtMoneyDec,
   parseDecMoney,
   normVi,
+  useDirtyState,
 } from '@/ui'
+import { normDirtyText } from '@/lib/dirty-state'
 import {
   Send,
   X,
@@ -25,6 +27,7 @@ import {
   SlidersHorizontal,
   Eye,
   AlertTriangle,
+  Loader2,
 } from 'lucide-react'
 import { fmtThang } from '@/lib/bao-tri'
 import { INVOICE_MAX_DECIMALS, roundDec } from '@/lib/invoice-math'
@@ -357,9 +360,26 @@ export default function PhiBaoTriModule({
     }
   }
 
+  const editPricingDraft = useMemo(
+    () =>
+      editHd && !editHd.readOnly
+        ? {
+            so_hddv: normDirtyText(editHd.so_hddv),
+            ngay_ky_hddv: normDirtyText(editHd.ngay_ky_hddv),
+            mays: editHd.mays.map((m) => ({
+              id: m.id,
+              don_gia_bt: m.don_gia_bt ?? null,
+              so_thang_bt: m.so_thang_bt ?? null,
+            })),
+          }
+        : null,
+    [editHd],
+  )
+  const editPricingDirty = useDirtyState(editPricingDraft)
+
   const openContractModal = (c: PhiBtContract, readOnly: boolean) => {
     setBulkPrice(null)
-    setEditHd({
+    const nextHd = {
       id: c.id,
       ten_khach: c.ten_khach,
       ngay_bat_dau: c.ngay_bat_dau,
@@ -371,11 +391,25 @@ export default function PhiBaoTriModule({
       mays: c.mays.map(m => ({ ...m })),
       readOnly,
       billed: c.billed,
-    })
+    }
+    setEditHd(nextHd)
+    editPricingDirty.setBaseline(
+      readOnly
+        ? null
+        : {
+            so_hddv: normDirtyText(nextHd.so_hddv),
+            ngay_ky_hddv: normDirtyText(nextHd.ngay_ky_hddv),
+            mays: nextHd.mays.map((m) => ({
+              id: m.id,
+              don_gia_bt: m.don_gia_bt ?? null,
+              so_thang_bt: m.so_thang_bt ?? null,
+            })),
+          },
+    )
   }
 
   const saveEditPricing = async () => {
-    if (!editHd || editHd.readOnly) return
+    if (!editHd || editHd.readOnly || !editPricingDirty.isDirty) return
     setSavingEdit(true)
     try {
       const res = await fetch('/api/admin/phi-bao-tri', {
@@ -928,8 +962,9 @@ export default function PhiBaoTriModule({
                   <Button variant="outline" onClick={() => setEditHd(null)} disabled={savingEdit} className="h-9 text-xs">
                     Hủy
                   </Button>
-                  <Button onClick={saveEditPricing} disabled={savingEdit} className="h-9 px-4 text-xs gap-1.5">
-                    <Save className="w-4 h-4" /> {savingEdit ? 'Đang lưu…' : 'Lưu cấu hình phí'}
+                  <Button onClick={saveEditPricing} disabled={savingEdit || !editPricingDirty.isDirty} className="h-9 px-4 text-xs gap-1.5">
+                    {savingEdit ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                    <span>{savingEdit ? 'Đang lưu…' : 'Lưu cấu hình phí'}</span>
                   </Button>
                 </>
               )}

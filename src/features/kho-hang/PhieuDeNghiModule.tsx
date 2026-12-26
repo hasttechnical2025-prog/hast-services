@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import DateField from "@/components/DateField"
 import { useConfirm } from "@/components/ConfirmDialog"
-import { usePaged, ListFrame, DateRangeField, SearchInput, ClearFilters, normVi, compareVi } from "@/ui"
+import { usePaged, ListFrame, DateRangeField, SearchInput, ClearFilters, normVi, compareVi, useDirtyState } from "@/ui"
+import { normDirtyText } from "@/lib/dirty-state"
 import { todayIsoVN } from "@/lib/bao-tri"
 import { exportRowsToExcel } from "@/lib/excel"
 import { PHIEUDENGHI_TOPIC, DATA_EVENT } from "@/lib/realtime"
@@ -779,10 +780,55 @@ export default function PhieuDeNghiModule({
     }
   }
 
+  const buildPdnSnap = (
+    f: typeof form,
+    xList: PhieuDeNghiCt[],
+    nList: PhieuDeNghiCt[],
+  ) => {
+    const normLines = (list: PhieuDeNghiCt[]) =>
+      list
+        .filter((r) => normDirtyText(r.ma_hang) || normDirtyText(r.ten_hang) || normDirtyText(r.ghi_chu))
+        .map((r) => ({
+          ten_hang: normDirtyText(r.ten_hang),
+          ma_hang: normDirtyText(r.ma_hang).toUpperCase(),
+          dvt: normDirtyText(r.dvt),
+          so_luong: r.so_luong === '' || r.so_luong == null ? '' : String(r.so_luong).trim(),
+          ghi_chu: normDirtyText(r.ghi_chu),
+          tinh_ton: Boolean(r.tinh_ton),
+        }))
+    return {
+      so_phieu: normDirtyText(f.so_phieu),
+      ngay_lap: normDirtyText(f.ngay_lap),
+      ten_may: normDirtyText(f.ten_may),
+      ma_may: normDirtyText(f.ma_may).toUpperCase(),
+      serial: normDirtyText(f.serial),
+      kho_may: normDirtyText(f.kho_may),
+      so_px: normDirtyText(f.so_px),
+      ma_kho: normDirtyText(f.ma_kho),
+      so_report: normDirtyText(f.so_report),
+      the_kho: normDirtyText(f.the_kho),
+      ly_do: normDirtyText(f.ly_do),
+      ky_bgd: normDirtyText(f.ky_bgd),
+      ky_ktt: normDirtyText(f.ky_ktt),
+      ky_pkt: normDirtyText(f.ky_pkt),
+      nguoi_lap: normDirtyText(f.nguoi_lap),
+      tac_dong_ton: Boolean(f.tac_dong_ton),
+      xuat_ra: normLines(xList),
+      nhap_lai: normLines(nList),
+    }
+  }
+
+  const editDraftSnap = useMemo(
+    () => buildPdnSnap(form, linesXuat, linesNhap),
+    [form, linesXuat, linesNhap],
+  )
+  const editDirty = useDirtyState(editDraftSnap)
+
   const openCreateModal = () => {
     setEditingId(null)
     setViewOnly(false)
     setViewingRow(null)
+    editDirty.setBaseline(null)
     setForm({
       so_phieu: nextSoPhieu,
       ngay_lap: todayIsoVN(),
@@ -810,7 +856,7 @@ export default function PhieuDeNghiModule({
     setEditingId(readOnly ? null : phieu.id)
     setViewOnly(readOnly)
     setViewingRow(phieu)
-    setForm({
+    const initialForm = {
       so_phieu: phieu.so_phieu || '',
       ngay_lap: phieu.ngay_lap ? phieu.ngay_lap.slice(0, 10) : todayIsoVN(),
       ten_may: phieu.ten_may || '',
@@ -827,21 +873,24 @@ export default function PhieuDeNghiModule({
       ky_pkt: phieu.ky_pkt || 'Trần Kiên',
       nguoi_lap: phieu.nguoi_lap || currentUserName || '',
       tac_dong_ton: phieu.tac_dong_ton !== false,
-    })
+    }
+    setForm(initialForm)
 
-    const applyLines = (ct: PhieuDeNghiCt[]) => {
+    const buildLines = (ct: PhieuDeNghiCt[]) => {
       const xList = ct.filter(c => c.loai_hang === 'xuat_ra').sort((a, b) => (a.stt || 0) - (b.stt || 0)).map(c => ({ ...c }))
       const nList = ct.filter(c => c.loai_hang === 'nhap_lai').sort((a, b) => (a.stt || 0) - (b.stt || 0)).map(c => ({ ...c }))
       if (!readOnly) {
         while (xList.length < 2) xList.push(makeEmptyLine('xuat_ra', xList.length + 1))
         while (nList.length < 2) nList.push(makeEmptyLine('nhap_lai', nList.length + 1))
       }
-      setLinesXuat(xList)
-      setLinesNhap(nList)
+      return { xList, nList }
     }
 
     // Hiển thị nhanh dữ liệu có sẵn trước khi đồng bộ bản mới nhất từ server
-    applyLines(phieu.soct_phieu_de_nghi_ct || [])
+    const first = buildLines(phieu.soct_phieu_de_nghi_ct || [])
+    setLinesXuat(first.xList)
+    setLinesNhap(first.nList)
+    editDirty.setBaseline(readOnly ? null : buildPdnSnap(initialForm, first.xList, first.nList))
     setModalOpen(true)
 
     try {
@@ -849,7 +898,16 @@ export default function PhieuDeNghiModule({
       const j = await res.json()
       if (res.ok && j.data) {
         setViewingRow(j.data)
-        applyLines(j.data.soct_phieu_de_nghi_ct || [])
+        const fresh = buildLines(j.data.soct_phieu_de_nghi_ct || [])
+        if (readOnly) {
+          setLinesXuat(fresh.xList)
+          setLinesNhap(fresh.nList)
+        } else {
+          editDirty.syncFromServer(buildPdnSnap(initialForm, fresh.xList, fresh.nList), () => {
+            setLinesXuat(fresh.xList)
+            setLinesNhap(fresh.nList)
+          })
+        }
       }
     } catch {
       // Giữ dữ liệu đã có trên bảng
@@ -916,6 +974,7 @@ export default function PhieuDeNghiModule({
   }
 
   const handleSave = async () => {
+    if (editingId && !editDirty.isDirty) return
     if (!form.so_phieu.trim()) {
       showNotification('error', 'Vui lòng nhập số phiếu đề nghị')
       return
@@ -1935,11 +1994,11 @@ export default function PhieuDeNghiModule({
               {!viewOnly && (
                 <Button
                   onClick={handleSave}
-                  disabled={submitting}
+                  disabled={submitting || (Boolean(editingId) && !editDirty.isDirty)}
                   className="h-9 px-4 text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
                 >
                   <Save className="w-4 h-4" />
-                  {submitting ? 'Đang lưu...' : (editingId ? 'Lưu cập nhật' : 'Tạo phiếu')}
+                  {submitting ? 'Đang lưu…' : (editingId ? 'Lưu cập nhật' : 'Tạo phiếu')}
                 </Button>
               )}
             </div>

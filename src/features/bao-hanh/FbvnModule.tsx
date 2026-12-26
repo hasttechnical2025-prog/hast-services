@@ -1,6 +1,7 @@
 'use client'
 import { useState, useEffect, useMemo, useCallback, type ReactNode } from 'react'
 import { useToast, SearchInput, ClearFilters, usePaged, Pagination } from '@/ui'
+import { isSameDirtyValue } from '@/lib/dirty-state'
 import { useConfirm } from '@/components/ConfirmDialog'
 import DateField from '@/components/DateField'
 import { useShared } from '@/features/_shell/SharedDataProvider'
@@ -806,6 +807,9 @@ function FbvnForm({ initial, list, plinvoice, dmhang, ktvOptions, customers, not
     ...initial,
   }))
   const [saving, setSaving] = useState(false)
+  const [initialCaseSnap] = useState<BhCase>(() => ({ ...f }))
+  const isEditingCase = Boolean(f.id)
+  const isCaseDirty = !isEditingCase || !isSameDirtyValue(initialCaseSnap, f)
 
   const set = <K extends keyof BhCase>(k: K, v: BhCase[K]) => setF(p => ({ ...p, [k]: v }))
 
@@ -907,6 +911,7 @@ function FbvnForm({ initial, list, plinvoice, dmhang, ktvOptions, customers, not
     : `Thiếu: ${miss.join(', ')}`
 
   const save = async () => {
+    if (isEditingCase && !isCaseDirty) return
     if (!canSave) { notify('error', blockReason()); return }
     setSaving(true)
     try {
@@ -1085,7 +1090,7 @@ function FbvnForm({ initial, list, plinvoice, dmhang, ktvOptions, customers, not
             </div>
           )}
           <div className="flex gap-2 px-5 py-3 flex-wrap">
-            <button disabled={saving || !canSave} onClick={save} className="h-9 px-4 rounded-md bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed">{saving ? 'Đang lưu…' : 'Lưu'}</button>
+            <button disabled={saving || !canSave || !isCaseDirty} onClick={save} className="h-9 px-4 rounded-md bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed">{saving ? 'Đang lưu…' : 'Lưu'}</button>
             {f.co_claim && <button disabled={saving || !canSave} onClick={() => exportDoc('form-a')} className="h-9 px-3 rounded-md border border-slate-300 text-sm font-medium text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"><FileText className="w-4 h-4" />Xuất Form (A)</button>}
             {f.co_ban_giao && <button disabled={saving || !canSave} onClick={() => exportDoc('bb')} className="h-9 px-3 rounded-md border border-slate-300 text-sm font-medium text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"><ClipboardList className="w-4 h-4" />Xuất BB Bàn giao</button>}
             <button onClick={onClose} className="h-9 px-3 rounded-md border border-slate-300 text-sm font-medium text-slate-600 hover:bg-slate-50 ml-auto">Đóng</button>
@@ -1639,13 +1644,24 @@ function RefTable<T extends { id: number | string }>({
   const [committing, setCommitting] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
   const [addRow, setAddRow] = useState<Record<string, unknown>>({})
+  const [editBaseline, setEditBaseline] = useState<Record<string, unknown> | null>(null)
   const [editingId, setEditingId] = useState<number | string | null>(null)
   const [adding, setAdding] = useState(false)
 
   const paged = usePaged(rows, storageKey)
 
+  const pickFieldSnap = (row: Record<string, unknown>) => {
+    const out: Record<string, unknown> = {}
+    for (const fl of addFields) {
+      out[fl.key] = fl.type === 'checkbox' ? Boolean(row[fl.key]) : String(row[fl.key] ?? '').trim()
+    }
+    return out
+  }
+
   const openEdit = (r: T) => {
-    setAddRow({ ...(r as unknown as Record<string, unknown>) })
+    const copy = { ...(r as unknown as Record<string, unknown>) }
+    setAddRow(copy)
+    setEditBaseline(pickFieldSnap(copy))
     setEditingId(r.id)
     setShowAdd(true)
     setShowPaste(false)
@@ -1655,13 +1671,16 @@ function RefTable<T extends { id: number | string }>({
   const resetImport = () => { setPaste(''); setShowPaste(false); setPreview(null) }
   const dupCount = preview ? preview.items.filter(x => x._dup).length : 0
   const addReqOk = addFields.filter(fl => fl.req).every(fl => String(addRow[fl.key] ?? '').trim() !== '')
+  const isRowEditDirty = editingId == null || !editBaseline || !isSameDirtyValue(editBaseline, pickFieldSnap(addRow))
 
   const handleSaveRow = async () => {
+    if (editingId != null && !isRowEditDirty) return
     setAdding(true)
     try {
       const ok = editingId != null && onEdit ? await onEdit(addRow) : await onAdd(addRow)
       if (ok) {
         setAddRow({})
+        setEditBaseline(null)
         setEditingId(null)
         setShowAdd(false)
       }
@@ -1745,10 +1764,10 @@ function RefTable<T extends { id: number | string }>({
               </div>
             ))}
             <div className="flex gap-2 shrink-0">
-              <button disabled={adding || !addReqOk} onClick={handleSaveRow} className="h-9 px-3 rounded-md bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
+              <button disabled={adding || !addReqOk || !isRowEditDirty} onClick={handleSaveRow} className="h-9 px-3 rounded-md bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">
                 {adding ? 'Đang lưu…' : 'Lưu'}
               </button>
-              <button onClick={() => { setShowAdd(false); setAddRow({}); setEditingId(null) }} className="h-9 px-3 rounded-md border border-slate-300 text-sm text-slate-600">
+              <button onClick={() => { setShowAdd(false); setAddRow({}); setEditBaseline(null); setEditingId(null) }} className="h-9 px-3 rounded-md border border-slate-300 text-sm text-slate-600">
                 Hủy
               </button>
             </div>

@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import DateField from "@/components/DateField"
 import { useConfirm } from "@/components/ConfirmDialog"
-import { SearchInput } from "@/ui"
+import { SearchInput, useDirtyState } from "@/ui"
+import { isSameDirtyValue, normDirtyText } from "@/lib/dirty-state"
 import AccountSettings from "@/components/AccountSettings"
 import AccountSheet from "@/components/AccountSheet"
 import AdminMobileConsole from "@/components/AdminMobileConsole"
@@ -608,6 +609,23 @@ function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClos
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
+  const normJobMobile = (f: typeof form) => {
+    const kmRaw = f.km.trim()
+    const kmNum = kmRaw === '' ? null : Number(kmRaw)
+    return {
+      ma_may: normDirtyText(f.ma_may),
+      id_khach_hang: normDirtyText(f.id_khach_hang),
+      loai_cong_viec: normDirtyText(f.loai_cong_viec),
+      ktv_id: normDirtyText(f.ktv_id),
+      ktv2_id: normDirtyText(f.ktv2_id),
+      ngay: normDirtyText(f.ngay),
+      km: kmNum !== null && Number.isFinite(kmNum) ? kmNum : kmRaw,
+      ghi_chu: normDirtyText(f.ghi_chu),
+    }
+  }
+  const [initialJobSnap] = useState(() => normJobMobile(form))
+  const isJobDirty = !isSameDirtyValue(initialJobSnap, normJobMobile(form))
+
   const ktvs = technicians.filter(t => t.role === 'ktv')
   const selected = customers.find(c => c.id === form.id_khach_hang)
   const qq = q.trim().toLowerCase()
@@ -622,6 +640,7 @@ function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClos
     : (job.soct_khach_hang?.ten_khach_hang ? `${job.soct_khach_hang.ten_khach_hang}${job.ma_may ? ` — ${job.ma_may}` : ''}` : "")
 
   const submit = async () => {
+    if (!isJobDirty) return
     if (!form.id_khach_hang) return notify('error', 'Chọn khách hàng / mã máy')
     if (!form.loai_cong_viec) return notify('error', 'Chọn loại việc')
     if (form.loai_cong_viec.trim() === 'Khác' && !form.ghi_chu.trim()) return notify('error', 'Loại việc "Khác" bắt buộc nhập Ghi chú để nêu rõ công việc.')
@@ -745,7 +764,7 @@ function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClos
 
         <div className="flex gap-2 pt-1">
           <button onClick={onClose} className="flex-1 h-11 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold text-sm active:bg-slate-50">Hủy</button>
-          <Button onClick={submit} disabled={saving} className="flex-1 h-11 font-semibold">{saving ? 'Đang lưu…' : 'Lưu phiếu'}</Button>
+          <Button onClick={submit} disabled={saving || !isJobDirty} className="flex-1 h-11 font-semibold">{saving ? 'Đang lưu…' : 'Lưu phiếu'}</Button>
         </div>
       </div>
     </div>
@@ -895,6 +914,7 @@ function OtMobile({ notify }: { notify: (t: 'success' | 'error', m: string) => v
   const [form, setForm] = useState<OtForm | null>(null)
   const [saving, setSaving] = useState(false)
   const [busyDel, setBusyDel] = useState<string | null>(null)
+  const otEditDirty = useDirtyState(form)
 
   const thangOptions = useMemo(() => {
     const list: string[] = []
@@ -920,6 +940,7 @@ function OtMobile({ notify }: { notify: (t: 'success' | 'error', m: string) => v
 
   const save = async () => {
     if (!form) return
+    if (form.id && !otEditDirty.isDirty) return
     if (!form.nhan_vien_id) return notify('error', 'Chưa chọn nhân viên')
     if (!form.ngay) return notify('error', 'Chưa chọn ngày')
     setSaving(true)
@@ -942,11 +963,18 @@ function OtMobile({ notify }: { notify: (t: 'success' | 'error', m: string) => v
     } catch { notify('error', 'Lỗi kết nối!') } finally { setBusyDel(null) }
   }
 
-  const openAdd = () => setForm({ ...otEmptyForm(), nhan_vien_id: nv !== 'all' ? nv : '' })
-  const openEdit = (r: OtRow) => setForm({
-    id: r.id, nhan_vien_id: r.nhan_vien_id, ngay: r.ngay, tu_gio: r.tu_gio || '', den_gio: r.den_gio || '',
-    dia_diem: r.dia_diem || '', dau_viec: r.dau_viec || '', ket_qua: r.ket_qua || 'Hoàn thành', ghi_chu: r.ghi_chu || '',
-  })
+  const openAdd = () => {
+    setForm({ ...otEmptyForm(), nhan_vien_id: nv !== 'all' ? nv : '' })
+    otEditDirty.setBaseline(null)
+  }
+  const openEdit = (r: OtRow) => {
+    const initial: OtForm = {
+      id: r.id, nhan_vien_id: r.nhan_vien_id, ngay: r.ngay, tu_gio: r.tu_gio || '', den_gio: r.den_gio || '',
+      dia_diem: r.dia_diem || '', dau_viec: r.dau_viec || '', ket_qua: r.ket_qua || 'Hoàn thành', ghi_chu: r.ghi_chu || '',
+    }
+    setForm(initial)
+    otEditDirty.setBaseline(initial)
+  }
 
   const selCls = 'w-full h-10 px-2.5 rounded-md border border-slate-200 text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500'
 
@@ -1052,7 +1080,7 @@ function OtMobile({ notify }: { notify: (t: 'success' | 'error', m: string) => v
               </div>
             </div>
 
-            <Button onClick={save} disabled={saving} className="w-full h-11 font-semibold">{saving ? 'Đang lưu…' : (form.id ? 'Lưu' : 'Thêm ca OT')}</Button>
+            <Button onClick={save} disabled={saving || (Boolean(form.id) && !otEditDirty.isDirty)} className="w-full h-11 font-semibold">{saving ? 'Đang lưu…' : (form.id ? 'Lưu' : 'Thêm ca OT')}</Button>
           </div>
         </div>
       )}

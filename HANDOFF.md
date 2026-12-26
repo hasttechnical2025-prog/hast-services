@@ -17,13 +17,14 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-26 (sáng) · agent: GA · nhánh: `main` (Dirty-State Đợt 1 + Đợt 2) · đã verify xanh (`tsc` + 26/26 file test, 218 tests + `check-ui.mjs`)
+**Cập nhật lần cuối:** 2026-12-26 (sáng) · agent: GA · nhánh: `main` (Dirty-State Đợt 1 + 2 + 3 — chốt sổ 100% PC & Mobile) · đã verify xanh (`tsc` + 26/26 file test, 218 tests + `check-ui.mjs`)
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Không còn code dở dang.** Đã hoàn thiện & đẩy **Cơ chế Dirty-State Đợt 1 + Đợt 2** (toàn bộ Counter Reader PC, Mobile Admin `/m`, và 10 màn/modal cấu hình & danh mục lõi bên Sổ công tác `/qlkt`):
-  - **Lõi dùng chung (`src/lib/dirty-state.ts`, `src/lib/dirty-state.test.ts` — 12 tests, `src/ui/useDirtyState.ts` export ở `@/ui`):** chuẩn hóa so sánh (trim, null/`""`, key sort, số/mã), chống ghi đè bản nháp khi Realtime/reload nền về (`syncFromServer`), 4 trạng thái nút (`clean` · `dirty` · `saving` · `saved` nháy xanh `✓ Đã lưu` 1,5s rồi tự mờ; giữ sáng nếu lưu lỗi).
-  - **Đợt 1 — Counter Reader PC (100% form sửa) + Mobile Admin `/m` (`745ed13`, `4d01e6f`):** `SystemAgentUpdateView`, `SystemTelegramView`, `SystemPermissionsView`, Modal *Thiết lập & Liên kết* (`PrinterDetailView`), Modal *Sửa lịch / targets* (`AgentsView`), và `AdminMobileConsole` (Bottom Sheet Quyền KTV + 3 khối Quản trị Counter Reader độc lập). Gỡ nút `Mặc định` thừa ở Sidebar (`CounterShell.tsx`, giữ click đúp cạnh để reset `208px`).
-  - **Đợt 2 — Sổ công tác `/qlkt` (10 màn/modal cấu hình & danh mục lõi):** đồng bộ 4 trạng thái nháy `✓ Đã lưu` cho `CaiDatHeThongTool`; gắn Dirty-State cho chế độ Sửa ở `UserManagementTool`, `DanhMucTool`, `AliasTool`, `CustomerListTool` (đồng bộ baseline khi *Đổi mã…*), `KhachCumTool`, `HdbtModals` (`mode === 'edit'`), `InventoryManagementTool`, `KhoMayThueTool`, và `DonGiaKhungTab` (cả 2 modal *Đơn giá máy* & *Hợp đồng khung*). *(Giữ nguyên mọi chế độ Tạo mới / Tái ký và các thao tác lệnh.)*
+- **Không còn code dở dang.** Đã hoàn thiện & đẩy **Cơ chế Dirty-State trọn bộ 3 đợt (100% Counter Reader PC, Sổ công tác `/qlkt`, và Mobile mọi role)**:
+  - **Lõi dùng chung (`src/lib/dirty-state.ts`, `src/lib/dirty-state.test.ts` — 12 tests, `src/ui/useDirtyState.ts` export ở `@/ui`, cập nhật `docs/design-system.md`):** chuẩn hóa so sánh (trim, null/`""`, key sort, số/mã), chống ghi đè bản nháp khi Realtime/reload nền về (`syncFromServer`), 4 trạng thái nút (`clean` · `dirty` · `saving` · `saved` nháy xanh `✓ Đã lưu` 1,5s rồi tự mờ; giữ sáng nếu lưu lỗi).
+  - **Đợt 1 — Counter Reader PC (100%) + Mobile Admin `/m` (`745ed13`, `4d01e6f`):** `SystemAgentUpdateView`, `SystemTelegramView`, `SystemPermissionsView`, Modal *Thiết lập & Liên kết* (`PrinterDetailView`), Modal *Sửa lịch / targets* (`AgentsView`), và `AdminMobileConsole` (Bottom Sheet Quyền KTV + 3 khối Quản trị Counter Reader độc lập). Gỡ nút `Mặc định` thừa ở Sidebar (`CounterShell.tsx`, giữ click đúp cạnh để reset `208px`).
+  - **Đợt 2 — Sổ công tác `/qlkt` Cấu hình & Danh mục lõi (`7df56c7`):** đồng bộ 4 trạng thái nháy `✓ Đã lưu` cho `CaiDatHeThongTool`; gắn Dirty-State cho chế độ Sửa ở `UserManagementTool`, `DanhMucTool`, `AliasTool`, `CustomerListTool` (đồng bộ baseline khi *Đổi mã…*), `KhachCumTool`, `HdbtModals` (`mode === 'edit'`), `InventoryManagementTool`, `KhoMayThueTool`, và `DonGiaKhungTab` (cả 2 modal *Đơn giá máy* & *Hợp đồng khung*).
+  - **Đợt 3 — Form sửa nghiệp vụ PC & Mobile `/m` (`tech_admin`):** `PhiBaoTriModule` (Modal sửa Số HĐDV & đơn giá phí BT), `GiamDinhTool` (Sửa biên bản), `PhieuDeNghiModule` (Sửa phiếu, `syncFromServer` chống dirty oan khi nạp chi tiết), `JobForm` (Sửa phiếu giao việc, tính cả tick BBGĐ + fix giữ nguyên KM cũ lúc mới mở modal sửa), `FbvnModule` (nút *Lưu* thuần ở Sửa hồ sơ bảo hành — giữ 2 nút xuất Word luôn sáng — và Sửa dòng `RefTable` PL-Invoice / DM hàng), cùng 2 modal Mobile `/m` cho `tech_admin` (`JobEditSheet` & *Sửa ca OT*). *(Giữ nguyên mọi chế độ Tạo mới / Tái ký và các thao tác 1 chạm.)*
 - **Đợt nâng cấp 2026-12-25 đã ổn định trên production (`de2e9ac`):**
   - **Agent v2.4.0 ĐÃ TEST LIVE THÀNH CÔNG tại khách hàng (Mirai Clinic / 36288):** bản `agent.cjs` v2.4.0 (360,3 KB, SHA-256 `7a9f8ee0064175bf640e3e2540c4ab9002628fe69a37b5f51764d8f8cc7d2612`, chạy trên `node.exe` 32-bit chính chủ vượt Win 11 Smart App Control) đã tự đọc IP từ Windows TCP/IP Printer Ports / quét ra máy photo tại khách hàng thực tế và đồng bộ counter lên server ổn định.
   - **Hoàn thiện UI/UX Counter Reader PC (`1397ef4` → `de2e9ac`):**
@@ -36,17 +37,12 @@
   - **Cảnh báo mực PC (Mig 129, `ca6e511`), Hiển thị Consumables PC (`5d6e42f`), Phối màu Phương án A (`88ed3b1`), Chuẩn hóa 3 chữ số thập phân (Mig 128) & Khóa Kanban từ Cột 1 (`300f18f`):** đã ổn định trên production.
 
 ## 🧭 Quyết định quan trọng gần đây
-- **Kế hoạch triển khai cơ chế Dirty-State (Đợt 1 — đã thống nhất quy trình an toàn 4 bước, CHƯA code):**
-  - Mục tiêu: các nút *Lưu cấu hình / Đẩy cập nhật* chỉ sáng khi dữ liệu khác với bản trên server (`isDirty`), lưu xong nháy `✓ Đã lưu` ~1,5s rồi tự mờ lại (`disabled`); giữ nguyên các nút lệnh chạy lại nhiều lần (*Gửi tin test*, *Gửi lệnh đọc*, *Xuất Excel*, *Làm mới*).
-  - **Bước 1:** Tạo helper dùng chung (`src/lib/dirty-state.ts` + unit test) chuẩn hóa so sánh (trim, số/chuỗi, null/`""`, chống ghi đè khi Realtime về lúc đang gõ dở, giữ nút sáng nếu lưu lỗi) + hook 4 trạng thái nút.
-  - **Bước 2 (Đợt 1 — 6 điểm cấu hình gọn):** `SystemAgentUpdateView`, `SystemTelegramView`, `SystemPermissionsView`, Modal `Thiết lập & Liên kết` (`PrinterDetailView`), Modal `Sửa lịch / targets` (`AgentsView`), và `AdminMobileConsole` (Bottom Sheet Quyền KTV + 3 khối Quản trị Counter Reader có snapshot lưu độc lập).
-  - **Bước 3:** `npm run verify` + rà đủ 5 tình huống biên (không nháy sáng lúc mới tải, sửa ngược về cũ tự mờ, khoảng trắng thừa, lưu lỗi, bấm *Khôi phục mặc định* / *Điền nhanh*).
-  - **Bước 4:** User test live Đợt 1 ổn trên PC & Mobile rồi mới mở rộng Đợt 2 sang các form cấu hình bên Sổ công tác.
-- **Chuẩn UI Counter Reader PC:** giữ TopBar dạng chữ tĩnh giống App Sổ công tác (không làm breadcrumb bấm được, không đặt nút `← Quay lại` trên PC); giữ link `Xem →` trong banner cảnh báo vàng ở `Danh sách máy`.
+- **Cơ chế Dirty-State toàn app (`src/lib/dirty-state.ts` + `useDirtyState` ở `@/ui`):** đã hoàn thành 100% cả 3 đợt cho Counter Reader PC, Sổ công tác `/qlkt` và Mobile `/m` (mọi nút Lưu ở chế độ Sửa chỉ sáng khi khác bản server, lưu xong nháy `✓ Đã lưu` 1,5s rồi tự mờ, lưu lỗi giữ sáng, chống ghi đè khi Realtime về lúc đang gõ dở; giữ nguyên mọi nút Tạo mới / Tái ký / Xuất file / Thao tác lệnh).
+- **Chuẩn UI Counter Reader PC:** giữ TopBar dạng chữ tĩnh giống App Sổ công tác (không làm breadcrumb bấm được, không đặt nút `← Quay lại` trên PC, đã gỡ nút `Mặc định` thừa dưới logo Sidebar); giữ link `Xem →` trong banner cảnh báo vàng ở `Danh sách máy`.
 - **Agent v2.4.0 (`agent.cjs` + `node.exe` 32-bit chính chủ):** chuẩn cài đặt mới trên Win 10 & Win 11 Smart App Control (lệnh PowerShell 1 dòng dán trực tiếp không bọc `powershell.exe` tránh ClickFix, `Get-ScheduledTask` thay `schtasks`, `uninstall.ps1`).
 
 ## ✅ Việc cần làm tiếp
-- [x] **Hoàn tất Đợt 1 + Đợt 2:** Triển khai **Cơ chế Dirty-State** cho Counter Reader PC, Mobile Admin `/m`, và 10 màn/modal cấu hình & danh mục lõi bên Sổ công tác `/qlkt`.
+- [x] **Hoàn tất trọn bộ Dirty-State (Đợt 1 + 2 + 3):** Counter Reader PC, Sổ công tác `/qlkt`, và Mobile `/m` (Admin + Tech Admin).
 - [ ] Admin hoàn tất training KTV trên điểm test `99999` và mở dần công tắc `Counter` cho từng KTV / bật quyền cho `tech_admin`, `staff` khi sẵn sàng.
 - [ ] Nhớ xoay mới GitHub Fine-grained PAT (`CR_AGENT_GH_TOKEN`, hạn 90 ngày, tạo 2026-12-24 → hết hạn khoảng cuối tháng 03/2027).
 - [ ] (Tùy chọn) Dọn UI cho phần còn lại: `DatHangTool.tsx`, cụm Kinh doanh (`/lenh-xuat-hang`, `/kho-thue`), mobile (`/ktv`, `/m`).
