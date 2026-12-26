@@ -11,7 +11,6 @@ import {
   ChevronDown,
   ChevronRight,
   GripVertical,
-  RotateCcw,
   ArrowLeft,
   AlertCircle,
   RefreshCw,
@@ -385,19 +384,6 @@ export function CounterDeskLayout({ children }: { children: React.ReactNode }) {
               <div className="t3 text-slate-400">Đọc counter tự động</div>
             </div>
           </Link>
-
-          {sideW !== DEFAULT_W && (
-            <div className="px-2 pt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setSideW(DEFAULT_W)}
-                className="t3 text-slate-400 hover:text-blue-600 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Mặc định</span>
-              </button>
-            </div>
-          )}
 
           <nav className="flex-1 overflow-y-auto px-2 pt-2 pb-2 space-y-0.5">
             {navItems.map((item) => {
