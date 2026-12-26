@@ -3,10 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, Link2, Save, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Link2, Loader2, Save, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
-import { Badge, useToast } from '@/ui'
+import { Badge, useDirtyState, useToast } from '@/ui'
+import { normDirtyText } from '@/lib/dirty-state'
 import { formatDisplaySerial } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 import { fmtCrDate, fmtCrDateTime, fmtCrNum, type CrPrinterDetails, type CrPrinterRow } from './types'
@@ -93,7 +94,19 @@ function PrinterDetailContent({ serial }: { serial: string }) {
   const [khachHangId, setKhachHangId] = useState('')
   const [machineCode, setMachineCode] = useState('')
   const [location, setLocation] = useState('')
-  const [saving, setSaving] = useState(false)
+
+  const settingsDraft = useMemo(
+    () => ({ khachHangId, machineCode, location }),
+    [khachHangId, machineCode, location]
+  )
+  const settingsDirty = useDirtyState(settingsDraft, {
+    normalize: (d) => ({
+      khachHangId: normDirtyText(d.khachHangId),
+      machineCode: normDirtyText(d.machineCode),
+      location: normDirtyText(d.location),
+    }),
+  })
+  const { setSaving } = settingsDirty
 
   const sctMachines = dashboard?.sctMachines || []
 
@@ -131,23 +144,41 @@ function PrinterDetailContent({ serial }: { serial: string }) {
 
   const openSettingsModal = () => {
     if (!printer) return
-    setKhachHangId(printer.khachHangId || '')
-    setMachineCode(printer.machineCode === '—' ? '' : printer.machineCode)
-    setLocation(printer.location || '')
+    const initial = {
+      khachHangId: printer.khachHangId || '',
+      machineCode: printer.machineCode === '—' ? '' : printer.machineCode,
+      location: printer.location || '',
+    }
+    setKhachHangId(initial.khachHangId)
+    setMachineCode(initial.machineCode)
+    setLocation(initial.location)
+    settingsDirty.setBaseline(initial)
     setSettingsOpen(true)
   }
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!settingsDirty.canSave) return
     setSaving(true)
     try {
+      const cleanKhachHangId = khachHangId.trim()
+      const cleanMachineCode = machineCode.trim()
+      const cleanLocation = location.trim()
       const res = await fetch(`/api/counter/printers/${encodeURIComponent(serial)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ khachHangId: khachHangId || null, machineCode, location }),
+        body: JSON.stringify({
+          khachHangId: cleanKhachHangId || null,
+          machineCode: cleanMachineCode,
+          location: cleanLocation,
+        }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi lưu thông tin')
+      settingsDirty.markSaved(
+        { khachHangId: cleanKhachHangId, machineCode: cleanMachineCode, location: cleanLocation },
+        { flash: false }
+      )
       notify('success', 'Đã lưu liên kết Sổ công tác & vị trí máy.')
       setSettingsOpen(false)
       await loadData(true)
@@ -544,9 +575,13 @@ function PrinterDetailContent({ serial }: { serial: string }) {
                   Đóng
                 </Button>
                 {me?.permissions.editMachineMeta && (
-                  <Button type="submit" size="sm" className="gap-1.5" disabled={saving}>
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{saving ? 'Đang lưu…' : 'Lưu thay đổi'}</span>
+                  <Button type="submit" size="sm" className="gap-1.5" disabled={!settingsDirty.canSave}>
+                    {settingsDirty.saving ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>{settingsDirty.saving ? 'Đang lưu…' : 'Lưu thay đổi'}</span>
                   </Button>
                 )}
               </div>

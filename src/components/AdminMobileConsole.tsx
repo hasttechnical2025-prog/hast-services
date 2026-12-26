@@ -5,11 +5,13 @@ import {
   Activity,
   AlertTriangle,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   KeyRound,
+  Loader2,
   Lock,
   Radio,
   RefreshCw,
@@ -25,7 +27,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
-import { normVi } from '@/ui'
+import { normVi, useDirtyState } from '@/ui'
+import { normDirtyNumber } from '@/lib/dirty-state'
 import AccountSettings from '@/components/AccountSettings'
 import AccountSheet from '@/components/AccountSheet'
 import NghiPhepDuyet from '@/components/NghiPhepDuyet'
@@ -135,6 +138,37 @@ function fmtAuditTimeVN(iso: string): string {
   return `${dd}/${mm} ${hh}:${mi}`
 }
 
+function normalizeCrPermsForDirty(perms: Record<'admin' | CrConfigurableRole, CrPermMap> | null) {
+  if (!perms) return null
+  const normRole = (m: CrPermMap, ktvOnly = false) => {
+    const out: Record<string, boolean> = {}
+    for (const row of CR_PERMISSION_ROWS) {
+      if (row.adminOnly) continue
+      out[row.key] = ktvOnly && !KTV_MOBILE_ALLOWED_PERMS.has(row.key) ? false : Boolean(m?.[row.key])
+    }
+    return out
+  }
+  return {
+    tech_admin: normRole(perms.tech_admin),
+    staff: normRole(perms.staff),
+    ktv: normRole(perms.ktv, true),
+  }
+}
+
+type CrConfigMobileDraft = {
+  limits: CrOnDemandLimits
+  tele: CrTelegramConfig
+}
+
+function normalizeCrConfigMobile(d: CrConfigMobileDraft) {
+  return {
+    cooldownMinutes: normDirtyNumber(d.limits.cooldownMinutes, 30, { min: 0, max: 1440, integer: true }),
+    ktvDailyLimit: normDirtyNumber(d.limits.ktvDailyLimit, 10, { min: 0, max: 500, integer: true }),
+    tonerAlertThreshold: normDirtyNumber(d.tele.tonerAlertThreshold, 15, { min: 5, max: 50, integer: true }),
+    telegramEnabled: Boolean(d.tele.enabled),
+  }
+}
+
 export default function AdminMobileConsole({
   user,
   notify,
@@ -168,19 +202,24 @@ export default function AdminMobileConsole({
     can_tra_kho: boolean
     can_counter_reader: boolean
   }>({ can_quet_bao_tri: true, can_bbgd_thue: false, can_tra_kho: false, can_counter_reader: false })
-  const [permSaving, setPermSaving] = useState(false)
+  const permDirty = useDirtyState(permDraft)
 
-  // Sub-screen: Quản trị Counter Reader
+  // Sub-screen: Quản trị Counter Reader (3 khối có snapshot dirty-state lưu độc lập)
   const [crLoading, setCrLoading] = useState(false)
-  const [crSaving, setCrSaving] = useState(false)
-  const [crPermsSaving, setCrPermsSaving] = useState(false)
   const [crRole, setCrRole] = useState<CrConfigurableRole>('tech_admin')
-  const [crPermsSaved, setCrPermsSaved] = useState<Record<'admin' | CrConfigurableRole, CrPermMap> | null>(null)
   const [crPerms, setCrPerms] = useState<Record<'admin' | CrConfigurableRole, CrPermMap> | null>(null)
   const [crTele, setCrTele] = useState<CrTelegramConfig>(DEFAULT_CR_TELEGRAM)
   const [crLimits, setCrLimits] = useState<CrOnDemandLimits>(DEFAULT_CR_ON_DEMAND_LIMITS)
   const [crRelease, setCrRelease] = useState<CrAgentReleaseConfig>(DEFAULT_CR_AGENT_RELEASE)
   const [crAgents, setCrAgents] = useState<Array<{ id: string; status: string; agentStatus: string; agentVersion: string | null }>>([])
+
+  const crPermsDirty = useDirtyState(crPerms, { normalize: normalizeCrPermsForDirty })
+  const crConfigDraft = useMemo<CrConfigMobileDraft>(
+    () => ({ limits: crLimits, tele: crTele }),
+    [crLimits, crTele]
+  )
+  const crConfigDirty = useDirtyState(crConfigDraft, { normalize: normalizeCrConfigMobile })
+  const crReleaseDirty = useDirtyState<CrAgentReleaseScope>(crRelease.scope)
 
   // Sub-screen: Audit Logs
   const [audits, setAudits] = useState<AuditRow[]>([])
@@ -327,17 +366,23 @@ export default function AdminMobileConsole({
         }>('/api/counter/dashboard', {}),
       ])
       if (sRes.data) {
-        setCrPermsSaved(sRes.data.permissions)
-        setCrPerms(sRes.data.permissions)
-        setCrTele(sRes.data.telegram)
-        setCrLimits(sRes.data.onDemandLimits)
-        setCrRelease(sRes.data.agentRelease)
+        crPermsDirty.syncFromServer(sRes.data.permissions, (next) => setCrPerms(next))
+        crConfigDirty.syncFromServer(
+          { limits: sRes.data.onDemandLimits, tele: sRes.data.telegram },
+          (next) => {
+            setCrLimits(next.limits)
+            setCrTele(next.tele)
+          }
+        )
+        crReleaseDirty.syncFromServer(sRes.data.agentRelease.scope, () =>
+          setCrRelease(sRes.data!.agentRelease)
+        )
       }
       setCrAgents(dRes.data?.agents || [])
     } finally {
       setCrLoading(false)
     }
-  }, [])
+  }, [crPermsDirty.syncFromServer, crConfigDirty.syncFromServer, crReleaseDirty.syncFromServer])
 
   const loadAudits = useCallback(async (q = '') => {
     setAuditLoading(true)
@@ -384,18 +429,20 @@ export default function AdminMobileConsole({
 
   // --- Handlers: Nhân sự & Quyền KTV (chỉ lưu khi bấm Lưu trong Bottom Sheet, chống chạm nhầm khi cuộn) ---
   const openPermSheet = (target: AdminUser) => {
-    setPermTarget(target)
-    setPermDraft({
+    const initial = {
       can_quet_bao_tri: target.can_quet_bao_tri !== false,
       can_bbgd_thue: Boolean(target.can_bbgd_thue),
       can_tra_kho: Boolean(target.can_tra_kho),
       can_counter_reader: Boolean(target.can_counter_reader),
-    })
+    }
+    setPermTarget(target)
+    setPermDraft(initial)
+    permDirty.setBaseline(initial)
   }
 
   const saveKtvPerms = async () => {
-    if (!permTarget) return
-    setPermSaving(true)
+    if (!permTarget || !permDirty.canSave) return
+    permDirty.setSaving(true)
     try {
       const r = await fetch('/api/admin/users', {
         method: 'PUT',
@@ -410,12 +457,13 @@ export default function AdminMobileConsole({
       setUsers((list) =>
         list.map((u) => (u.id === permTarget.id ? { ...u, ...permDraft } : u))
       )
+      permDirty.markSaved({ ...permDraft }, { flash: false })
       notify('success', `Đã lưu phân quyền cho ${permTarget.full_name}.`)
       setPermTarget(null)
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi cập nhật quyền')
     } finally {
-      setPermSaving(false)
+      permDirty.setSaving(false)
     }
   }
 
@@ -470,12 +518,7 @@ export default function AdminMobileConsole({
     }
   }
 
-  // --- Handlers: Quản trị Counter Reader (đổi nháp tại chỗ, chỉ lưu khi bấm Lưu phân quyền) ---
-  const crPermsDirty = useMemo(() => {
-    if (!crPerms || !crPermsSaved) return false
-    return JSON.stringify(crPerms) !== JSON.stringify(crPermsSaved)
-  }, [crPerms, crPermsSaved])
-
+  // --- Handlers: Quản trị Counter Reader (3 khối có snapshot lưu độc lập, chống chạm nhầm) ---
   const toggleCrPermDraft = (permKey: CrPermKey) => {
     if (!crPerms) return
     const nextRoleMap: CrPermMap = { ...crPerms[crRole], [permKey]: !crPerms[crRole][permKey] }
@@ -483,13 +526,17 @@ export default function AdminMobileConsole({
   }
 
   const saveCrPerms = async () => {
-    if (!crPerms || !crPermsDirty) return
-    setCrPermsSaving(true)
+    if (!crPerms || !crPermsDirty.canSave) return
+    crPermsDirty.setSaving(true)
     try {
+      const sanitizedKtv = { ...crPerms.ktv }
+      for (const row of CR_PERMISSION_ROWS) {
+        if (!KTV_MOBILE_ALLOWED_PERMS.has(row.key)) sanitizedKtv[row.key] = false
+      }
       const payload = {
         tech_admin: crPerms.tech_admin,
         staff: crPerms.staff,
-        ktv: crPerms.ktv,
+        ktv: sanitizedKtv,
       }
       const r = await fetch('/api/counter/settings', {
         method: 'PUT',
@@ -498,39 +545,58 @@ export default function AdminMobileConsole({
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.error || 'Không lưu được phân quyền')
-      setCrPermsSaved(crPerms)
+      const savedPerms: Record<'admin' | CrConfigurableRole, CrPermMap> = {
+        ...crPerms,
+        ktv: sanitizedKtv,
+      }
+      setCrPerms(savedPerms)
+      crPermsDirty.markSaved(savedPerms)
       notify('success', 'Đã lưu phân quyền Counter Reader.')
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu phân quyền')
     } finally {
-      setCrPermsSaving(false)
+      crPermsDirty.setSaving(false)
     }
   }
 
   const saveCrLimitsAndTele = async () => {
-    setCrSaving(true)
+    if (!crConfigDirty.canSave) return
+    crConfigDirty.setSaving(true)
     try {
+      const cleanLimits: CrOnDemandLimits = {
+        cooldownMinutes: normDirtyNumber(crLimits.cooldownMinutes, 0, { min: 0, max: 1440, integer: true }),
+        ktvDailyLimit: normDirtyNumber(crLimits.ktvDailyLimit, 0, { min: 0, max: 500, integer: true }),
+      }
+      const cleanTele: CrTelegramConfig = {
+        ...crTele,
+        enabled: Boolean(crTele.enabled),
+        tonerAlertThreshold: normDirtyNumber(crTele.tonerAlertThreshold, 15, { min: 5, max: 50, integer: true }),
+      }
       const r = await fetch('/api/counter/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          onDemandLimits: crLimits,
-          telegram: crTele,
+          onDemandLimits: cleanLimits,
+          telegram: cleanTele,
         }),
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.error || 'Không lưu được cấu hình')
+      setCrLimits(cleanLimits)
+      setCrTele(cleanTele)
+      crConfigDirty.markSaved({ limits: cleanLimits, tele: cleanTele })
       notify('success', 'Đã lưu giới hạn lệnh đọc, ngưỡng mực & Telegram.')
       void loadRadar()
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu cấu hình')
     } finally {
-      setCrSaving(false)
+      crConfigDirty.setSaving(false)
     }
   }
 
-  const switchCrReleaseScope = async (scope: CrAgentReleaseScope) => {
-    if (scope === crRelease.scope) return
+  const saveCrReleaseScope = async () => {
+    if (!crReleaseDirty.canSave) return
+    const scope = crRelease.scope
     if (scope !== 'off') {
       if (!isValidSemver(crRelease.version) || !isValidSha256(crRelease.sha256)) {
         notify('error', 'Cần nhập phiên bản + SHA-256 trên PC trước khi bật Auto-Update.')
@@ -544,9 +610,7 @@ export default function AdminMobileConsole({
       )
       if (!ok) return
     }
-    const prev = crRelease
-    const next = { ...crRelease, scope }
-    setCrRelease(next)
+    crReleaseDirty.setSaving(true)
     try {
       const r = await fetch('/api/counter/settings', {
         method: 'PUT',
@@ -563,6 +627,7 @@ export default function AdminMobileConsole({
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.error || 'Không đổi được chế độ phát hành')
+      crReleaseDirty.markSaved(scope)
       notify(
         'success',
         scope === 'all'
@@ -572,8 +637,9 @@ export default function AdminMobileConsole({
             : 'Đã tắt đẩy Auto-Update tự động.'
       )
     } catch (e: unknown) {
-      setCrRelease(prev)
       notify('error', e instanceof Error ? e.message : 'Lỗi cập nhật Auto-Update')
+    } finally {
+      crReleaseDirty.setSaving(false)
     }
   }
 
@@ -1258,13 +1324,13 @@ export default function AdminMobileConsole({
                     })}
                   </div>
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-                    {crPermsDirty && crPermsSaved && (
+                    {crPermsDirty.isDirty && crPermsDirty.baseline && (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={crPermsSaving}
-                        onClick={() => setCrPerms(crPermsSaved)}
+                        disabled={crPermsDirty.saving}
+                        onClick={() => setCrPerms(crPermsDirty.baseline)}
                       >
                         Hủy
                       </Button>
@@ -1272,12 +1338,28 @@ export default function AdminMobileConsole({
                     <Button
                       type="button"
                       size="sm"
-                      disabled={!crPermsDirty || crPermsSaving}
+                      disabled={!crPermsDirty.canSave}
                       onClick={saveCrPerms}
-                      className="bg-slate-900 hover:bg-slate-800 text-white gap-1.5"
+                      className={`gap-1.5 text-white ${
+                        crPermsDirty.saveState === 'saved'
+                          ? 'bg-emerald-600 hover:bg-emerald-600 disabled:opacity-95'
+                          : 'bg-slate-900 hover:bg-slate-800'
+                      }`}
                     >
-                      <Save className="w-3.5 h-3.5" />
-                      <span>{crPermsSaving ? 'Đang lưu…' : 'Lưu phân quyền'}</span>
+                      {crPermsDirty.saveState === 'saving' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : crPermsDirty.saveState === 'saved' ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {crPermsDirty.saveState === 'saving'
+                          ? 'Đang lưu…'
+                          : crPermsDirty.saveState === 'saved'
+                            ? 'Đã lưu'
+                            : 'Lưu phân quyền'}
+                      </span>
                     </Button>
                   </div>
                 </div>
@@ -1347,12 +1429,28 @@ export default function AdminMobileConsole({
                   <Button
                     type="button"
                     size="sm"
-                    disabled={crSaving}
+                    disabled={!crConfigDirty.canSave}
                     onClick={saveCrLimitsAndTele}
-                    className="w-full h-9 bg-slate-900 hover:bg-slate-800 text-white gap-1.5"
+                    className={`w-full h-9 text-white gap-1.5 ${
+                      crConfigDirty.saveState === 'saved'
+                        ? 'bg-emerald-600 hover:bg-emerald-600 disabled:opacity-95'
+                        : 'bg-slate-900 hover:bg-slate-800'
+                    }`}
                   >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{crSaving ? 'Đang lưu…' : 'Lưu cấu hình'}</span>
+                    {crConfigDirty.saveState === 'saving' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : crConfigDirty.saveState === 'saved' ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {crConfigDirty.saveState === 'saving'
+                        ? 'Đang lưu…'
+                        : crConfigDirty.saveState === 'saved'
+                          ? 'Đã lưu'
+                          : 'Lưu cấu hình'}
+                    </span>
                   </Button>
                 </div>
 
@@ -1377,7 +1475,8 @@ export default function AdminMobileConsole({
                       <button
                         key={k}
                         type="button"
-                        onClick={() => switchCrReleaseScope(k)}
+                        disabled={crReleaseDirty.saving}
+                        onClick={() => setCrRelease((r) => ({ ...r, scope: k }))}
                         className={`py-1.5 px-1 rounded-md text-[11px] truncate transition cursor-pointer ${
                           crRelease.scope === k
                             ? 'bg-slate-900 text-white font-semibold'
@@ -1387,6 +1486,51 @@ export default function AdminMobileConsole({
                         {lbl}
                       </button>
                     ))}
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    {crReleaseDirty.isDirty && crReleaseDirty.baseline && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={crReleaseDirty.saving}
+                        onClick={() => setCrRelease((r) => ({ ...r, scope: crReleaseDirty.baseline! }))}
+                      >
+                        Hủy
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!crReleaseDirty.canSave}
+                      onClick={saveCrReleaseScope}
+                      className={`gap-1.5 text-white ${
+                        crReleaseDirty.saveState === 'saved'
+                          ? 'bg-emerald-600 hover:bg-emerald-600 disabled:opacity-95'
+                          : crRelease.scope === 'all' && crReleaseDirty.isDirty
+                            ? 'bg-emerald-600 hover:bg-emerald-700'
+                            : 'bg-slate-900 hover:bg-slate-800'
+                      }`}
+                    >
+                      {crReleaseDirty.saveState === 'saving' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : crReleaseDirty.saveState === 'saved' ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {crReleaseDirty.saveState === 'saving'
+                          ? 'Đang lưu…'
+                          : crReleaseDirty.saveState === 'saved'
+                            ? 'Đã lưu'
+                            : crRelease.scope === 'off'
+                              ? 'Lưu tắt Auto-Update'
+                              : crRelease.scope === 'all'
+                                ? 'Đẩy toàn bộ trạm'
+                                : 'Đẩy thử nghiệm'}
+                      </span>
+                    </Button>
                   </div>
                   <a
                     href="/counter/m"
@@ -1511,7 +1655,7 @@ export default function AdminMobileConsole({
       {permTarget && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 flex items-end justify-center"
-          onClick={() => !permSaving && setPermTarget(null)}
+          onClick={() => !permDirty.saving && setPermTarget(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1528,7 +1672,7 @@ export default function AdminMobileConsole({
               </div>
               <button
                 type="button"
-                disabled={permSaving}
+                disabled={permDirty.saving}
                 onClick={() => setPermTarget(null)}
                 className="text-slate-400 hover:text-slate-600 cursor-pointer p-1"
               >
@@ -1575,7 +1719,7 @@ export default function AdminMobileConsole({
               <Button
                 type="button"
                 variant="outline"
-                disabled={permSaving}
+                disabled={permDirty.saving}
                 onClick={() => setPermTarget(null)}
                 className="h-10"
               >
@@ -1583,12 +1727,16 @@ export default function AdminMobileConsole({
               </Button>
               <Button
                 type="button"
-                disabled={permSaving}
+                disabled={!permDirty.canSave}
                 onClick={saveKtvPerms}
                 className="h-10 bg-slate-900 hover:bg-slate-800 text-white gap-1.5"
               >
-                <Save className="w-4 h-4" />
-                <span>{permSaving ? 'Đang lưu…' : 'Lưu thay đổi'}</span>
+                {permDirty.saving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>{permDirty.saving ? 'Đang lưu…' : 'Lưu thay đổi'}</span>
               </Button>
             </div>
           </div>

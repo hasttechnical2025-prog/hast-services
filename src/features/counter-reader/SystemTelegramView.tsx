@@ -1,11 +1,23 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
-import { Send, Save, ShieldAlert, MessageSquare, Droplets } from 'lucide-react'
+import { Check, Loader2, Send, Save, ShieldAlert, MessageSquare, Droplets } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge, useToast } from '@/ui'
+import { Badge, useDirtyState, useToast } from '@/ui'
+import { normDirtyNumber, normDirtyText } from '@/lib/dirty-state'
 import { DEFAULT_CR_TELEGRAM, type CrTelegramConfig } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
+
+function normalizeTelegramConfig(c: CrTelegramConfig) {
+  return {
+    enabled: Boolean(c.enabled),
+    chatId: normDirtyText(c.chatId),
+    alertOfflineHours: normDirtyNumber(c.alertOfflineHours, 48, { min: 6, max: 168, integer: true }),
+    sendOnScheduleClose: Boolean(c.sendOnScheduleClose),
+    alertCounterDrop: Boolean(c.alertCounterDrop),
+    tonerAlertThreshold: normDirtyNumber(c.tonerAlertThreshold, 15, { min: 5, max: 50, integer: true }),
+  }
+}
 
 function SystemTelegramContent() {
   const { me, loadDashboard, refreshMe } = useCrSession()
@@ -15,8 +27,10 @@ function SystemTelegramContent() {
   const [defaultGroupId, setDefaultGroupId] = useState('')
   const [botReady, setBotReady] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
+
+  const dirty = useDirtyState(cfg, { normalize: normalizeTelegramConfig })
+  const { setSaving } = dirty
 
   useEffect(() => {
     if (me?.user.role !== 'admin') {
@@ -27,13 +41,13 @@ function SystemTelegramContent() {
       .then((r) => r.json())
       .then((j) => {
         if (j.data) {
-          setCfg(j.data.telegram)
+          dirty.syncFromServer(j.data.telegram as CrTelegramConfig, (next) => setCfg(next))
           setDefaultGroupId(j.data.defaultGroupId || '')
           setBotReady(Boolean(j.data.botConfigured))
         }
       })
       .finally(() => setLoading(false))
-  }, [me?.user.role])
+  }, [me?.user.role]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (me?.user.role !== 'admin') {
     return (
@@ -46,15 +60,19 @@ function SystemTelegramContent() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!dirty.canSave) return
     setSaving(true)
     try {
+      const cleanCfg: CrTelegramConfig = normalizeTelegramConfig(cfg)
       const res = await fetch('/api/counter/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telegram: cfg }),
+        body: JSON.stringify({ telegram: cleanCfg }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi lưu cấu hình')
+      setCfg(cleanCfg)
+      dirty.markSaved(cleanCfg)
       notify('success', 'Đã lưu cấu hình Telegram & ngưỡng cảnh báo mực.')
       void loadDashboard({ silent: true })
       void refreshMe()
@@ -209,9 +227,29 @@ function SystemTelegramContent() {
                   <Send className="w-3.5 h-3.5" />
                   <span>{testing ? 'Đang gửi…' : 'Gửi tin test'}</span>
                 </Button>
-                <Button type="submit" className="gap-1.5" disabled={saving}>
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{saving ? 'Đang lưu…' : 'Lưu cấu hình'}</span>
+                <Button
+                  type="submit"
+                  className={`gap-1.5 ${
+                    dirty.saveState === 'saved'
+                      ? 'bg-emerald-600 hover:bg-emerald-600 text-white disabled:opacity-95'
+                      : ''
+                  }`}
+                  disabled={!dirty.canSave}
+                >
+                  {dirty.saveState === 'saving' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : dirty.saveState === 'saved' ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {dirty.saveState === 'saving'
+                      ? 'Đang lưu…'
+                      : dirty.saveState === 'saved'
+                        ? 'Đã lưu'
+                        : 'Lưu cấu hình'}
+                  </span>
                 </Button>
               </div>
             </>

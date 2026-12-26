@@ -1,10 +1,11 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
-import { ShieldAlert, Save, RotateCcw, Lock, Timer } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Check, Loader2, ShieldAlert, Save, RotateCcw, Lock, Timer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
-import { Badge, useToast } from '@/ui'
+import { Badge, useDirtyState, useToast } from '@/ui'
+import { isSameDirtyValue, normDirtyNumber } from '@/lib/dirty-state'
 import {
   CR_CONFIGURABLE_ROLES,
   CR_PERMISSION_ROWS,
@@ -19,6 +20,31 @@ import {
 } from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 
+type PermissionsDraft = {
+  perms: Record<'admin' | CrConfigurableRole, CrPermMap>
+  limits: CrOnDemandLimits
+}
+
+function normalizePermissionsDraft(d: PermissionsDraft) {
+  const normRole = (m: CrPermMap, ktvOnly = false) => {
+    const out: Record<string, boolean> = {}
+    for (const row of CR_PERMISSION_ROWS) {
+      if (row.adminOnly) continue
+      out[row.key] = ktvOnly && !KTV_MOBILE_ALLOWED_PERMS.has(row.key) ? false : Boolean(m?.[row.key])
+    }
+    return out
+  }
+  return {
+    tech_admin: normRole(d.perms.tech_admin),
+    staff: normRole(d.perms.staff),
+    ktv: normRole(d.perms.ktv, true),
+    limits: {
+      cooldownMinutes: normDirtyNumber(d.limits.cooldownMinutes, 30, { min: 0, max: 1440, integer: true }),
+      ktvDailyLimit: normDirtyNumber(d.limits.ktvDailyLimit, 10, { min: 0, max: 500, integer: true }),
+    },
+  }
+}
+
 function SystemPermissionsContent() {
   const { me } = useCrSession()
   const { notify, toastNode } = useToast()
@@ -27,7 +53,10 @@ function SystemPermissionsContent() {
   const [perms, setPerms] = useState<Record<'admin' | CrConfigurableRole, CrPermMap>>(DEFAULT_CR_PERMISSIONS)
   const [limits, setLimits] = useState<CrOnDemandLimits>(DEFAULT_CR_ON_DEMAND_LIMITS)
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
+
+  const draft = useMemo<PermissionsDraft>(() => ({ perms, limits }), [perms, limits])
+  const dirty = useDirtyState(draft, { normalize: normalizePermissionsDraft })
+  const { setSaving } = dirty
 
   useEffect(() => {
     if (me?.user.role !== 'admin') {
@@ -37,11 +66,20 @@ function SystemPermissionsContent() {
     fetch('/api/counter/settings', { cache: 'no-store' })
       .then((r) => r.json())
       .then((j) => {
-        if (j.data?.permissions) setPerms(j.data.permissions)
-        if (j.data?.onDemandLimits) setLimits(j.data.onDemandLimits)
+        if (j.data) {
+          const loadedPerms = (j.data.permissions || DEFAULT_CR_PERMISSIONS) as Record<
+            'admin' | CrConfigurableRole,
+            CrPermMap
+          >
+          const loadedLimits = (j.data.onDemandLimits || DEFAULT_CR_ON_DEMAND_LIMITS) as CrOnDemandLimits
+          dirty.syncFromServer({ perms: loadedPerms, limits: loadedLimits }, (next) => {
+            setPerms(next.perms)
+            setLimits(next.limits)
+          })
+        }
       })
       .finally(() => setLoading(false))
-  }, [me?.user.role])
+  }, [me?.user.role]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (me?.user.role !== 'admin') {
     return (
@@ -62,12 +100,17 @@ function SystemPermissionsContent() {
   }
 
   const handleSave = async () => {
+    if (!dirty.canSave) return
     setSaving(true)
     try {
       // Hướng A: cột KTV chỉ lưu đúng 3 quyền có trên giao diện Mobile /counter/m
       const sanitizedKtv = { ...perms.ktv }
       for (const row of CR_PERMISSION_ROWS) {
         if (!KTV_MOBILE_ALLOWED_PERMS.has(row.key)) sanitizedKtv[row.key] = false
+      }
+      const cleanLimits: CrOnDemandLimits = {
+        cooldownMinutes: normDirtyNumber(limits.cooldownMinutes, 0, { min: 0, max: 1440, integer: true }),
+        ktvDailyLimit: normDirtyNumber(limits.ktvDailyLimit, 0, { min: 0, max: 500, integer: true }),
       }
       const res = await fetch('/api/counter/settings', {
         method: 'PUT',
@@ -78,14 +121,18 @@ function SystemPermissionsContent() {
             staff: perms.staff,
             ktv: sanitizedKtv,
           },
-          onDemandLimits: {
-            cooldownMinutes: Math.max(0, Math.min(1440, Math.trunc(Number(limits.cooldownMinutes) || 0))),
-            ktvDailyLimit: Math.max(0, Math.min(500, Math.trunc(Number(limits.ktvDailyLimit) || 0))),
-          },
+          onDemandLimits: cleanLimits,
         }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi lưu cấu hình')
+      const savedPerms: Record<'admin' | CrConfigurableRole, CrPermMap> = {
+        ...perms,
+        ktv: sanitizedKtv,
+      }
+      setPerms(savedPerms)
+      setLimits(cleanLimits)
+      dirty.markSaved({ perms: savedPerms, limits: cleanLimits })
       notify('success', 'Đã lưu phân quyền & giới hạn Gửi lệnh đọc (áp dụng tức thì trên cả PC và Mobile).')
     } catch (e: unknown) {
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu')
@@ -100,14 +147,24 @@ function SystemPermissionsContent() {
       { confirmLabel: 'Khôi phục', danger: false }
     )
     if (!ok) return
-    setPerms({
+    const nextPerms: Record<'admin' | CrConfigurableRole, CrPermMap> = {
       admin: { ...DEFAULT_CR_PERMISSIONS.admin },
       tech_admin: { ...DEFAULT_CR_PERMISSIONS.tech_admin },
       staff: { ...DEFAULT_CR_PERMISSIONS.staff },
       ktv: { ...KTV_ENABLED_CR_DEFAULTS },
-    })
-    setLimits({ ...DEFAULT_CR_ON_DEMAND_LIMITS })
-    notify('success', 'Đã đặt lại mặc định — bấm Lưu cấu hình để ghi xuống DB.')
+    }
+    const nextLimits: CrOnDemandLimits = { ...DEFAULT_CR_ON_DEMAND_LIMITS }
+    setPerms(nextPerms)
+    setLimits(nextLimits)
+    const alreadyDefault =
+      dirty.baseline !== null &&
+      isSameDirtyValue(dirty.baseline, { perms: nextPerms, limits: nextLimits }, normalizePermissionsDraft)
+    notify(
+      'success',
+      alreadyDefault
+        ? 'Cấu hình đã khớp đúng giá trị mặc định đang lưu.'
+        : 'Đã đặt lại mặc định — bấm Lưu cấu hình để ghi xuống DB.'
+    )
   }
 
   return (
@@ -128,9 +185,30 @@ function SystemPermissionsContent() {
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Mặc định</span>
             </Button>
-            <Button size="sm" className="gap-1.5" disabled={saving || loading} onClick={handleSave}>
-              <Save className="w-3.5 h-3.5" />
-              <span>{saving ? 'Đang lưu…' : 'Lưu cấu hình'}</span>
+            <Button
+              size="sm"
+              className={`gap-1.5 ${
+                dirty.saveState === 'saved'
+                  ? 'bg-emerald-600 hover:bg-emerald-600 text-white disabled:opacity-95'
+                  : ''
+              }`}
+              disabled={loading || !dirty.canSave}
+              onClick={handleSave}
+            >
+              {dirty.saveState === 'saving' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : dirty.saveState === 'saved' ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {dirty.saveState === 'saving'
+                  ? 'Đang lưu…'
+                  : dirty.saveState === 'saved'
+                    ? 'Đã lưu'
+                    : 'Lưu cấu hình'}
+              </span>
             </Button>
           </div>
         </div>

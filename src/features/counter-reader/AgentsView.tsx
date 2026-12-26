@@ -21,8 +21,15 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
-import { Badge, SearchInput, StatCard, StatRow, normVi, useToast } from '@/ui'
-import { CR_SKIP_REASONS, formatScheduleSummary, scheduleFromChotSo, type CrSchedule } from '@/lib/counter-reader'
+import { Badge, SearchInput, StatCard, StatRow, normVi, useDirtyState, useToast } from '@/ui'
+import { normDirtyCodeList, normDirtyText } from '@/lib/dirty-state'
+import {
+  CR_SKIP_REASONS,
+  formatScheduleSummary,
+  normalizeSnmpCommunity,
+  scheduleFromChotSo,
+  type CrSchedule,
+} from '@/lib/counter-reader'
 import { useCrSession } from './CounterShell'
 import { ScheduleEditor } from './ScheduleEditor'
 import {
@@ -46,6 +53,35 @@ function fmtChotSo(m: CrSctMachine): string {
   if (m.chotSoCuoiThang) return 'Cuối tháng'
   if (m.chotSoNgay) return `Ngày ${m.chotSoNgay}`
   return '—'
+}
+
+type AgentSchedDraft = {
+  name: string
+  notes: string
+  schedule: CrSchedule
+}
+
+function normalizeAgentSchedDraft(d: AgentSchedDraft) {
+  const targets = normDirtyCodeList(d.schedule.targets || [], { sort: true })
+  const recurring = [...(d.schedule.recurring || [])]
+    .map((r) => ({ day: r.day, time: normDirtyText(r.time) }))
+    .sort((a, b) => `${a.day}-${a.time}`.localeCompare(`${b.day}-${b.time}`))
+  const specificDates = [...(d.schedule.specificDates || [])]
+    .map((s) => ({ date: normDirtyText(s.date), time: normDirtyText(s.time) }))
+    .sort((a, b) => `${a.date}-${a.time}`.localeCompare(`${b.date}-${b.time}`))
+  return {
+    name: normDirtyText(d.name),
+    notes: normDirtyText(d.notes),
+    schedule: {
+      recurring,
+      specificDates,
+      catchUpMissed: Boolean(d.schedule.catchUpMissed),
+      shiftWeekendToFriday: Boolean(d.schedule.shiftWeekendToFriday),
+      targets,
+      community: normalizeSnmpCommunity(d.schedule.community),
+      onlyCustomTargets: Boolean(d.schedule.onlyCustomTargets && targets.length > 0),
+    },
+  }
 }
 
 export function AgentsView() {
@@ -80,6 +116,12 @@ export function AgentsView() {
   const [schedName, setSchedName] = useState('')
   const [schedNotes, setSchedNotes] = useState('')
   const [schedDraft, setSchedDraft] = useState<CrSchedule>(() => scheduleFromChotSo())
+
+  const schedFormDraft = useMemo<AgentSchedDraft>(
+    () => ({ name: schedName, notes: schedNotes, schedule: schedDraft }),
+    [schedName, schedNotes, schedDraft]
+  )
+  const schedDirty = useDirtyState(schedFormDraft, { normalize: normalizeAgentSchedDraft })
 
   // Modal: OTP 6 số (10 phút)
   const [otpModal, setOtpModal] = useState<{
@@ -236,30 +278,26 @@ export function AgentsView() {
   }
 
   const openScheduleModal = (a: CrAgentRow) => {
+    const initialSchedule: CrSchedule = {
+      ...a.schedule,
+      recurring: (a.schedule.recurring || []).map((r) => ({ ...r })),
+      specificDates: (a.schedule.specificDates || []).map((s) => ({ ...s })),
+      targets: a.schedule.targets ? [...a.schedule.targets] : undefined,
+    }
     setSchedTarget(a)
     setSchedName(a.name)
     setSchedNotes(a.notes)
-    setSchedDraft(a.schedule)
+    setSchedDraft(initialSchedule)
+    schedDirty.setBaseline({ name: a.name, notes: a.notes, schedule: initialSchedule })
   }
 
   const handleSaveSchedule = async () => {
-    if (!schedTarget || saving) return
+    if (!schedTarget || !schedDirty.canSave) return
     const target = schedTarget
     const nextName = schedName.trim() || target.name
     const nextNotes = schedNotes.trim()
     const nextSched = schedDraft
-    const snapshot = dashboard
-    // Optimistic UI: cập nhật tên/ghi chú/lịch tức thì (0ms)
-    patchDashboard((prev) => ({
-      ...prev,
-      agents: prev.agents.map((a) =>
-        a.id === target.id
-          ? { ...a, name: nextName, notes: nextNotes, schedule: nextSched, scheduleLabel: formatScheduleSummary(nextSched) }
-          : a
-      ),
-    }))
-    setSchedTarget(null)
-    setSaving(true)
+    schedDirty.setSaving(true)
     try {
       const res = await fetch('/api/counter/agents', {
         method: 'PUT',
@@ -273,12 +311,27 @@ export function AgentsView() {
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Không cập nhật được lịch đọc')
+      patchDashboard((prev) => ({
+        ...prev,
+        agents: prev.agents.map((a) =>
+          a.id === target.id
+            ? {
+                ...a,
+                name: nextName,
+                notes: nextNotes,
+                schedule: nextSched,
+                scheduleLabel: formatScheduleSummary(nextSched),
+              }
+            : a
+        ),
+      }))
+      schedDirty.markSaved({ name: nextName, notes: nextNotes, schedule: nextSched }, { flash: false })
+      setSchedTarget(null)
       notify('success', `Đã lưu lịch đọc cho ${target.customerCode}.`)
     } catch (e: unknown) {
-      if (snapshot) patchDashboard(() => snapshot)
       notify('error', e instanceof Error ? e.message : 'Lỗi lưu lịch đọc')
     } finally {
-      setSaving(false)
+      schedDirty.setSaving(false)
     }
   }
 
@@ -1145,11 +1198,12 @@ export function AgentsView() {
               <ScheduleEditor value={schedDraft} onChange={setSchedDraft} />
             </div>
             <div className="bg-slate-50 px-5 py-3 border-t border-slate-100 flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setSchedTarget(null)}>
+              <Button variant="outline" size="sm" disabled={schedDirty.saving} onClick={() => setSchedTarget(null)}>
                 Hủy
               </Button>
-              <Button size="sm" disabled={saving} onClick={handleSaveSchedule}>
-                {saving ? 'Đang lưu…' : 'Lưu lịch đọc'}
+              <Button size="sm" className="gap-1.5" disabled={!schedDirty.canSave} onClick={handleSaveSchedule}>
+                {schedDirty.saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{schedDirty.saving ? 'Đang lưu…' : 'Lưu lịch đọc'}</span>
               </Button>
             </div>
           </div>

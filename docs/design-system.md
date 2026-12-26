@@ -184,7 +184,7 @@ Phụ: `secondary` (slate-100), `ghost`, `link`.
 | Nhập/lọc | `SearchInput` · `MoneyInput` · `ClearFilters` · `DateRangeField` · (`DateField`,`MonthField` ở `@/components`) |
 | Danh sách | `ListFrame` · `DataTable` · `usePaged` `Pagination` `PAGE_SIZE` · `SegTabs` |
 | Khung | `Card` `Toolbar` |
-| Phản hồi | `useToast` · `TableLoading` `BoxLoading` |
+| Phản hồi | `useToast` · `useDirtyState` · `TableLoading` `BoxLoading` |
 | Bàn phím | `useComboboxKeys` |
 | Nút | `Button` (`@/components/ui/button`) |
 | Xác nhận | `useConfirm` + `ConfirmDialog` (`@/components/ConfirmDialog`) |

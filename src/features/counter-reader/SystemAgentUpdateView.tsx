@@ -3,19 +3,22 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Cpu,
   DownloadCloud,
   Info,
+  Loader2,
   RefreshCw,
   Send,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge, StatCard, StatRow, useToast } from '@/ui'
+import { Badge, StatCard, StatRow, useDirtyState, useToast } from '@/ui'
+import { normDirtyCodeList, normDirtyText } from '@/lib/dirty-state'
 import {
   DEFAULT_CR_AGENT_RELEASE,
   compareSemver,
@@ -107,6 +110,27 @@ function getAgentUpdateState(
   return formatPendingUpdateLabel(agent, nowMs, false)
 }
 
+type AgentReleaseDraft = {
+  scope: CrAgentReleaseScope
+  version: string
+  sha256: string
+  notes: string
+  canaryInput: string
+}
+
+function normalizeAgentReleaseDraft(d: AgentReleaseDraft) {
+  return {
+    scope: d.scope,
+    version: normalizeSemver(d.version),
+    sha256: d.sha256.trim().toLowerCase(),
+    notes: normDirtyText(d.notes),
+    canaryCodes:
+      d.scope === 'canary'
+        ? normDirtyCodeList(d.canaryInput, { lowerCase: true, sort: true })
+        : [],
+  }
+}
+
 function SystemAgentUpdateContent() {
   const { me, dashboard, dashLoading, loadDashboard } = useCrSession()
   const { notify, toastNode } = useToast()
@@ -117,8 +141,21 @@ function SystemAgentUpdateContent() {
   const [canaryInput, setCanaryInput] = useState('99999')
   const [guideOpen, setGuideOpen] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
+
+  const releaseDraft = useMemo<AgentReleaseDraft>(
+    () => ({
+      scope: release.scope,
+      version: release.version,
+      sha256: release.sha256,
+      notes: release.notes,
+      canaryInput,
+    }),
+    [release.scope, release.version, release.sha256, release.notes, canaryInput]
+  )
+
+  const dirty = useDirtyState(releaseDraft, { normalize: normalizeAgentReleaseDraft })
+  const { saving, setSaving } = dirty
 
   useEffect(() => {
     if (me?.user.role !== 'admin') {
@@ -131,10 +168,20 @@ function SystemAgentUpdateContent() {
       .then((j) => {
         if (j.data?.agentRelease) {
           const rel = j.data.agentRelease as CrAgentReleaseConfig
-          setRelease(rel)
-          setSavedScope(rel.scope)
-          if (rel.scope === 'canary' || rel.scope === 'all') setLastActiveScope(rel.scope)
-          setCanaryInput((rel.canaryCodes || ['99999']).join(', '))
+          const loadedCanary = (rel.canaryCodes || ['99999']).join(', ')
+          const snap: AgentReleaseDraft = {
+            scope: rel.scope,
+            version: rel.version,
+            sha256: rel.sha256,
+            notes: rel.notes,
+            canaryInput: loadedCanary,
+          }
+          dirty.syncFromServer(snap, () => {
+            setRelease(rel)
+            setSavedScope(rel.scope)
+            if (rel.scope === 'canary' || rel.scope === 'all') setLastActiveScope(rel.scope)
+            setCanaryInput(loadedCanary)
+          })
         }
       })
       .finally(() => setLoading(false))
@@ -233,7 +280,9 @@ function SystemAgentUpdateContent() {
     setSaving(true)
     try {
       const cleanVer = normalizeSemver(release.version)
+      const cleanNotes = release.notes.trim()
       const codes = parsedCanaryCodes.length > 0 ? parsedCanaryCodes : ['99999']
+      const savedCanaryStr = codes.join(', ')
       const res = await fetch('/api/counter/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -243,22 +292,32 @@ function SystemAgentUpdateContent() {
             version: cleanVer,
             sha256: shaClean,
             canaryCodes: codes,
-            notes: release.notes,
+            notes: cleanNotes,
           },
         }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Lỗi cập nhật trạng thái Auto-Update')
+      const savedSnap: AgentReleaseDraft = {
+        scope: targetScope,
+        version: cleanVer,
+        sha256: shaClean,
+        notes: cleanNotes,
+        canaryInput: savedCanaryStr,
+      }
       setSavedScope(targetScope)
+      setCanaryInput(savedCanaryStr)
       setRelease((prev) => ({
         ...prev,
         scope: targetScope,
         version: cleanVer,
         sha256: shaClean,
         canaryCodes: codes,
+        notes: cleanNotes,
         updatedAt: new Date().toISOString(),
         updatedBy: me.user.full_name,
       }))
+      dirty.markSaved(savedSnap, { flash: targetScope !== 'off' })
       notify(
         'success',
         targetScope === 'off'
@@ -276,6 +335,7 @@ function SystemAgentUpdateContent() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!dirty.canSave) return
     await persistRelease(release.scope)
   }
 
@@ -545,18 +605,30 @@ function SystemAgentUpdateContent() {
                 )}
                 <Button
                   type="submit"
-                  disabled={saving}
+                  disabled={!dirty.canSave}
                   className={`gap-1.5 ${
-                    release.scope === 'all' ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : ''
+                    dirty.saveState === 'saved'
+                      ? 'bg-emerald-600 hover:bg-emerald-600 text-white disabled:opacity-95'
+                      : release.scope === 'all'
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        : ''
                   }`}
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  {dirty.saveState === 'saving' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : dirty.saveState === 'saved' ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
                   <span>
-                    {saving
+                    {dirty.saveState === 'saving'
                       ? 'Đang gửi lệnh…'
-                      : release.scope === 'all'
-                        ? 'Đẩy cập nhật toàn bộ'
-                        : 'Đẩy cập nhật thử nghiệm'}
+                      : dirty.saveState === 'saved'
+                        ? 'Đã đẩy'
+                        : release.scope === 'all'
+                          ? 'Đẩy cập nhật toàn bộ'
+                          : 'Đẩy cập nhật thử nghiệm'}
                   </span>
                 </Button>
               </div>
