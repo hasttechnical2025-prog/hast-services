@@ -17,10 +17,15 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-26 (tối) · agent: GA · nhánh: `main` (Tích hợp **Triển khai In UPD & Scan SMB** + gom nhóm Sidebar **`Tech Tools`** + Migration `130`/`131` đã chạy Supabase production) · chưa commit/push (chờ user duyệt) · đã verify xanh (`tsc` + 27/27 file test, 223 tests + `check-ui.mjs`)
+**Cập nhật lần cuối:** 2026-12-27 (tối) · agent: GA · nhánh: `main` (**Cài đặt Thuế VAT mặc định + Ngày áp dụng + Thuê/CPC Cách A & sửa tay VAT từng bảng kê — Mig 132** đã chạy Supabase production) · đã verify xanh (`tsc` + 28/28 file test, 228 tests + `check-ui.mjs`)
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Mới hoàn thành (chưa commit/push — chờ user duyệt):** Tích hợp trọn gói **Triển khai In UPD & Scan SMB** (`/deploy`, `/deploy/install`, Zero-Retention) và gom cụm **`Tech Tools`** trên Sidebar `/qlkt`:
+- **Không còn việc dở dang.** Vừa hoàn thiện & đẩy production **Cài đặt Thuế suất VAT mặc định + Ngày hiệu lực + Thuê/CPC Cách A (Mig 132)**:
+  - **Lõi tính VAT (`src/lib/vat-config.ts`, `src/lib/vat-config.test.ts` — 5 tests):** 3 khóa `soct_cau_hinh` (`vat_mac_dinh`, `vat_moi`, `vat_ap_dung_tu` `YYYY-MM-DD`). `resolveDefaultVat(cfg, refDate)` đối chiếu ngày phiếu (`YYYY-MM-DD`) hoặc kỳ bảng kê (`YYYY-MM`) với ngày hiệu lực — phiếu đã tạo trong Công nợ / Kanban giữ nguyên 100% VAT cũ; phiếu tạo mới từ `01/01/2027` tự động nhảy sang `10%`, phiếu ghi lùi ngày `12/2026` vẫn nhận `8%`.
+  - **Cài đặt hệ thống (`CaiDatHeThongTool.tsx` › tab `Kế toán — Hóa đơn`) & API đồng bộ (`GET/POST /api/admin/thue-cpc/vat-sync`):** 3 ô cấu hình VAT kèm Dirty-State + xem trước hiệu lực trực tiếp + nút Admin 1 chạm **`Chuyển máy/khung 8% → Mặc định`** (đặt `vat_thue_cpc = NULL` chỉ cho máy/khung đang `8%`, giữ nguyên `0%`/`5%` và không đụng bảng kê lịch sử).
+  - **Đấu nối 4 cụm chứng từ:** Giao việc (`JobForm.tsx`, `types.ts` — theo `form.ngay`), Báo giá & Giám định (`BaoGiaEditor.tsx`, `GiamDinhTool.tsx`), Phí bảo trì (`PhiBaoTriModule.tsx`), Lệnh xuất hàng Kinh doanh (`lenh-xuat-hang/page.tsx`, mở `GET /api/admin/cau-hinh` cho `kinh_doanh`).
+  - **Thuê / CPC — Cách A + Sửa tay VAT riêng từng bảng kê (`Migration 132` ĐÃ CHẠY & XÁC MINH trên Supabase `gdlsyktofnvmzajocfcs`):** cho phép `soct_khach_hang.vat_thue_cpc` & `soct_thue_cpc_hop_dong_khung.vat_thue_cpc` nhận `NULL` (`Mặc định (%)` tự chạy theo kỳ bảng kê); bổ sung sửa tay `VAT (%)` riêng từng bảng kê ở cả 3 điểm (ô `VAT (%)` khi *Lập bảng kê thủ công* ở `BangKeTab`, hộp xác nhận *Đẩy Kanban* ở `CounterTab`, và sửa trực tiếp *VAT (%)* trong *Chi tiết bảng kê* nháp chưa đẩy Kanban — khóa 409 nếu đã đẩy Kanban). Giữ nguyên **Kanban Cột 1 (`InvoiceAssistantModal`) chỉ đọc VAT**.
+- **Trước đó (`5d7458c`) — Tích hợp trọn gói Triển khai In UPD & Scan SMB** (`/deploy`, `/deploy/install`, Zero-Retention) và gom cụm **`Tech Tools`** trên Sidebar `/qlkt`:
   - **File bàn giao copy nguyên bản từ `PrintDeployKit\handoff-sct\`:** `src/lib/print-deploy-catalog.ts`, `src/lib/print-deploy-script.ts`, `src/lib/print-deploy-csv.ts`, `migrations/supabase_migration_130_print_deploy.sql`.
   - **Migration `130` & `131` (ĐÃ CHẠY & XÁC MINH trên Supabase `gdlsyktofnvmzajocfcs` + gộp `migrations/supabase_migrations_ALL.sql`):** `soct_pd_sessions`, `soct_pd_machines` (RLS enabled, `ON DELETE CASCADE`) và `soct_users.can_print_deploy BOOLEAN NOT NULL DEFAULT false`.
   - **Kho driver 302 GitHub Private Release (Chốt 4B):** mở rộng `resolveGithubPrivateReleaseUrl(requestedAsset, releaseTag?)` hỗ trợ env tùy chọn **`PD_DRIVER_GH_TAG`** (chưa set fallback về `releases/latest` của `CR_AGENT_GH_REPO`). `/api/deploy/driver` trả `302 Redirect` sang signed URL (0 byte egress Vercel/Supabase).
@@ -49,6 +54,7 @@
   - **Cảnh báo mực PC (Mig 129, `ca6e511`), Hiển thị Consumables PC (`5d6e42f`), Phối màu Phương án A (`88ed3b1`), Chuẩn hóa 3 chữ số thập phân (Mig 128) & Khóa Kanban từ Cột 1 (`300f18f`):** đã ổn định trên production.
 
 ## 🧭 Quyết định quan trọng gần đây
+- **Thuế suất VAT mặc định & Thuê/CPC Cách A (Mig 132):** dùng 3 khóa `soct_cau_hinh` (`vat_mac_dinh`, `vat_moi`, `vat_ap_dung_tu`) để chứng từ mới tự chuyển mức theo ngày/kỳ hiệu lực (không đụng Công nợ cũ); Thuê/CPC `vat_thue_cpc = NULL` tự theo VAT mặc định hệ thống của từng kỳ bảng kê + cho phép sửa tay riêng từng bảng kê; giữ nguyên **Kanban Cột 1 chỉ đọc VAT**.
 - **Cơ chế Dirty-State toàn app (`src/lib/dirty-state.ts` + `useDirtyState` ở `@/ui`):** đã hoàn thành 100% cả 3 đợt cho Counter Reader PC, Sổ công tác `/qlkt` và Mobile `/m` (mọi nút Lưu ở chế độ Sửa chỉ sáng khi khác bản server, lưu xong nháy `✓ Đã lưu` 1,5s rồi tự mờ, lưu lỗi giữ sáng, chống ghi đè khi Realtime về lúc đang gõ dở; giữ nguyên mọi nút Tạo mới / Tái ký / Xuất file / Thao tác lệnh).
 - **Chuẩn UI Counter Reader PC:** giữ TopBar dạng chữ tĩnh giống App Sổ công tác (không làm breadcrumb bấm được, không đặt nút `← Quay lại` trên PC, đã gỡ nút `Mặc định` thừa dưới logo Sidebar); giữ link `Xem →` trong banner cảnh báo vàng ở `Danh sách máy`.
 - **Agent v2.4.0 (`agent.cjs` + `node.exe` 32-bit chính chủ):** chuẩn cài đặt mới trên Win 10 & Win 11 Smart App Control (lệnh PowerShell 1 dòng dán trực tiếp không bọc `powershell.exe` tránh ClickFix, `Get-ScheduledTask` thay `schtasks`, `uninstall.ps1`).
@@ -59,7 +65,7 @@
 - [ ] Nhớ xoay mới GitHub Fine-grained PAT (`CR_AGENT_GH_TOKEN`, hạn 90 ngày, tạo 2026-12-24 → hết hạn khoảng cuối tháng 03/2027).
 
 ## ⚠️ Cảnh báo / đang chờ
-- **Migration SQL:** đã chạy đồng bộ tới **`131` (`soct_pd_sessions`, `soct_pd_machines`, `soct_users.can_print_deploy`)** trên Supabase production (`gdlsyktofnvmzajocfcs`) và đã gộp vào `migrations/supabase_migrations_ALL.sql`. *(Máy local đã đăng nhập `supabase` CLI với Management API.)*
+- **Migration SQL:** đã chạy đồng bộ tới **`132` (`vat_mac_dinh` — `vat_thue_cpc` nullable theo Cách A)** trên Supabase production (`gdlsyktofnvmzajocfcs`) và đã gộp vào `migrations/supabase_migrations_ALL.sql`. *(Máy local đã đăng nhập `supabase` CLI với Management API.)*
 - **Chứng chỉ Fujifilm trong `ff-apeos-pcl-x64.zip` (`Certificate.cer`):** hết hạn **`2027-05-10`** — nhớ cập nhật gói driver trước hạn.
 - **Ghim Release driver (tùy chọn 4B):** nếu sau này bump `agent.cjs` lên release mới của `CR_AGENT_GH_REPO`, nên tạo 1 Release tag riêng chứa 2 file ZIP (VD `pd-drivers-v1`) và điền env `PD_DRIVER_GH_TAG` trên Vercel để không phải đính kèm lại 63 MB mỗi lần release CounterReader.
 - **GitHub PAT `CR_AGENT_GH_TOKEN`:** tạo ngày 2026-12-24 với hạn 90 ngày — trước khi hết hạn cần tạo PAT mới cập nhật trên Vercel Environment Variables.

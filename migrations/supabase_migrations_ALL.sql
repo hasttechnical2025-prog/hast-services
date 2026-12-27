@@ -1894,3 +1894,14 @@ ALTER TABLE soct_pd_machines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.soct_users
   ADD COLUMN IF NOT EXISTS can_print_deploy BOOLEAN NOT NULL DEFAULT false;
 
+
+
+-- ============================================================
+-- MIGRATION 132: Cho phép vat_thue_cpc nhận NULL (= Theo thuế VAT mặc định hệ thống)
+-- ============================================================
+ALTER TABLE public.soct_khach_hang
+    ALTER COLUMN vat_thue_cpc DROP DEFAULT;
+
+ALTER TABLE public.soct_thue_cpc_hop_dong_khung
+    ALTER COLUMN vat_thue_cpc DROP NOT NULL,
+    ALTER COLUMN vat_thue_cpc DROP DEFAULT;

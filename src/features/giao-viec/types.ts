@@ -77,8 +77,8 @@ export function emptyForm(todayISO: string): JobForm {
   }
 }
 
-export function emptyVatTu(): VatTuRow {
-  return { ma_hang: '', so_luong: '1', don_gia: '', vat: '8', hoa_don: false }
+export function emptyVatTu(defaultVat: number | string = 8): VatTuRow {
+  return { ma_hang: '', so_luong: '1', don_gia: '', vat: String(defaultVat), hoa_don: false }
 }
 
 // Ngày hôm nay theo giờ VN (YYYY-MM-DD) — khớp todayVN() của admin.

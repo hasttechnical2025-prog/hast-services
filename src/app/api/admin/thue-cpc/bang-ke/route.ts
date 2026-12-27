@@ -4,6 +4,8 @@ import { requireTab } from '@/lib/session'
 import { tinhDongMay, tinhTongBangKe, tinhBangKeGop, kyTruoc, MayBilling, KhungBilling, CounterKy } from '@/lib/thue-cpc'
 import { broadcastThueCpcChanged, broadcastJobsChanged } from '@/lib/realtime'
 import { logAudit } from '@/lib/audit'
+import { getCauHinh } from '@/lib/config'
+import { resolveThueCpcVat } from '@/lib/vat-config'
 import { errMsg } from '@/lib/err-msg'
 
 export const dynamic = 'force-dynamic'
@@ -151,10 +153,21 @@ export async function POST(request: Request) {
     }
 
     const prev = kyTruoc(thang_nam)
+    const appCfg = await getCauHinh()
+
+    // Cho phép ghi đè mức VAT thủ công cho riêng bảng kê này (body.vat_rate tùy chọn)
+    let vatOverride: number | null = null
+    if (body.vat_rate !== undefined && body.vat_rate !== null && String(body.vat_rate).trim() !== '') {
+      const parsed = parseFloat(String(body.vat_rate).trim().replace(',', '.'))
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+        return NextResponse.json({ error: 'Thuế suất VAT phải trong khoảng 0–100%' }, { status: 400 })
+      }
+      vatOverride = parsed
+    }
 
     // 1. Lấy danh sách máy cần tính + vat_rate + phí cơ bản (nếu gộp)
     let mays: MayRow[] = []
-    let vatRate = 8
+    let vatRate = resolveThueCpcVat(null, appCfg, thang_nam)
     let phiCoBan = 0
     let khung: KhungRow | null = null
     let targetLabel = ''
@@ -170,14 +183,14 @@ export async function POST(request: Request) {
       if (error) throw error
       const may = mayData as unknown as MayRow
       mays = [may]
-      vatRate = Number(may.vat_thue_cpc ?? 8)
+      vatRate = vatOverride !== null ? vatOverride : resolveThueCpcVat(may.vat_thue_cpc, appCfg, thang_nam)
       headerBase.id_khach_hang = idKhachHang
       targetLabel = `${may.ma_may || ''} ${may.ten_khach_hang || ''}`.trim()
     } else {
       const { data: khungData, error: kErr } = await supabaseAdmin.from('soct_thue_cpc_hop_dong_khung').select('*').eq('id', idHopDongKhung).single()
       if (kErr) throw kErr
       khung = khungData as unknown as KhungRow
-      vatRate = Number(khung.vat_thue_cpc ?? 8)
+      vatRate = vatOverride !== null ? vatOverride : resolveThueCpcVat(khung.vat_thue_cpc, appCfg, thang_nam)
       phiCoBan = Number(khung.phi_co_ban ?? 0)
       const { data: list, error: lErr } = await supabaseAdmin
         .from('soct_khach_hang')
@@ -277,7 +290,8 @@ export async function POST(request: Request) {
   }
 }
 
-// PUT: cập nhật số hóa đơn kế toán. Body { id, so_hoa_don_ke_toan }
+// PUT: cập nhật số hóa đơn kế toán và/hoặc mức VAT cho bảng kê nháp (chưa đẩy Kanban).
+// Body { id, so_hoa_don_ke_toan?, vat_rate? }
 export async function PUT(request: Request) {
   try {
     const session = await requireTab('tai_chinh', 'tai_chinh.thue_cpc')
@@ -285,15 +299,53 @@ export async function PUT(request: Request) {
     const body = (await request.json()) as Record<string, unknown>
     const id = String(body.id || '').trim()
     if (!id) return NextResponse.json({ error: 'Thiếu ID bảng kê' }, { status: 400 })
-    const soHd = typeof body.so_hoa_don_ke_toan === 'string' && body.so_hoa_don_ke_toan.trim() ? body.so_hoa_don_ke_toan.trim() : null
+
+    const { data: existing, error: exErr } = await supabaseAdmin
+      .from('soct_thue_cpc_bk')
+      .select('id, thang_nam, tong_truoc_vat, vat_rate, id_cong_viec')
+      .eq('id', id)
+      .single()
+    if (exErr || !existing) return NextResponse.json({ error: 'Không tìm thấy bảng kê' }, { status: 404 })
+
+    const updates: Record<string, unknown> = {}
+    const auditParts: string[] = [String(existing.thang_nam || '')]
+
+    if (body.so_hoa_don_ke_toan !== undefined) {
+      const soHd = typeof body.so_hoa_don_ke_toan === 'string' && body.so_hoa_don_ke_toan.trim() ? body.so_hoa_don_ke_toan.trim() : null
+      updates.so_hoa_don_ke_toan = soHd
+      auditParts.push(`Số HĐ: ${soHd || '(trống)'}`)
+    }
+
+    if (body.vat_rate !== undefined) {
+      if (existing.id_cong_viec) {
+        return NextResponse.json(
+          { error: 'Bảng kê đã đẩy sang Kanban — hãy thu hồi phiếu ở Kanban trước khi đổi thuế VAT.' },
+          { status: 409 },
+        )
+      }
+      const vat = parseFloat(String(body.vat_rate).trim().replace(',', '.'))
+      if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
+        return NextResponse.json({ error: 'Thuế suất VAT phải trong khoảng 0–100%' }, { status: 400 })
+      }
+      const tongTruoc = Number(existing.tong_truoc_vat) || 0
+      const tongSau = Math.round(tongTruoc * (1 + vat / 100))
+      updates.vat_rate = vat
+      updates.tong_sau_vat = tongSau
+      auditParts.push(`VAT ${vat}% → ${tongSau.toLocaleString('vi-VN')}đ`)
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json({ error: 'Không có thay đổi nào để cập nhật' }, { status: 400 })
+    }
+
     const { data, error } = await supabaseAdmin
       .from('soct_thue_cpc_bk')
-      .update({ so_hoa_don_ke_toan: soHd })
+      .update(updates)
       .eq('id', id)
-      .select('id, thang_nam, so_hoa_don_ke_toan')
+      .select('id, thang_nam, so_hoa_don_ke_toan, vat_rate, tong_sau_vat')
       .single()
     if (error) throw error
-    await logAudit(session, 'Cập nhật số HĐ bảng kê Thuê/CPC', `${data.thang_nam} · ${soHd || '(xóa số HĐ)'}`)
+    await logAudit(session, 'Cập nhật bảng kê Thuê/CPC', auditParts.join(' · '))
     await broadcastThueCpcChanged()
     return NextResponse.json({ data })
   } catch (error) {

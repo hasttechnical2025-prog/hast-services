@@ -6,6 +6,8 @@ import { Input } from '@/components/ui/input'
 import { ListFrame, SearchInput, ClearFilters } from '@/ui'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { chotSoDate, counterStatus, CounterStatus, kyTruoc, tinhDongMay } from '@/lib/thue-cpc'
+import { useSession } from '@/features/_shell/SessionProvider'
+import { resolveThueCpcVat } from '@/lib/vat-config'
 import { Save, FileText, RefreshCw, Send, Check, Download, MapPin, Mail, AlertTriangle } from 'lucide-react'
 import {
   Notify,
@@ -50,6 +52,7 @@ export default function CounterTab({
   refreshVer?: number
 }) {
   const { confirm, confirmNode } = useConfirm()
+  const { config } = useSession()
   const [rows, setRows] = useState<CounterRowItem[]>([])
   const [loading, setLoading] = useState(true)
   const [edits, setEdits] = useState<Record<string, EditDraft>>({})
@@ -57,6 +60,7 @@ export default function CounterTab({
   const [savingAll, setSavingAll] = useState(false)
   const [exportingId, setExportingId] = useState<string | null>(null)
   const [pushingId, setPushingId] = useState<string | null>(null)
+  const [pushModal, setPushModal] = useState<{ row: CounterRowItem; vatInput: string; estTruoc: number } | null>(null)
   const [bkByKhId, setBkByKhId] = useState<Record<string, BangKeListItem>>({})
   const [pending, setPending] = useState(false)
   const lastActionRef = useRef(0)
@@ -390,17 +394,23 @@ export default function CounterTab({
     }
   }
 
-  // Đẩy Kanban: luôn hỏi xác nhận + tự lưu nếu đang sửa dở + replace=true để cập nhật bản nháp trước khi đẩy
-  const pushKanban = async (r: CounterRowItem) => {
+  // Đẩy Kanban: mở hộp xác nhận cho phép kiểm tra & sửa tay mức VAT riêng cho kỳ này trước khi đẩy
+  const pushKanban = (r: CounterRowItem) => {
     const est = uocTinh(r)
-    const vat = Number(r.vat_thue_cpc ?? 8)
+    const vat = resolveThueCpcVat(r.vat_thue_cpc, config, thang)
     const estTruoc = Math.round(est?.thanh_tien || 0)
-    const estSau = Math.round(estTruoc * (1 + vat / 100))
-    const ok = await confirm(
-      `Đẩy bảng kê máy ${r.ma_may || '—'} (${r.ten_khach_hang}) kỳ ${thang} sang Kanban cho kế toán lên hóa đơn?\n\nƯớc tính trước VAT: ${estTruoc.toLocaleString('vi-VN')} đ · VAT ${vat}% · Sau VAT: ${estSau.toLocaleString('vi-VN')} đ`,
-      { confirmLabel: 'Đẩy Kanban', danger: false }
-    )
-    if (!ok) return
+    setPushModal({ row: r, vatInput: String(vat), estTruoc })
+  }
+
+  const confirmPushKanban = async () => {
+    if (!pushModal) return
+    const { row: r, vatInput } = pushModal
+    const vat = parseFloat(vatInput.trim().replace(',', '.'))
+    if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
+      showNotification('error', 'Thuế suất VAT phải trong khoảng 0–100%')
+      return
+    }
+    setPushModal(null)
 
     if (isRowDirty(r)) {
       const saved = await saveRow(r)
@@ -413,7 +423,7 @@ export default function CounterTab({
       const createRes = await fetch('/api/admin/thue-cpc/bang-ke', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ thang_nam: thang, loai: 'rieng', id_khach_hang: r.id, replace: true }),
+        body: JSON.stringify({ thang_nam: thang, loai: 'rieng', id_khach_hang: r.id, vat_rate: vat, replace: true }),
       })
       const createData = await createRes.json()
       if (!createRes.ok) throw new Error(createData.error || 'Lỗi tạo bảng kê')
@@ -441,7 +451,7 @@ export default function CounterTab({
           soct_cong_viec: { trang_thai_hd: 'Chờ xuất HĐ', so_hoa_don: null },
         },
       }))
-      showNotification('success', `Đã đẩy ${r.ten_khach_hang} sang Kanban cho kế toán.`)
+      showNotification('success', `Đã đẩy ${r.ten_khach_hang} (VAT ${vat}%) sang Kanban cho kế toán.`)
     } catch (err) {
       showNotification('error', err instanceof Error ? err.message : 'Lỗi đẩy Kanban')
     } finally {
@@ -984,6 +994,64 @@ export default function CounterTab({
           </div>
         </div>
       )}
+
+      {/* Modal xác nhận đẩy Kanban (cho phép chỉnh tay VAT riêng cho bảng kê kỳ này) */}
+      {pushModal && (() => {
+        const vatNum = parseFloat(pushModal.vatInput.trim().replace(',', '.'))
+        const vatValid = Number.isFinite(vatNum) && vatNum >= 0 && vatNum <= 100
+        const estSau = vatValid ? Math.round(pushModal.estTruoc * (1 + vatNum / 100)) : pushModal.estTruoc
+        return (
+          <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+                <h3 className="font-semibold text-sm text-slate-800">Đẩy bảng kê sang Kanban — kỳ {thang}</h3>
+                <button type="button" onClick={() => setPushModal(null)} className="text-slate-400 hover:text-slate-600 text-lg leading-none">
+                  ✕
+                </button>
+              </div>
+              <div className="p-5 space-y-3 text-xs">
+                <div className="text-slate-700">
+                  Máy <b className="font-mono">{pushModal.row.ma_may || '—'}</b> · <b>{pushModal.row.ten_khach_hang}</b>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Ước tính trước VAT:</span>
+                    <span className="font-semibold text-slate-800 tabular-nums">{pushModal.estTruoc.toLocaleString('vi-VN')} đ</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <label className="text-slate-600 font-medium">Thuế VAT (%) riêng kỳ này:</label>
+                    <Input
+                      type="number"
+                      step="any"
+                      min={0}
+                      max={100}
+                      value={pushModal.vatInput}
+                      onChange={e => setPushModal(p => (p ? { ...p, vatInput: e.target.value } : p))}
+                      className="h-8 w-24 bg-white text-center font-semibold"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-200 text-sm">
+                    <span className="font-medium text-slate-700">Ước tính sau VAT:</span>
+                    <span className="font-bold text-blue-700 tabular-nums">{estSau.toLocaleString('vi-VN')} đ</span>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Sửa VAT ở đây chỉ áp riêng cho bảng kê kỳ <b>{thang}</b>, không làm thay đổi cấu hình gốc của máy.
+                </p>
+              </div>
+              <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setPushModal(null)}>
+                  Hủy
+                </Button>
+                <Button type="button" size="sm" disabled={!vatValid} onClick={confirmPushKanban} className="gap-1.5">
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Đẩy Kanban</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {confirmNode}
     </div>

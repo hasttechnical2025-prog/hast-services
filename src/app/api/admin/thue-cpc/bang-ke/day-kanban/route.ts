@@ -7,6 +7,8 @@ import { logAudit } from '@/lib/audit'
 import { kyLabel, tinhBangKeGop, KhungBilling } from '@/lib/thue-cpc'
 import { lineMath, roundDec } from '@/lib/invoice-math'
 import { todayIsoVN } from '@/lib/bao-tri'
+import { getCauHinh } from '@/lib/config'
+import { resolveDefaultVat } from '@/lib/vat-config'
 import { errMsg } from '@/lib/err-msg'
 
 export const runtime = 'nodejs'
@@ -124,7 +126,7 @@ export async function POST(request: Request) {
     const repRow = pickRepresentativeRow(rows)
     const repKh = repRow.soct_khach_hang || ({} as KhCtJoin)
     const kyLbl = kyLabel(bk.thang_nam, repKh.kieu_ky, repKh.chot_so_ngay, !!repKh.chot_so_cuoi_thang)
-    const vat = Number(bk.vat_rate ?? 8)
+    const vat = bk.vat_rate != null ? Number(bk.vat_rate) : resolveDefaultVat(await getCauHinh(), bk.thang_nam)
 
     const lines: Line[] = []
     let idKhachHang: string

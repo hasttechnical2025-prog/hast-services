@@ -7,6 +7,8 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireTab } from '@/lib/session'
 import { docSoTien } from '@/lib/report/bao-gia'
 import { chotSoLabel, kyNgayHoaDon, tinhBangKeGop, KhungBilling } from '@/lib/thue-cpc'
+import { getCauHinh } from '@/lib/config'
+import { resolveDefaultVat } from '@/lib/vat-config'
 import { errMsg } from '@/lib/err-msg'
 import { INVOICE_MAX_DECIMALS } from '@/lib/invoice-math'
 
@@ -166,7 +168,7 @@ export async function GET(request: Request) {
           phi_thue_thang: r.soct_khach_hang?.phi_thue_thang,
         })),
         khung,
-        Number(bk.vat_rate ?? 8)
+        bk.vat_rate != null ? Number(bk.vat_rate) : resolveDefaultVat(await getCauHinh(), bk.thang_nam)
       )
       const data = {
         ...common,

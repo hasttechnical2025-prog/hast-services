@@ -15,6 +15,7 @@ import { INVOICE_MAX_DECIMALS } from '@/lib/invoice-math'
 import { emptyForm, emptyVatTu, todayVN, LOAI_CV_CAN_VAT_TU, RENTAL_LOAI_HD, type Job, type JobForm as JForm } from './types'
 import { useSession } from '@/features/_shell/SessionProvider'
 import { parsePhuongTienList, ptMacDinh, splitGhiChu, composeGhiChu, kmZero as kmZeroFn, PHUONG_TIEN_CFG_KEY } from '@/lib/km-rule'
+import { resolveDefaultVat } from '@/lib/vat-config'
 
 type GdVtFlat = {
   gdId: string
@@ -229,9 +230,11 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   const lockedCustomer = form.ma_may.trim() ? customers.find(c => c.ma_may && String(c.ma_may).toLowerCase() === form.ma_may.trim().toLowerCase()) : undefined
   const selected = form.id_khach_hang && form.id_khach_hang !== 'NEW' ? customers.find(c => c.id === form.id_khach_hang) : undefined
 
+  const defaultVatStr = useMemo(() => String(resolveDefaultVat(config, form.ngay)), [config, form.ngay])
+
   // ===== Vật tư =====
   const setVt = (i: number, field: keyof JForm['vat_tu'][number], value: string | boolean) => setForm(prev => ({ ...prev, vat_tu: prev.vat_tu.map((r, idx) => idx === i ? { ...r, [field]: value } : r) }))
-  const addVt = () => setForm(prev => ({ ...prev, vat_tu: [...prev.vat_tu, emptyVatTu()] }))
+  const addVt = () => setForm(prev => ({ ...prev, vat_tu: [...prev.vat_tu, emptyVatTu(defaultVatStr)] }))
   const rmVt = (i: number) => setForm(prev => ({ ...prev, vat_tu: prev.vat_tu.filter((_, idx) => idx !== i) }))
   const unknownMa = () => {
     const seen = new Set<string>(); const out: string[] = []
@@ -248,7 +251,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
     const existing = new Set(form.vat_tu.filter(v => v.ma_hang.trim()).map(v => v.ma_hang.trim().toUpperCase()))
     const toAdd = targets
       .filter(it => !existing.has(it.ma_hang.trim().toUpperCase()))
-      .map(it => ({ ma_hang: it.ma_hang, so_luong: String(it.so_luong), don_gia: '', vat: '8', hoa_don: false }))
+      .map(it => ({ ma_hang: it.ma_hang, so_luong: String(it.so_luong), don_gia: '', vat: defaultVatStr, hoa_don: false }))
     if (toAdd.length === 0) { notify('error', 'Các mã vật tư đã có sẵn trong bảng bên dưới.'); return }
     setForm(prev => ({ ...prev, vat_tu: [...prev.vat_tu.filter(v => v.ma_hang.trim()), ...toAdd] }))
     setGdSelectedIds(prev => {
@@ -269,7 +272,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
       let loai = form.loai_cong_viec
       if (p.loai_mapped && loaiOptions.includes(p.loai_mapped)) loai = p.loai_mapped
       else if (p.loai_goc) warns.push(`Không nhận diện được loại việc từ "${p.loai_goc}" — hãy chọn tay.`)
-      const vat_tu = (p.vat_tu || []).map((v: any) => ({ ma_hang: String(v.ma_hang || ''), so_luong: String(v.so_luong || 1), don_gia: String(v.don_gia ?? ''), vat: '8', hoa_don: false }))
+      const vat_tu = (p.vat_tu || []).map((v: any) => ({ ma_hang: String(v.ma_hang || ''), so_luong: String(v.so_luong || 1), don_gia: String(v.don_gia ?? ''), vat: defaultVatStr, hoa_don: false }))
       const tenByMa: Record<string, string> = {}
       for (const v of (p.vat_tu || [])) if (v.ma_hang) tenByMa[String(v.ma_hang)] = v.ten_hang || ''
       setPdfTenByMa(tenByMa)

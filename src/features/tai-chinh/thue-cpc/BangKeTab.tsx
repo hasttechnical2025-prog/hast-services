@@ -6,6 +6,8 @@ import { Input } from '@/components/ui/input'
 import { usePaged, ListFrame, SearchInput, ClearFilters } from '@/ui'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { tinhBangKeGop } from '@/lib/thue-cpc'
+import { useSession } from '@/features/_shell/SessionProvider'
+import { resolveThueCpcVat } from '@/lib/vat-config'
 import { Eye, Download, Send, Trash2, RefreshCw, Check, Layers, Plus } from 'lucide-react'
 import {
   Notify,
@@ -48,6 +50,7 @@ export default function BangKeTab({
   refreshVer?: number
 }) {
   const { confirm, confirmNode } = useConfirm()
+  const { config } = useSession()
   const [list, setList] = useState<BangKeListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [mays, setMays] = useState<KhachHangBillingRow[]>([])
@@ -57,6 +60,7 @@ export default function BangKeTab({
   const [loai, setLoai] = useState<'rieng' | 'gop'>('rieng')
   const [target, setTarget] = useState('')
   const [soHd, setSoHd] = useState('')
+  const [manualVat, setManualVat] = useState('')
   const [creating, setCreating] = useState(false)
   const [busyKhungId, setBusyKhungId] = useState<string | null>(null)
   const [pushingId, setPushingId] = useState<string | null>(null)
@@ -121,7 +125,7 @@ export default function BangKeTab({
   const exportUrl = (id: string) => `/api/admin/thue-cpc/bang-ke/export?id=${id}&chan_trang=${chanTrang ? '1' : '0'}`
 
   // Tạo bảng kê (có xử lý Option 3.A trùng kỳ chưa đẩy -> hỏi xác nhận thay thế)
-  const submitCreate = async (payload: { loai: 'rieng' | 'gop'; id_khach_hang?: string; id_hop_dong_khung?: string; so_hoa_don_ke_toan?: string; replace?: boolean }): Promise<string | null> => {
+  const submitCreate = async (payload: { loai: 'rieng' | 'gop'; id_khach_hang?: string; id_hop_dong_khung?: string; so_hoa_don_ke_toan?: string; vat_rate?: number; replace?: boolean }): Promise<string | null> => {
     const res = await fetch('/api/admin/thue-cpc/bang-ke', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -142,10 +146,29 @@ export default function BangKeTab({
     return j.data.id as string
   }
 
+  const targetDefaultVat = useMemo(() => {
+    if (!target) return resolveThueCpcVat(null, config, thang)
+    if (loai === 'rieng') {
+      const m = mays.find(x => x.id === target)
+      return resolveThueCpcVat(m?.vat_thue_cpc, config, thang)
+    }
+    const k = khung.find(x => x.id === target)
+    return resolveThueCpcVat(k?.vat_thue_cpc, config, thang)
+  }, [target, loai, mays, khung, config, thang])
+
   const createManual = async () => {
     if (!target) {
       showNotification('error', loai === 'rieng' ? 'Chọn khách hàng' : 'Chọn hợp đồng khung')
       return
+    }
+    let vatOverride: number | undefined
+    if (manualVat.trim() !== '') {
+      const parsed = parseFloat(manualVat.trim().replace(',', '.'))
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+        showNotification('error', 'Thuế suất VAT phải trong khoảng 0–100%')
+        return
+      }
+      vatOverride = parsed
     }
     setCreating(true)
     try {
@@ -154,10 +177,12 @@ export default function BangKeTab({
         id_khach_hang: loai === 'rieng' ? target : undefined,
         id_hop_dong_khung: loai === 'gop' ? target : undefined,
         so_hoa_don_ke_toan: soHd,
+        ...(vatOverride !== undefined ? { vat_rate: vatOverride } : {}),
       })
       if (id) {
         setTarget('')
         setSoHd('')
+        setManualVat('')
       }
     } catch (e) {
       showNotification('error', e instanceof Error ? e.message : 'Lỗi tạo bảng kê')
@@ -225,6 +250,7 @@ export default function BangKeTab({
       const kRows = counterRows.filter(r => r.id_hop_dong_khung === k.id)
       const totalMachines = kRows.length || k.mays?.length || 0
       const enteredMachines = kRows.filter(r => r.so_bw != null || r.so_mau != null).length
+      const effVat = resolveThueCpcVat(k.vat_thue_cpc, config, thang)
       const calc = tinhBangKeGop(
         kRows.map(r => ({
           so_bw_dau_ky: r.so_bw_truoc,
@@ -233,11 +259,12 @@ export default function BangKeTab({
           so_mau_cuoi_ky: r.so_mau,
           phi_thue_thang: r.phi_thue_thang,
         })),
-        k
+        k,
+        effVat
       )
-      return { khung: k, totalMachines, enteredMachines, calc, bk: bkByKhung.get(k.id) || null }
+      return { khung: k, totalMachines, enteredMachines, calc, effVat, bk: bkByKhung.get(k.id) || null }
     })
-  }, [khung, counterRows, list])
+  }, [khung, counterRows, list, config, thang])
 
   const khungQuickAction = async (
     k: KhungRow,
@@ -375,6 +402,20 @@ export default function BangKeTab({
               />
             </div>
           </div>
+          <label className="block">
+            <span className="text-xs font-medium text-slate-500">VAT (%)</span>
+            <Input
+              type="number"
+              step="any"
+              min={0}
+              max={100}
+              value={manualVat}
+              onChange={e => setManualVat(e.target.value)}
+              className="h-9 mt-1 w-24 text-center"
+              placeholder={`${targetDefaultVat}%`}
+              title={`Để trống dùng mặc định (${targetDefaultVat}%) · Nhập số để đổi riêng cho bảng kê này`}
+            />
+          </label>
           <label className="block">
             <span className="text-xs font-medium text-slate-500">Số HĐ (tùy chọn)</span>
             <Input value={soHd} onChange={e => setSoHd(e.target.value)} className="h-9 mt-1 w-36" placeholder="Để trống nếu đẩy KT" />
@@ -561,7 +602,7 @@ export default function BangKeTab({
             <span className="t3 text-slate-400">({khungCards.length} hợp đồng)</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {khungCards.map(({ khung: k, totalMachines, enteredMachines, calc, bk }) => {
+            {khungCards.map(({ khung: k, totalMachines, enteredMachines, calc, effVat, bk }) => {
               const st = bk ? bkStatusInfo(bk) : { key: 'none', label: 'Chưa lập BK', cls: 'bg-slate-50 text-slate-500 border-slate-200' }
               const isBusy = busyKhungId === k.id
               const daDay = !!bk?.id_cong_viec
@@ -578,7 +619,7 @@ export default function BangKeTab({
                         <span className={fullEntered ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
                           {enteredMachines}/{totalMachines} máy
                         </span>{' '}
-                        · VAT {k.vat_thue_cpc}%
+                        · VAT {effVat}%{k.vat_thue_cpc == null ? ' (mặc định)' : ''}
                       </div>
                     </div>
                     <span className={`t3 font-semibold px-2 py-0.5 rounded-full border shrink-0 ${st.cls}`}>{st.label}</span>
@@ -657,6 +698,7 @@ function BangKeDetailModal({
 }) {
   const [bk, setBk] = useState<BangKeDetailData | null>(null)
   const [soHd, setSoHd] = useState('')
+  const [vatInput, setVatInput] = useState('')
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -665,23 +707,54 @@ function BangKeDetailModal({
       .then(j => {
         setBk(j.data || null)
         setSoHd(j.data?.soct_cong_viec?.so_hoa_don || j.data?.so_hoa_don_ke_toan || '')
+        setVatInput(j.data?.vat_rate != null ? String(j.data.vat_rate) : '')
       })
       .catch(() => {})
   }, [id])
 
-  const saveSoHd = async () => {
+  const parsedVat = useMemo(() => {
+    const n = parseFloat(vatInput.trim().replace(',', '.'))
+    return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null
+  }, [vatInput])
+
+  const previewVat = !bk?.id_cong_viec && parsedVat !== null ? parsedVat : (bk?.vat_rate ?? 0)
+  const previewSauVat = bk ? Math.round((Number(bk.tong_truoc_vat) || 0) * (1 + previewVat / 100)) : 0
+  const isDetailDirty = Boolean(
+    bk &&
+      !bk.id_cong_viec &&
+      (soHd.trim() !== (bk.so_hoa_don_ke_toan || '').trim() ||
+        (parsedVat !== null && Math.abs(parsedVat - Number(bk.vat_rate)) > 1e-6)),
+  )
+
+  const saveDetail = async () => {
+    if (!bk || bk.id_cong_viec) return
+    if (parsedVat === null) {
+      showNotification('error', 'Thuế suất VAT phải trong khoảng 0–100%')
+      return
+    }
     setSaving(true)
     try {
       const res = await fetch('/api/admin/thue-cpc/bang-ke', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, so_hoa_don_ke_toan: soHd }),
+        body: JSON.stringify({ id, so_hoa_don_ke_toan: soHd, vat_rate: parsedVat }),
       })
-      if (!res.ok) throw new Error((await res.json()).error || 'Lỗi')
-      showNotification('success', 'Đã lưu số hóa đơn.')
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || 'Lỗi')
+      setBk(prev =>
+        prev
+          ? {
+              ...prev,
+              so_hoa_don_ke_toan: j.data?.so_hoa_don_ke_toan ?? (soHd.trim() || null),
+              vat_rate: j.data?.vat_rate ?? parsedVat,
+              tong_sau_vat: j.data?.tong_sau_vat ?? previewSauVat,
+            }
+          : prev,
+      )
+      showNotification('success', 'Đã lưu thay đổi bảng kê.')
       onChanged()
     } catch (e) {
-      showNotification('error', e instanceof Error ? e.message : 'Lỗi lưu số HĐ')
+      showNotification('error', e instanceof Error ? e.message : 'Lỗi lưu bảng kê')
     } finally {
       setSaving(false)
     }
@@ -825,8 +898,8 @@ function BangKeDetailModal({
 
             <div className="flex justify-end gap-6 text-sm">
               <div>Tổng trước VAT: <b>{money(bk.tong_truoc_vat)} đ</b></div>
-              <div>VAT: <b>{bk.vat_rate}%</b></div>
-              <div>Tổng sau VAT: <b className="text-blue-700">{money(bk.tong_sau_vat)} đ</b></div>
+              <div>VAT: <b>{previewVat}%</b></div>
+              <div>Tổng sau VAT: <b className="text-blue-700">{money(previewSauVat)} đ</b></div>
             </div>
 
             <div className="border-t border-slate-100 pt-3">
@@ -843,13 +916,25 @@ function BangKeDetailModal({
                   <span className="t3 text-slate-400">Số hóa đơn đồng bộ tự động từ Kanban</span>
                 </div>
               ) : (
-                <div className="flex items-end gap-2">
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-500">Thuế VAT (%) riêng bảng kê này</span>
+                    <Input
+                      type="number"
+                      step="any"
+                      min={0}
+                      max={100}
+                      value={vatInput}
+                      onChange={e => setVatInput(e.target.value)}
+                      className="h-9 mt-1 w-28 text-center"
+                    />
+                  </label>
                   <label className="block">
                     <span className="text-xs font-medium text-slate-500">Số hóa đơn GTGT (nhập tay nếu không qua Kanban)</span>
                     <Input value={soHd} onChange={e => setSoHd(e.target.value)} className="h-9 mt-1 w-56" />
                   </label>
-                  <Button onClick={saveSoHd} disabled={saving} variant="outline" className="h-9">
-                    {saving ? 'Đang lưu…' : 'Lưu số HĐ'}
+                  <Button onClick={saveDetail} disabled={saving || !isDetailDirty} variant="outline" className="h-9">
+                    {saving ? 'Đang lưu…' : 'Lưu thay đổi'}
                   </Button>
                 </div>
               )}

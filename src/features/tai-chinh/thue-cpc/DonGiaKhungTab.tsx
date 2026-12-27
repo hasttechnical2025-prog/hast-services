@@ -8,6 +8,8 @@ import { usePaged, ListFrame, SearchInput, ClearFilters } from '@/ui'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { PenSquare, Trash2, FileText, RefreshCw, Mail, MapPin, Plus, AlertCircle, Loader2 } from 'lucide-react'
 import { isSameDirtyValue, normDirtyText } from '@/lib/dirty-state'
+import { useSession } from '@/features/_shell/SessionProvider'
+import { resolveDefaultVat, resolveThueCpcVat } from '@/lib/vat-config'
 import {
   Notify,
   KhachHangBillingRow,
@@ -37,6 +39,8 @@ function missingConfigReasons(r: KhachHangBillingRow): string[] {
 
 export default function DonGiaKhungTab({ showNotification }: { showNotification: Notify }) {
   const { confirm, confirmNode } = useConfirm()
+  const { config } = useSession()
+  const defaultVatNow = useMemo(() => resolveDefaultVat(config), [config])
   const [innerTab, setInnerTab] = useState<'may' | 'khung'>('may')
 
   const [rows, setRows] = useState<KhachHangBillingRow[]>([])
@@ -137,7 +141,7 @@ export default function DonGiaKhungTab({ showNotification }: { showNotification:
       else if (sortField === 'don_gia_bw') cmp = (Number(a.don_gia_bw) || 0) - (Number(b.don_gia_bw) || 0)
       else if (sortField === 'don_gia_mau') cmp = (Number(a.don_gia_mau) || 0) - (Number(b.don_gia_mau) || 0)
       else if (sortField === 'phi_thue_thang') cmp = (Number(a.phi_thue_thang) || 0) - (Number(b.phi_thue_thang) || 0)
-      else if (sortField === 'vat') cmp = (Number(a.vat_thue_cpc ?? 8) || 0) - (Number(b.vat_thue_cpc ?? 8) || 0)
+      else if (sortField === 'vat') cmp = resolveThueCpcVat(a.vat_thue_cpc, config) - resolveThueCpcVat(b.vat_thue_cpc, config)
       else if (sortField === 'nvkd') cmp = cmpStr(a.nv_kinh_doanh, b.nv_kinh_doanh)
       else if (sortField === 'khung') cmp = cmpStr(khungMap[a.id_hop_dong_khung || ''] || '', khungMap[b.id_hop_dong_khung || ''] || '')
       if (cmp === 0) cmp = cmpStr(a.ma_may, b.ma_may)
@@ -145,7 +149,7 @@ export default function DonGiaKhungTab({ showNotification }: { showNotification:
       return sortAsc ? cmp : -cmp
     })
     return list
-  }, [filteredMays, sortField, sortAsc, khungMap])
+  }, [filteredMays, sortField, sortAsc, khungMap, config])
 
   const pagedMays = usePaged(sortedMays, 'thuecpc-dongia')
   const hasMayFilters = search.trim() !== '' || loaiFilter !== 'all' || modeFilter !== 'all' || nvFilter !== 'all' || onlyMissing
@@ -173,13 +177,13 @@ export default function DonGiaKhungTab({ showNotification }: { showNotification:
       else if (khungSortField === 'don_gia_bw') cmp = (Number(a.don_gia_bw) || 0) - (Number(b.don_gia_bw) || 0)
       else if (khungSortField === 'don_gia_mau') cmp = (Number(a.don_gia_mau) || 0) - (Number(b.don_gia_mau) || 0)
       else if (khungSortField === 'card_reader') cmp = (Number(a.card_reader) || 0) - (Number(b.card_reader) || 0)
-      else if (khungSortField === 'vat') cmp = (Number(a.vat_thue_cpc) || 0) - (Number(b.vat_thue_cpc) || 0)
+      else if (khungSortField === 'vat') cmp = resolveThueCpcVat(a.vat_thue_cpc, config) - resolveThueCpcVat(b.vat_thue_cpc, config)
       else if (khungSortField === 'so_may') cmp = (a.mays?.length || 0) - (b.mays?.length || 0)
       if (cmp === 0) cmp = cmpStr(a.ten_hop_dong, b.ten_hop_dong)
       return khungSortAsc ? cmp : -cmp
     })
     return filtered
-  }, [khung, khungSearch, khungSortField, khungSortAsc])
+  }, [khung, khungSearch, khungSortField, khungSortAsc, config])
 
   const deleteKhung = async (k: KhungRow) => {
     const ok = await confirm(
@@ -368,7 +372,15 @@ export default function DonGiaKhungTab({ showNotification }: { showNotification:
                         <td className="px-3 py-2 text-right font-normal">
                           {r.phi_thue_thang == null ? '—' : fmtPrice(r.phi_thue_thang)}
                         </td>
-                        <td className="px-3 py-2 text-center font-normal">{r.vat_thue_cpc ?? 8}%</td>
+                        <td className="px-3 py-2 text-center font-normal whitespace-nowrap">
+                          {r.vat_thue_cpc == null ? (
+                            <span className="text-slate-500 text-xs" title="Tự động theo thuế VAT mặc định hệ thống của từng kỳ bảng kê">
+                              Mặc định ({defaultVatNow}%)
+                            </span>
+                          ) : (
+                            `${r.vat_thue_cpc}%`
+                          )}
+                        </td>
                         <td className="px-3 py-2 font-normal text-slate-600 text-xs">
                           {r.nv_kinh_doanh || <span className="text-slate-300">—</span>}
                         </td>
@@ -461,7 +473,15 @@ export default function DonGiaKhungTab({ showNotification }: { showNotification:
                         <div className="t3 text-slate-400">MP: {money(k.mien_phi_mau)}</div>
                       </td>
                       <td className="px-3 py-2 text-right font-normal">{fmtPrice(k.card_reader)}</td>
-                      <td className="px-3 py-2 text-center font-normal">{k.vat_thue_cpc}%</td>
+                      <td className="px-3 py-2 text-center font-normal whitespace-nowrap">
+                        {k.vat_thue_cpc == null ? (
+                          <span className="text-slate-500 text-xs" title="Tự động theo thuế VAT mặc định hệ thống của từng kỳ bảng kê">
+                            Mặc định ({defaultVatNow}%)
+                          </span>
+                        ) : (
+                          `${k.vat_thue_cpc}%`
+                        )}
+                      </td>
                       <td className="px-3 py-2 font-normal">
                         <div className="t2 font-semibold text-slate-700">{k.mays?.length || 0} máy</div>
                         {k.mays && k.mays.length > 0 && (
@@ -556,7 +576,7 @@ function DonGiaModal({
     dinh_muc_mien_phi_mau: row.dinh_muc_mien_phi_mau == null ? '0' : String(row.dinh_muc_mien_phi_mau),
     cam_ket_toi_thieu_bw: row.cam_ket_toi_thieu_bw == null ? '0' : String(row.cam_ket_toi_thieu_bw),
     cam_ket_toi_thieu_mau: row.cam_ket_toi_thieu_mau == null ? '0' : String(row.cam_ket_toi_thieu_mau),
-    vat_thue_cpc: row.vat_thue_cpc == null ? '8' : String(row.vat_thue_cpc),
+    vat_thue_cpc: row.vat_thue_cpc == null ? '' : String(row.vat_thue_cpc),
     trach_nhiem_ky_thuat: row.trach_nhiem_ky_thuat ?? 'Nội bộ',
     ten_doi_tac_ky_thuat: row.ten_doi_tac_ky_thuat ?? '',
     ngay_chot_so: row.ngay_chot_so ?? '',
@@ -702,8 +722,17 @@ function DonGiaModal({
                 <NumInput allowDecimal value={f.phi_thue_thang} onChange={v => set('phi_thue_thang', v)} className="h-9 mt-1" />
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-slate-500">VAT (%)</span>
-                <Input type="number" value={f.vat_thue_cpc} onChange={e => set('vat_thue_cpc', e.target.value)} className="h-9 mt-1" />
+                <span className="text-xs font-medium text-slate-500">VAT (%) — trống = mặc định</span>
+                <Input
+                  type="number"
+                  step="any"
+                  min={0}
+                  max={100}
+                  value={f.vat_thue_cpc}
+                  onChange={e => set('vat_thue_cpc', e.target.value)}
+                  placeholder="Theo mặc định hệ thống"
+                  className="h-9 mt-1"
+                />
               </label>
               <label className="block">
                 <span className="text-xs font-medium text-slate-500">Định mức miễn phí Đen</span>
@@ -917,7 +946,7 @@ function KhungModal({
   const [form, setForm] = useState({
     ten_hop_dong: khung?.ten_hop_dong ?? '',
     phi_co_ban: String(khung?.phi_co_ban ?? 0),
-    vat_thue_cpc: String(khung?.vat_thue_cpc ?? 8),
+    vat_thue_cpc: khung?.vat_thue_cpc == null ? '' : String(khung.vat_thue_cpc),
     don_gia_bw: String(khung?.don_gia_bw ?? 0),
     don_gia_mau: String(khung?.don_gia_mau ?? 0),
     mien_phi_bw: String(khung?.mien_phi_bw ?? 0),
@@ -1006,8 +1035,17 @@ function KhungModal({
               <NumInput allowDecimal value={form.phi_co_ban} onChange={v => setForm({ ...form, phi_co_ban: v })} className="h-9 mt-1" />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-500">VAT (%)</span>
-              <Input type="number" value={form.vat_thue_cpc} onChange={e => setForm({ ...form, vat_thue_cpc: e.target.value })} className="h-9 mt-1" />
+              <span className="text-xs font-medium text-slate-500">VAT (%) — trống = mặc định</span>
+              <Input
+                type="number"
+                step="any"
+                min={0}
+                max={100}
+                value={form.vat_thue_cpc}
+                onChange={e => setForm({ ...form, vat_thue_cpc: e.target.value })}
+                placeholder="Theo mặc định hệ thống"
+                className="h-9 mt-1"
+              />
             </label>
             <label className="block">
               <span className="text-xs font-medium text-slate-500">Đơn giá Đen (VNĐ/bản)</span>

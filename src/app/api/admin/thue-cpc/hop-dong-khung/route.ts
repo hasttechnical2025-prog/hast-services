@@ -80,11 +80,12 @@ export async function POST(request: Request) {
     const ten = String(body.ten_hop_dong || '').trim()
     if (!ten) return NextResponse.json({ error: 'Thiếu tên hợp đồng' }, { status: 400 })
 
+    const vatRaw = body.vat_thue_cpc
     const vat =
-      body.vat_thue_cpc === '' || body.vat_thue_cpc == null
-        ? 8
-        : parseFloat(String(body.vat_thue_cpc))
-    if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
+      vatRaw === '' || vatRaw == null
+        ? null
+        : parseFloat(String(vatRaw))
+    if (vat !== null && (!Number.isFinite(vat) || vat < 0 || vat > 100)) {
       return NextResponse.json({ error: 'Thuế suất VAT phải trong khoảng 0–100%' }, { status: 400 })
     }
 
@@ -134,11 +135,15 @@ export async function PUT(request: Request) {
     }
     if (body.phi_co_ban !== undefined) updates.phi_co_ban = roundDec(Math.max(0, parseFloat(String(body.phi_co_ban || 0)) || 0), INVOICE_MAX_DECIMALS)
     if (body.vat_thue_cpc !== undefined) {
-      const vat = parseFloat(String(body.vat_thue_cpc))
-      if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
-        return NextResponse.json({ error: 'Thuế suất VAT phải trong khoảng 0–100%' }, { status: 400 })
+      if (body.vat_thue_cpc === '' || body.vat_thue_cpc === null) {
+        updates.vat_thue_cpc = null
+      } else {
+        const vat = parseFloat(String(body.vat_thue_cpc))
+        if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
+          return NextResponse.json({ error: 'Thuế suất VAT phải trong khoảng 0–100%' }, { status: 400 })
+        }
+        updates.vat_thue_cpc = vat
       }
-      updates.vat_thue_cpc = vat
     }
     if (body.don_gia_bw !== undefined) updates.don_gia_bw = roundDec(Math.max(0, parseFloat(String(body.don_gia_bw || 0)) || 0), INVOICE_MAX_DECIMALS)
     if (body.don_gia_mau !== undefined) updates.don_gia_mau = roundDec(Math.max(0, parseFloat(String(body.don_gia_mau || 0)) || 0), INVOICE_MAX_DECIMALS)

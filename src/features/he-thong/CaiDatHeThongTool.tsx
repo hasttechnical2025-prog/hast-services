@@ -16,6 +16,11 @@ import {
   validatePhuongTienList,
   diffCauHinh,
 } from '@/lib/cau-hinh-validate'
+import {
+  resolveDefaultVat,
+  validateVatConfigFields,
+  vnTodayIso,
+} from '@/lib/vat-config'
 
 const SETTING_TABS = [
   ['chung', 'Chung'],
@@ -61,6 +66,9 @@ type CfgForm = {
   hd_ban_email: string
   hd_ban_stk1: string
   hd_ban_stk2: string
+  vat_mac_dinh: string
+  vat_moi: string
+  vat_ap_dung_tu: string
   kd_khach_pham_vi: string
   kd_khach_quyen_sua: string
 }
@@ -83,6 +91,7 @@ const TAB_KEYS: Record<SettingTab, string[]> = {
     'counter_chuyen_ky_ngay', 'gsheet_thue_id', 'gsheet_thue_tab',
   ],
   ke_toan: [
+    'vat_mac_dinh', 'vat_moi', 'vat_ap_dung_tu',
     'hd_ban_ten', 'hd_ban_mst', 'hd_ban_dia_chi', 'hd_ban_dien_thoai',
     'hd_ban_email', 'hd_ban_stk1', 'hd_ban_stk2',
   ],
@@ -143,6 +152,9 @@ function buildFormFromConfig(cauHinh: Record<string, string>) {
     hd_ban_email: cauHinh.hd_ban_email || '',
     hd_ban_stk1: cauHinh.hd_ban_stk1 || '',
     hd_ban_stk2: cauHinh.hd_ban_stk2 || '',
+    vat_mac_dinh: cauHinh.vat_mac_dinh || '8',
+    vat_moi: cauHinh.vat_moi || '',
+    vat_ap_dung_tu: cauHinh.vat_ap_dung_tu || '',
     kd_khach_pham_vi: cauHinh.kd_khach_pham_vi || 'rieng',
     kd_khach_quyen_sua: cauHinh.kd_khach_quyen_sua || 'chu_so_huu',
   }
@@ -191,6 +203,9 @@ function serializeRaw(
     hd_ban_email: cfg.hd_ban_email.trim(),
     hd_ban_stk1: cfg.hd_ban_stk1.trim(),
     hd_ban_stk2: cfg.hd_ban_stk2.trim(),
+    vat_mac_dinh: cfg.vat_mac_dinh.trim() || '8',
+    vat_moi: cfg.vat_moi.trim(),
+    vat_ap_dung_tu: cfg.vat_ap_dung_tu.trim(),
     kd_khach_pham_vi: cfg.kd_khach_pham_vi,
     kd_khach_quyen_sua: cfg.kd_khach_quyen_sua,
     v2_roles: Array.from(v2Roles).sort().join(','),
@@ -285,6 +300,62 @@ function CaiDatHeThongInner({
   const delPtRow = (i: number) => {
     if (phuongTien.length <= 1) return
     setPhuongTien(prev => prev.filter((_, idx) => idx !== i))
+  }
+
+  // Thống kê VAT Thuê/CPC đang cố định 8% (lazy-load chỉ khi Admin mở tab Kế toán — Hóa đơn)
+  const [vatSyncStats, setVatSyncStats] = useState<{
+    fromVat: number
+    machines: { total: number; atTarget: number; followingDefault: number; otherCustom: number }
+    khung: { total: number; atTarget: number; followingDefault: number; otherCustom: number }
+  } | null>(null)
+  const [vatSyncLoading, setVatSyncLoading] = useState(false)
+  const [vatSyncing, setVatSyncing] = useState(false)
+
+  const loadVatSyncStats = useCallback(async (fromVatNum?: number) => {
+    setVatSyncLoading(true)
+    try {
+      const q = fromVatNum != null && Number.isFinite(fromVatNum) ? `?fromVat=${encodeURIComponent(String(fromVatNum))}` : ''
+      const res = await fetch(`/api/admin/thue-cpc/vat-sync${q}`)
+      const j = await res.json().catch(() => ({}))
+      if (res.ok && j.data) setVatSyncStats(j.data)
+    } catch { /* bỏ qua */ }
+    finally { setVatSyncLoading(false) }
+  }, [])
+
+  useEffect(() => {
+    if (tab !== 'ke_toan' || vatSyncStats !== null || vatSyncLoading) return
+    const curVat = Number(cfg.vat_mac_dinh.trim().replace(',', '.'))
+    void loadVatSyncStats(Number.isFinite(curVat) ? curVat : 8)
+  }, [tab, vatSyncStats, vatSyncLoading, cfg.vat_mac_dinh, loadVatSyncStats])
+
+  const handleSyncThueCpcVat = async () => {
+    const fromVat = vatSyncStats?.fromVat ?? (Number(cfg.vat_mac_dinh.trim().replace(',', '.')) || 8)
+    const mCount = vatSyncStats?.machines.atTarget ?? 0
+    const kCount = vatSyncStats?.khung.atTarget ?? 0
+    const ok = await confirm(
+      `Chuyển ${mCount} máy Thuê/CPC và ${kCount} Hợp đồng khung đang cố định ${fromVat}% sang chế độ "Theo mặc định hệ thống"?\n\n• Các máy đang đặt mức riêng khác (0%, 5%...) sẽ được giữ nguyên.\n• Toàn bộ bảng kê & hóa đơn lịch sử không bị thay đổi.\n• Từ nay, khi lập bảng kê kỳ nào hệ thống sẽ tự áp đúng mức VAT theo ngày hiệu lực.`,
+      { confirmLabel: 'Chuyển sang mặc định', danger: false },
+    )
+    if (!ok) return
+    setVatSyncing(true)
+    try {
+      const res = await fetch('/api/admin/thue-cpc/vat-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fromVat }),
+      })
+      const j = (await res.json().catch(() => ({}))) as { updatedMachines?: number; updatedKhung?: number; error?: string }
+      if (!res.ok) throw new Error(j.error || 'Lỗi chuyển đổi VAT Thuê/CPC')
+      showNotification(
+        'success',
+        `Đã chuyển ${j.updatedMachines ?? 0} máy Thuê/CPC và ${j.updatedKhung ?? 0} HĐ khung sang theo VAT mặc định hệ thống.`,
+      )
+      await loadVatSyncStats(fromVat)
+    } catch (e) {
+      showNotification('error', e instanceof Error ? e.message : 'Lỗi kết nối')
+    } finally {
+      setVatSyncing(false)
+    }
   }
 
   // Ngày nghỉ Lễ / Tết: lazy-load chỉ khi Admin mở tab Sổ công tác (tiết kiệm egress).
@@ -413,7 +484,21 @@ function CaiDatHeThongInner({
     validated.vp_lat = latCheck.value!
     validated.vp_lng = lngCheck.value!
 
-    // 3) Validate phương tiện
+    // 3) Validate thuế suất VAT mặc định & ngày áp dụng
+    const vatCheck = validateVatConfigFields({
+      vat_mac_dinh: cfg.vat_mac_dinh,
+      vat_moi: cfg.vat_moi,
+      vat_ap_dung_tu: cfg.vat_ap_dung_tu,
+    })
+    if (vatCheck.error || !vatCheck.values) {
+      showNotification('error', vatCheck.error || 'Cấu hình thuế VAT không hợp lệ')
+      return
+    }
+    validated.vat_mac_dinh = vatCheck.values.vat_mac_dinh
+    validated.vat_moi = vatCheck.values.vat_moi
+    validated.vat_ap_dung_tu = vatCheck.values.vat_ap_dung_tu
+
+    // 4) Validate phương tiện
     const ptCheck = validatePhuongTienList(phuongTien)
     if (ptCheck.error || !ptCheck.clean) { showNotification('error', ptCheck.error || 'Danh sách phương tiện không hợp lệ'); return }
     validated[PHUONG_TIEN_CFG_KEY] = JSON.stringify(ptCheck.clean)
@@ -460,6 +545,9 @@ function CaiDatHeThongInner({
           cskh_nguong_mat: validated.cskh_nguong_mat,
           phien_van_phong_ngay: validated.phien_van_phong_ngay,
           phien_ktv_ngay: validated.phien_ktv_ngay,
+          vat_mac_dinh: validated.vat_mac_dinh,
+          vat_moi: validated.vat_moi,
+          vat_ap_dung_tu: validated.vat_ap_dung_tu,
         }))
         setBaseSnapshot(validated)
         if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
@@ -687,8 +775,122 @@ function CaiDatHeThongInner({
 
       {/* ===== KẾ TOÁN — HÓA ĐƠN ===== */}
       {tab === 'ke_toan' && (
-        <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
-          <h3 className="text-lg font-semibold text-slate-700">Người bán trên hóa đơn</h3>
+        <>
+          <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
+            <div>
+              <h3 className="text-lg font-semibold text-slate-700">Thuế suất VAT mặc định</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Tự động áp cho chứng từ tạo mới (Giao việc, Báo giá, Phí bảo trì, Lệnh xuất hàng, Thuê/CPC). Toàn bộ phiếu &amp; bảng kê đã tạo trong Công nợ / Kanban giữ nguyên mức VAT cũ.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">VAT hiện hành (%)</label>
+                <Input
+                  type="number"
+                  step="any"
+                  min={0}
+                  max={100}
+                  value={cfg.vat_mac_dinh}
+                  onChange={e => setCfg(prev => ({ ...prev, vat_mac_dinh: e.target.value }))}
+                  placeholder="8"
+                  className="bg-white h-9"
+                />
+                <p className="text-[11px] text-slate-400">Áp cho chứng từ có ngày trước mốc đổi mức mới (mặc định 8%).</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">VAT mức mới (%) — tùy chọn</label>
+                <Input
+                  type="number"
+                  step="any"
+                  min={0}
+                  max={100}
+                  value={cfg.vat_moi}
+                  onChange={e => setCfg(prev => ({ ...prev, vat_moi: e.target.value }))}
+                  placeholder="VD: 10 (để trống nếu chưa đổi)"
+                  className="bg-white h-9"
+                />
+                <p className="text-[11px] text-slate-400">Tự động có hiệu lực kể từ ngày chọn bên cạnh.</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">Áp dụng mức mới từ ngày</label>
+                <DateField
+                  value={cfg.vat_ap_dung_tu}
+                  onChange={v => setCfg(prev => ({ ...prev, vat_ap_dung_tu: v }))}
+                  heightClass="h-9"
+                  className="w-full"
+                />
+                <p className="text-[11px] text-slate-400">VD: 01/01/2027. Phiếu ghi lùi ngày trước mốc này vẫn dùng VAT hiện hành.</p>
+              </div>
+            </div>
+
+            {(() => {
+              const today = vnTodayIso()
+              const todayVn = today.split('-').reverse().join('/')
+              const effToday = resolveDefaultVat(currentSnapshot, today)
+              const hasSchedule = Boolean(cfg.vat_moi.trim() && cfg.vat_ap_dung_tu.trim())
+              const effVn = cfg.vat_ap_dung_tu.trim().split('-').reverse().join('/')
+              return (
+                <div className="rounded-lg border border-blue-200/80 bg-blue-50/60 px-3.5 py-2.5 text-xs text-blue-900 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span>
+                    Hôm nay (<b>{todayVn}</b>) mặc định: <b>{effToday}%</b>
+                  </span>
+                  {hasSchedule && (
+                    <span>
+                      · Từ <b>{effVn}</b> tự động chuyển sang <b>{cfg.vat_moi.trim()}%</b>
+                    </span>
+                  )}
+                  <span className="text-blue-700/80">· Vẫn sửa tay được trên từng phiếu/bảng kê.</span>
+                </div>
+              )
+            })()}
+
+            {/* Tiện ích Cách A cho danh mục đơn giá Thuê / CPC */}
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-600 space-y-0.5 min-w-0">
+                <div className="font-semibold text-slate-700">Đồng bộ danh mục Đơn giá Thuê / CPC (Cách A)</div>
+                {vatSyncLoading ? (
+                  <div className="text-slate-400">Đang kiểm tra danh mục máy thuê &amp; hợp đồng khung…</div>
+                ) : vatSyncStats ? (
+                  <div className="text-slate-500">
+                    Đang gắn cứng <b>{vatSyncStats.fromVat}%</b>:{' '}
+                    <b>{vatSyncStats.machines.atTarget}</b> máy thuê/CPC · <b>{vatSyncStats.khung.atTarget}</b> HĐ khung{' '}
+                    <span className="text-slate-400">
+                      (đã theo mặc định: {vatSyncStats.machines.followingDefault} máy, {vatSyncStats.khung.followingDefault} HĐ khung)
+                    </span>
+                  </div>
+                ) : (
+                  <div className="text-slate-400">Chuyển các máy/HĐ khung đang gắn cứng 8% sang tự động theo VAT mặc định hệ thống.</div>
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  vatSyncing ||
+                  vatSyncLoading ||
+                  !vatSyncStats ||
+                  (vatSyncStats.machines.atTarget === 0 && vatSyncStats.khung.atTarget === 0)
+                }
+                onClick={handleSyncThueCpcVat}
+                className="h-8 text-xs shrink-0 gap-1.5"
+              >
+                {vatSyncing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>
+                  {vatSyncStats && vatSyncStats.machines.atTarget === 0 && vatSyncStats.khung.atTarget === 0
+                    ? 'Đã theo mặc định hệ thống'
+                    : `Chuyển máy/khung ${vatSyncStats?.fromVat ?? 8}% → Mặc định`}
+                </span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="border border-slate-200 rounded-lg p-6 bg-white space-y-4">
+            <h3 className="text-lg font-semibold text-slate-700">Người bán trên hóa đơn</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1 md:col-span-2">
               <label className="text-xs font-semibold text-slate-600">Đơn vị bán hàng</label>
@@ -720,6 +922,7 @@ function CaiDatHeThongInner({
             </div>
           </div>
         </div>
+        </>
       )}
 
       {/* ===== KINH DOANH ===== */}

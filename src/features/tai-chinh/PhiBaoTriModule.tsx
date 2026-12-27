@@ -42,6 +42,8 @@ import {
 } from '@/lib/phi-bao-tri'
 import { BAOTRI_TOPIC, DATA_EVENT, JOBS_TOPIC } from '@/lib/realtime'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
+import { useSession } from '@/features/_shell/SessionProvider'
+import { resolveDefaultVat } from '@/lib/vat-config'
 
 interface PhiBtMay {
   id: string
@@ -224,6 +226,7 @@ export default function PhiBaoTriModule({
 }: {
   showNotification: (t: 'success' | 'error', m: string) => void
 }) {
+  const { config } = useSession()
   const [contracts, setContracts] = useState<PhiBtContract[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
@@ -455,10 +458,14 @@ export default function PhiBaoTriModule({
     const ten_dong = `Phí dịch vụ kỹ thuật tổng hợp máy photocopy từ ${tu} đến ${den} theo hợp đồng số ${c.so_hddv}${kyKy}`
     const tien_to = `Phí dịch vụ kỹ thuật tổng hợp từ ${tu} đến ${den} theo HĐ ${c.so_hddv}${kyKy} - máy`
     const kieu: PhiBtKieu = pricedInputs.length === 0 ? 'tuy_chinh' : theoMayOk ? 'theo_may' : 'gop'
+    const sysVat = resolveDefaultVat(config)
+    const defaultVat: PhiBtVatRate = (VALID_PHI_BT_VATS as readonly number[]).includes(sysVat)
+      ? (sysVat as PhiBtVatRate)
+      : 8
     setBillModal({
       hd: c,
       kieu,
-      vat: 8,
+      vat: defaultVat,
       ten_dong,
       tien_to,
       dvt: defaultDvtForKieu(kieu),

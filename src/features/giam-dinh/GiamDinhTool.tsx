@@ -19,6 +19,8 @@ import {
   fmtDate, normVi, useComboboxKeys, useDirtyState,
 } from '@/ui'
 import { normDirtyNumber, normDirtyText } from '@/lib/dirty-state'
+import { useSession } from '@/features/_shell/SessionProvider'
+import { resolveDefaultVat } from '@/lib/vat-config'
 
 interface CustomerItem {
   id?: string
@@ -265,6 +267,8 @@ export function GiamDinhTool({
   showNotification: (type: 'success' | 'error', msg: string) => void
 }) {
   const { confirm, confirmNode } = useConfirm()
+  const { config } = useSession()
+  const defaultVat = useMemo(() => resolveDefaultVat(config), [config])
 
   const [form, setForm] = useState<GdFormState>(() => makeEmptyForm())
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -719,7 +723,7 @@ export function GiamDinhTool({
       dvt: 'Cái',
       sl: Number(v.so_luong) || 1,
       gia: 0,
-      vat: 8,
+      vat: defaultVat,
       gc: v.ghi_chu || '',
     }))
     setQuoteRows(base)
@@ -1348,6 +1352,7 @@ export function GiamDinhTool({
                 diaChi={quoteDiaChi}
                 onDiaChiChange={setQuoteDiaChi}
                 showNotification={showNotification}
+                defaultVat={defaultVat}
                 emptyText="Biên bản này chưa có vật tư đề xuất thay."
                 onExported={async () => {
                   try {

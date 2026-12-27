@@ -9,6 +9,7 @@ import ThuTienPanel from "@/components/ThuTienPanel"
 import { Badge, ClearFilters, MoneyInput, SearchInput, compareVi, fmtMoneyDec, parseDecMoney, useDirtyState } from "@/ui"
 import { normDirtyText } from "@/lib/dirty-state"
 import { INVOICE_MAX_DECIMALS, roundDec } from "@/lib/invoice-math"
+import { resolveDefaultVat, vnTodayIso } from "@/lib/vat-config"
 import { supabase } from "@/lib/supabase"
 import { Plus, FileText, PenSquare, Trash2, X, Save, RefreshCw, LogOut, Package, Boxes, Send, List, LayoutGrid, Clock, FileDown, Users, KeyRound, Monitor, Download, ChevronUp, ChevronDown, Loader2 } from "lucide-react"
 
@@ -118,7 +119,7 @@ const TT_LABEL: Record<string, { label: string; cls: string }> = {
   'Đã thanh toán': { label: 'Đã thanh toán', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
 }
 
-const emptyLine = (): Line => ({ ma_hang: '', ten_hang: '', dvt: 'Cái', so_luong: 1, don_gia: '', vat: 8, ghi_chu: '' })
+const emptyLine = (defaultVat = 8): Line => ({ ma_hang: '', ten_hang: '', dvt: 'Cái', so_luong: 1, don_gia: '', vat: defaultVat, ghi_chu: '' })
 
 // Quản lý Danh mục Máy & Hàng hóa. Thêm/sửa/xóa chỉ khi isManager (sale_admin/admin); còn lại chỉ xem.
 function CatalogManager({ catalog, setCatalog, isManager, hangOptions, onClose, onChanged, notify, inline = false }: {
@@ -736,6 +737,7 @@ function ChangePwTab({ notify }: { notify: (t: 'success' | 'error', m: string) =
 export default function LenhXuatHangPage() {
   const { confirm, confirmNode } = useConfirm()
   const [me, setMe] = useState<{ id?: string; full_name: string; role: string } | null>(null)
+  const [appCfg, setAppCfg] = useState<Record<string, string>>({})
   const [authErr, setAuthErr] = useState(false)       // đã đăng nhập nhưng SAI vai trò
   const [needLogin, setNeedLogin] = useState(false)   // chưa đăng nhập -> hiện form
   const [loginForm, setLoginForm] = useState({ username: '', password: '' })
@@ -822,7 +824,16 @@ export default function LenhXuatHangPage() {
       else notify('error', j.error || 'Lỗi tải danh sách')
     } catch { notify('error', 'Lỗi kết nối') } finally { setLoading(false) }
   }, [])
-  useEffect(() => { if (me) { load(); loadCatalog(); loadKhach() } }, [me, load, loadCatalog, loadKhach])
+  useEffect(() => {
+    if (!me) return
+    load()
+    loadCatalog()
+    loadKhach()
+    fetch('/api/admin/cau-hinh')
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (j?.data) setAppCfg(j.data) })
+      .catch(() => {})
+  }, [me, load, loadCatalog, loadKhach])
 
   // Realtime: kthc lên HĐ / thu tiền / trả lại lệnh -> bàn Kanban KD tự cập nhật (topic riêng soct_lenhxuat).
   useEffect(() => {
@@ -910,9 +921,10 @@ export default function LenhXuatHangPage() {
   }
   const openCreate = () => {
     setEditingId(null)
-    const ngay = new Date().toISOString().slice(0, 10)
+    const ngay = vnTodayIso()
+    const defVat = resolveDefaultVat(appCfg, ngay)
     const initForm = { so_lenh: '…', ngay, ten_khach_hang: '', dia_chi: '', ma_so_thue: '', email_nhan_hd: '', so_hop_dong: '', ghi_chu: '', id_kh_kinh_doanh: '' }
-    const initLines = [emptyLine(), emptyLine()]
+    const initLines = [emptyLine(defVat), emptyLine(defVat)]
     setForm(initForm)
     setLines(initLines)
     lenhDirty.setBaseline(buildLenhSnap(initForm, initLines))
@@ -921,16 +933,18 @@ export default function LenhXuatHangPage() {
   }
   const openEdit = async (r: Lenh) => {
     setEditingId(r.id)
-    const initForm = { so_lenh: r.so_lenh || '', ngay: r.ngay ? r.ngay.slice(0, 10) : new Date().toISOString().slice(0, 10), ten_khach_hang: r.ten_khach_hang || '', dia_chi: r.dia_chi || '', ma_so_thue: r.ma_so_thue || '', email_nhan_hd: r.email_nhan_hd || '', so_hop_dong: r.so_hop_dong || '', ghi_chu: r.ghi_chu || '', id_kh_kinh_doanh: r.id_kh_kinh_doanh || '' }
+    const ngay = r.ngay ? r.ngay.slice(0, 10) : vnTodayIso()
+    const defVat = resolveDefaultVat(appCfg, ngay)
+    const initForm = { so_lenh: r.so_lenh || '', ngay, ten_khach_hang: r.ten_khach_hang || '', dia_chi: r.dia_chi || '', ma_so_thue: r.ma_so_thue || '', email_nhan_hd: r.email_nhan_hd || '', so_hop_dong: r.so_hop_dong || '', ghi_chu: r.ghi_chu || '', id_kh_kinh_doanh: r.id_kh_kinh_doanh || '' }
     setForm(initForm)
-    let list: Line[] = [emptyLine(), emptyLine()]
+    let list: Line[] = [emptyLine(defVat), emptyLine(defVat)]
     try {
       const res = await fetch(`/api/admin/lenh-xuat?id=${r.id}`)
       const j = await res.json()
       const ct: Line[] = (res.ok && j.data?.soct_lenh_xuat_ct) ? j.data.soct_lenh_xuat_ct : []
-      list = ct.map(c => ({ ma_hang: c.ma_hang || '', ten_hang: c.ten_hang || '', dvt: c.dvt || 'Cái', so_luong: c.so_luong ?? '', don_gia: c.don_gia ?? '', vat: c.vat ?? 8, ghi_chu: (c as any).ghi_chu || '' }))
-      while (list.length < 2) list.push(emptyLine())
-    } catch { list = [emptyLine(), emptyLine()] }
+      list = ct.map(c => ({ ma_hang: c.ma_hang || '', ten_hang: c.ten_hang || '', dvt: c.dvt || 'Cái', so_luong: c.so_luong ?? '', don_gia: c.don_gia ?? '', vat: c.vat ?? defVat, ghi_chu: (c as any).ghi_chu || '' }))
+      while (list.length < 2) list.push(emptyLine(defVat))
+    } catch { list = [emptyLine(defVat), emptyLine(defVat)] }
     setLines(list)
     lenhDirty.setBaseline(buildLenhSnap(initForm, list))
     setOpen(true)
@@ -947,7 +961,7 @@ export default function LenhXuatHangPage() {
     setOpen(false)
   }
   const updLine = (i: number, k: keyof Line, v: any) => setLines(prev => { const n = [...prev]; n[i] = { ...n[i], [k]: v }; return n })
-  const addLine = () => setLines(prev => [...prev, emptyLine()])
+  const addLine = () => setLines(prev => [...prev, emptyLine(resolveDefaultVat(appCfg, form.ngay))])
   const rmLine = (i: number) => setLines(prev => prev.filter((_, idx) => idx !== i))
 
   const save = async () => {

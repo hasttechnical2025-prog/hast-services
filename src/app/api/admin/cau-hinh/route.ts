@@ -19,7 +19,7 @@ type Body = {
 // Lấy toàn bộ cấu hình dưới dạng object { khoa: gia_tri }
 export async function GET() {
   try {
-    const session = await requireRole('admin', 'tech_admin', 'staff', 'kthc')
+    const session = await requireRole('admin', 'tech_admin', 'staff', 'kthc', 'kinh_doanh')
     if (!session) {
       return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
     }

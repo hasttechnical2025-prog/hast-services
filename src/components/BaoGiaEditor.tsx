@@ -30,7 +30,7 @@ export type BaoGiaRow = {
   dvt0?: string
 }
 
-export const emptyBaoGiaRow = (): BaoGiaRow => ({ ten: '', dvt: 'Cái', sl: 1, gia: 0, vat: 8, gc: '' })
+export const emptyBaoGiaRow = (defaultVat = 8): BaoGiaRow => ({ ten: '', dvt: 'Cái', sl: 1, gia: 0, vat: defaultVat, gc: '' })
 
 const digits = (s: string) => s.replace(/[^\d]/g, '')
 const asciiFile = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'khach'
@@ -40,7 +40,7 @@ const asciiFile = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').repl
 export default function BaoGiaEditor({
   rows, onRowsChange, khachHang, onKhachHangChange, diaChi, onDiaChiChange,
   showNotification, onExported, toolbarExtra, rightToolbarExtra, footerExtra, emptyText, canExport = true, showSoPhieu = false,
-  slDisabled = false, phieuChips = true, allowAddRow = true, footerRow2,
+  slDisabled = false, phieuChips = true, allowAddRow = true, footerRow2, defaultVat = 8,
 }: {
   rows: BaoGiaRow[]
   onRowsChange: (rows: BaoGiaRow[]) => void
@@ -60,6 +60,7 @@ export default function BaoGiaEditor({
   phieuChips?: boolean   // false: ẩn chips "Xóa cả phiếu" (Công nợ tự quản việc chọn phiếu)
   allowAddRow?: boolean  // false: ẩn nút [+] Thêm dòng (Công nợ: phiếu sao hiện vậy, không thêm tay)
   footerRow2?: ReactNode // hàng nút thứ 2 dưới tổng tiền (Công nợ: Áp mẫu/Lưu mẫu · Tách/Excel)
+  defaultVat?: number    // mức thuế VAT mặc định khi thêm dòng mới
 }) {
   const [markups, setMarkups] = useState({ a: '3', b: '5', c: '6' })
   const [nam, setNam] = useState(() => todayIsoVN().slice(0, 4))
@@ -68,7 +69,7 @@ export default function BaoGiaEditor({
 
   const upd = <K extends keyof BaoGiaRow>(i: number, f: K, v: BaoGiaRow[K]) =>
     onRowsChange(rows.map((r, idx) => (idx === i ? { ...r, [f]: v } : r)))
-  const addRow = () => onRowsChange([...rows, emptyBaoGiaRow()])
+  const addRow = () => onRowsChange([...rows, emptyBaoGiaRow(defaultVat)])
   const delRow = (i: number) => {
     setEditingGia(null)
     onRowsChange(rows.filter((_, idx) => idx !== i))

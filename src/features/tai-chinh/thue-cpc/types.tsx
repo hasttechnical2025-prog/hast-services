@@ -56,7 +56,7 @@ export type KhungRow = {
   id: string
   ten_hop_dong: string
   phi_co_ban: number
-  vat_thue_cpc: number
+  vat_thue_cpc: number | null
   don_gia_bw?: number | null
   don_gia_mau?: number | null
   mien_phi_bw?: number | null
