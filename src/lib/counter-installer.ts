@@ -1,6 +1,6 @@
 import { normalizeSnmpCommunity, parseCrSchedule } from './counter-reader'
 
-export const AGENT_DISPLAY_VERSION = '2.4.0'
+export const AGENT_DISPLAY_VERSION = '2.5.0'
 export const NODE_WIN_X86_URL = 'https://nodejs.org/dist/v22.24.0/win-x86/node.exe'
 export const NODE_WIN_X86_SHA256 =
   '028b5b7034737b404997f65a9f594100d8cd39e0f138e0aaa56f2c991d16909d'
@@ -126,7 +126,25 @@ export function buildInstallPs1(params: CounterInstallScriptParams): string {
       ]
 
   const runCmdValue =
-    'powershell.exe -NoProfile -WindowStyle Hidden -Command "$d=Join-Path $env:LOCALAPPDATA \'PhotocopyCounterAgent\'; Start-Process -FilePath (Join-Path $d \'node.exe\') -ArgumentList \'agent.cjs\' -WorkingDirectory $d -WindowStyle Hidden"'
+    'powershell.exe -NoProfile -WindowStyle Hidden -Command "$d=Join-Path $env:LOCALAPPDATA \'PhotocopyCounterAgent\'; Start-Process -FilePath (Join-Path $d \'node.exe\') -ArgumentList \'--use-system-ca\',\'agent.cjs\' -WorkingDirectory $d -WindowStyle Hidden"'
+
+  const registerBlock = [
+    "  Write-Host 'Dang dang ky tu dong chay ngam va muc Go bo (Control Panel)...'",
+    "  $uninstKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent'",
+    '  New-Item -Path $uninstKey -Force | Out-Null',
+    "  Set-ItemProperty -Path $uninstKey -Name 'DisplayName' -Value 'Photocopy Counter Agent'",
+    "  Set-ItemProperty -Path $uninstKey -Name 'Publisher' -Value 'MFP Counter Services'",
+    `  Set-ItemProperty -Path $uninstKey -Name 'DisplayVersion' -Value '${AGENT_DISPLAY_VERSION}'`,
+    "  Set-ItemProperty -Path $uninstKey -Name 'InstallLocation' -Value $installDir",
+    "  $uninstCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"' + (Join-Path $installDir 'uninstall.ps1') + '\"'",
+    "  Set-ItemProperty -Path $uninstKey -Name 'UninstallString' -Value $uninstCmd",
+    "  Set-ItemProperty -Path $uninstKey -Name 'NoModify' -Value 1 -Type DWord",
+    "  Set-ItemProperty -Path $uninstKey -Name 'NoRepair' -Value 1 -Type DWord",
+    '',
+    "  $runKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'",
+    '  New-Item -Path $runKey -Force | Out-Null',
+    `  Set-ItemProperty -Path $runKey -Name 'PhotocopyCounterAgent' -Value '${runCmdValue.replace(/'/g, "''")}'`,
+  ]
 
   return (
     [
@@ -201,34 +219,35 @@ export function buildInstallPs1(params: CounterInstallScriptParams): string {
       '',
       ...downloadAgentLines,
       '',
-      "  Write-Host '[4/4] Dang dang ky tu dong chay ngam va muc Go bo (Control Panel)...'",
-      "  $uninstKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent'",
-      '  New-Item -Path $uninstKey -Force | Out-Null',
-      "  Set-ItemProperty -Path $uninstKey -Name 'DisplayName' -Value 'Photocopy Counter Agent'",
-      "  Set-ItemProperty -Path $uninstKey -Name 'Publisher' -Value 'MFP Counter Services'",
-      `  Set-ItemProperty -Path $uninstKey -Name 'DisplayVersion' -Value '${AGENT_DISPLAY_VERSION}'`,
-      "  Set-ItemProperty -Path $uninstKey -Name 'InstallLocation' -Value $installDir",
-      "  $uninstCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"' + (Join-Path $installDir 'uninstall.ps1') + '\"'",
-      "  Set-ItemProperty -Path $uninstKey -Name 'UninstallString' -Value $uninstCmd",
-      "  Set-ItemProperty -Path $uninstKey -Name 'NoModify' -Value 1 -Type DWord",
-      "  Set-ItemProperty -Path $uninstKey -Name 'NoRepair' -Value 1 -Type DWord",
-      '',
-      "  $runKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'",
-      '  New-Item -Path $runKey -Force | Out-Null',
-      `  Set-ItemProperty -Path $runKey -Name 'PhotocopyCounterAgent' -Value '${runCmdValue.replace(/'/g, "''")}'`,
-      '',
       '  if (Test-Path $agentPath) {',
-      "    Write-Host 'Dang quet thu may photocopy lan dau...'",
+      "    Write-Host '[4/4] Dang quet thu may photocopy lan dau va kiem tra ket noi may chu...'",
+      '    $onceExit = 0',
       '    Push-Location $installDir',
       '    try {',
       "      $ErrorActionPreference = 'Continue'",
-      "      & $nodePath $agentPath '--once'",
+      "      & $nodePath '--use-system-ca' $agentPath '--once'",
+      '      $onceExit = $LASTEXITCODE',
       '    } finally {',
       "      $ErrorActionPreference = 'Stop'",
       '      Pop-Location',
       '    }',
-      "    Start-Process -FilePath $nodePath -ArgumentList 'agent.cjs' -WorkingDirectory $installDir -WindowStyle Hidden",
+      '    if ($onceExit -ne 0) {',
+      "      Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'PhotocopyCounterAgent' -Force -ErrorAction SilentlyContinue",
+      "      Remove-Item -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent' -Force -Recurse -ErrorAction SilentlyContinue",
+      "      Write-Host ''",
+      '      if ($onceExit -eq 2) {',
+      "        Write-Host '[BI CHAN] Cai dat bi dung & da tu dong go bo do chinh sach mang/IT khach hang chan ket noi.' -ForegroundColor Red",
+      "        Write-Host 'Vui long lien he bo phan ky thuat (HAST) de duoc ho tro phuong an khac.' -ForegroundColor Yellow",
+      '      } else {',
+      "        Write-Host ('[LOI] Quet thu lan dau that bai (ma loi: ' + $onceExit + '). Da dung cai dat va KHONG chay ngam.') -ForegroundColor Red",
+      "        Write-Host 'Vui long kiem tra ket noi mang/may chu hoac thu cai lai.' -ForegroundColor Yellow",
+      '      }',
+      '      return',
+      '    }',
+      ...registerBlock,
+      "    Start-Process -FilePath $nodePath -ArgumentList @('--use-system-ca', 'agent.cjs') -WorkingDirectory $installDir -WindowStyle Hidden",
       '  } else {',
+      ...registerBlock,
       "    Write-Host '[LUU Y] Da ghi xong config.json. Hay chep agent.cjs vao thu muc cai dat roi chay lai.' -ForegroundColor Yellow",
       '  }',
       '',
@@ -284,7 +303,7 @@ export function buildInstallCmd(params: CounterInstallScriptParams): string {
     : 'echo [3/4] Kiem tra goi agent.cjs da cai san tai %INSTALL_DIR%...'
 
   const runCmdPsExpr =
-    `'powershell.exe -NoProfile -WindowStyle Hidden -Command ' + $q + '$d=Join-Path $env:LOCALAPPDATA ''PhotocopyCounterAgent''; Start-Process -FilePath (Join-Path $d ''node.exe'') -ArgumentList ''agent.cjs'' -WorkingDirectory $d -WindowStyle Hidden' + $q`
+    `'powershell.exe -NoProfile -WindowStyle Hidden -Command ' + $q + '$d=Join-Path $env:LOCALAPPDATA ''PhotocopyCounterAgent''; Start-Process -FilePath (Join-Path $d ''node.exe'') -ArgumentList ''--use-system-ca'',''agent.cjs'' -WorkingDirectory $d -WindowStyle Hidden' + $q`
 
   const registerPsCmd =
     `$q=[char]34; $d=$env:INSTALL_DIR; ` +
@@ -340,16 +359,34 @@ export function buildInstallCmd(params: CounterInstallScriptParams): string {
     '',
     downloadAgentBlock,
     '',
+    'if not exist "%INSTALL_DIR%\\agent.cjs" goto :NO_AGENT',
+    'echo [4/4] Dang quet thu may photocopy lan dau va kiem tra ket noi may chu...',
+    'pushd "%INSTALL_DIR%"',
+    '"%INSTALL_DIR%\\node.exe" --use-system-ca "%INSTALL_DIR%\\agent.cjs" --once',
+    'set "ONCE_ERR=%ERRORLEVEL%"',
+    'popd',
+    'if "%ONCE_ERR%" NEQ "0" goto :ONCE_FAILED',
+    'echo Dang dang ky tu dong chay ngam va muc Go bo (Control Panel)...',
+    `powershell -NoProfile -Command "${registerPsCmd}"`,
+    'powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath (Join-Path $env:INSTALL_DIR \'node.exe\') -ArgumentList \'--use-system-ca\',\'agent.cjs\' -WorkingDirectory $env:INSTALL_DIR -WindowStyle Hidden"',
+    'goto :AFTER_AGENT',
+    ':ONCE_FAILED',
+    'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v "PhotocopyCounterAgent" /f >nul 2>&1',
+    'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PhotocopyCounterAgent" /f >nul 2>&1',
+    'echo.',
+    'if "%ONCE_ERR%"=="2" (',
+    '  echo [BI CHAN] Cai dat bi dung ^& da tu dong go bo do chinh sach mang/IT khach hang chan ket noi.',
+    '  echo Vui long lien he bo phan ky thuat ^(HAST^) de duoc ho tro phuong an khac.',
+    ') else (',
+    '  echo [LOI] Quet thu lan dau that bai ^(ma loi: %ONCE_ERR%^). Da dung cai dat va KHONG chay ngam.',
+    '  echo Vui long kiem tra ket noi mang/may chu hoac thu cai lai.',
+    ')',
+    'echo.',
+    'pause',
+    'exit /b %ONCE_ERR%',
+    ':NO_AGENT',
     'echo [4/4] Dang dang ky tu dong chay ngam va muc Go bo (Control Panel)...',
     `powershell -NoProfile -Command "${registerPsCmd}"`,
-    'if not exist "%INSTALL_DIR%\\agent.cjs" goto :NO_AGENT',
-    'echo Dang quet thu may photocopy lan dau...',
-    'pushd "%INSTALL_DIR%"',
-    '"%INSTALL_DIR%\\node.exe" "%INSTALL_DIR%\\agent.cjs" --once',
-    'popd',
-    'powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath (Join-Path $env:INSTALL_DIR \'node.exe\') -ArgumentList \'agent.cjs\' -WorkingDirectory $env:INSTALL_DIR -WindowStyle Hidden"',
-    'goto :AFTER_AGENT',
-    ':NO_AGENT',
     'echo [LUU Y] Da ghi xong %INSTALL_DIR%\\config.json.',
     'echo Hay chep agent.cjs vao %INSTALL_DIR% roi chay lai file nay.',
     ':AFTER_AGENT',

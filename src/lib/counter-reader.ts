@@ -485,10 +485,11 @@ export interface CrAgentReleaseConfig {
 
 export const DEFAULT_CR_AGENT_RELEASE: CrAgentReleaseConfig = {
   scope: 'off',
-  version: '2.4.0',
-  sha256: '7a9f8ee0064175bf640e3e2540c4ab9002628fe69a37b5f51764d8f8cc7d2612',
+  version: '2.5.0',
+  sha256: 'fc9c2e8dcf5322518d08f348ceefe80b74b3aa516b3dde0ccb10f42a3a7eb228',
   canaryCodes: ['99999'],
-  notes: 'Tự đọc IP từ Windows TCP/IP Printer Ports (khác VLAN), hỗ trợ /23 & /22, nhận targets & SNMP Community từ xa',
+  notes:
+    'Thêm --use-system-ca + dự phòng Windows Native HTTPS vượt SSL Inspection/Proxy, tự động gỡ sạch khi IT khách chặn sâu (exit code 2)',
   updatedAt: '',
   updatedBy: '',
 }

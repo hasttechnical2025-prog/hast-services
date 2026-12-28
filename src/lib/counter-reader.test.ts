@@ -214,7 +214,8 @@ describe('counter-reader helpers', () => {
     expect(parseCrTelegramConfig(JSON.stringify({ tonerAlertThreshold: 1 })).tonerAlertThreshold).toBe(5)
   })
 
-  it('builds Win 11 SAC-safe PowerShell + CMD installers using signed node.exe and agent.cjs v2.3.0', () => {
+  it('builds Win 11 SAC-safe PowerShell + CMD installers using signed node.exe, --use-system-ca, and v2.5.0 exit-code guard', () => {
+    expect(AGENT_DISPLAY_VERSION).toBe('2.5.0')
     expect(ALLOWED_BINARY_ASSETS.has('agent.cjs')).toBe(true)
     expect(ALLOWED_BINARY_ASSETS.has('PhotocopyAgent.exe')).toBe(true)
     expect(ALLOWED_BINARY_ASSETS.has('../secret.env')).toBe(false)
@@ -241,6 +242,16 @@ describe('counter-reader helpers', () => {
     expect(ps1).toContain('/api/counter/agent/binary?asset=agent.cjs')
     expect(ps1).toContain(`'${AGENT_DISPLAY_VERSION}'`)
     expect(ps1).toContain('uninstall.ps1')
+    // --use-system-ca present on --once, Start-Process, and HKCU Run
+    expect(ps1).toContain("& $nodePath '--use-system-ca' $agentPath '--once'")
+    expect(ps1).toContain("@('--use-system-ca', 'agent.cjs')")
+    expect(ps1).toContain("''--use-system-ca'',''agent.cjs''")
+    // Runs --once BEFORE registering Control Panel / Run and stops on non-zero exit code
+    expect(ps1.indexOf("'--once'")).toBeLessThan(ps1.indexOf("'DisplayVersion'"))
+    expect(ps1).toContain('$onceExit = $LASTEXITCODE')
+    expect(ps1).toContain('if ($onceExit -ne 0)')
+    expect(ps1).toContain('if ($onceExit -eq 2)')
+    expect(ps1).toContain('Cai dat bi dung & da tu dong go bo do chinh sach mang/IT khach hang chan ket noi.')
     expect(ps1).not.toContain('wscript.exe')
     expect(ps1).not.toMatch(/taskkill.*node\.exe/i)
 
@@ -251,6 +262,14 @@ describe('counter-reader helpers', () => {
     expect(cmd).toContain('/api/counter/agent/binary?asset=agent.cjs')
     expect(cmd).toContain(`DisplayVersion '${AGENT_DISPLAY_VERSION}'`)
     expect(cmd).toContain('uninstall.ps1')
+    expect(cmd).toContain('--use-system-ca "%INSTALL_DIR%\\agent.cjs" --once')
+    expect(cmd).toContain("''--use-system-ca'',''agent.cjs''")
+    expect(cmd).toContain("-ArgumentList '--use-system-ca','agent.cjs'")
+    expect(cmd.indexOf('--once')).toBeLessThan(cmd.indexOf("DisplayVersion '2.5.0'"))
+    expect(cmd).toContain('set "ONCE_ERR=%ERRORLEVEL%"')
+    expect(cmd).toContain('if "%ONCE_ERR%" NEQ "0" goto :ONCE_FAILED')
+    expect(cmd).toContain('if "%ONCE_ERR%"=="2"')
+    expect(cmd).toContain('Cai dat bi dung ^& da tu dong go bo do chinh sach mang/IT khach hang chan ket noi.')
     expect(cmd).not.toContain('wscript.exe')
     expect(cmd).not.toMatch(/taskkill.*node\.exe/i)
 
