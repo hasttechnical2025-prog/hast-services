@@ -43,11 +43,15 @@ export default function MaintenanceGate() {
   }, [])
 
   useEffect(() => {
-    // Không gọi /api/status nội bộ trên trang cài Agent độc lập ở máy khách hàng
+    // Không gọi /api/status nội bộ trên cổng cài đặt & cổng tra cứu độc lập ở máy khách hàng
+    const host = window.location.hostname.toLowerCase()
     if (
       window.location.pathname.startsWith('/counter/install') ||
+      window.location.pathname.startsWith('/counter/portal') ||
+      window.location.pathname.startsWith('/v/') ||
       window.location.pathname.startsWith('/deploy/install') ||
-      window.location.hostname.toLowerCase() === 'setup.hasttech.app'
+      host === 'setup.hasttech.app' ||
+      host === 'counter.hasttech.app'
     ) {
       return
     }

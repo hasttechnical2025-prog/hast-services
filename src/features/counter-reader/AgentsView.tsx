@@ -18,6 +18,8 @@ import {
   EyeOff,
   RotateCcw,
   Loader2,
+  Link2,
+  ExternalLink,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ConfirmDialog'
@@ -48,6 +50,7 @@ type UnconfSort = 'code' | 'name' | 'loai' | 'chotSo'
 
 const INSTALL_URL = (process.env.NEXT_PUBLIC_COUNTER_INSTALL_URL || 'https://setup.hasttech.app').replace(/\/+$/, '')
 const INSTALL_DISPLAY = INSTALL_URL.replace(/^https?:\/\//, '')
+const PORTAL_URL = (process.env.NEXT_PUBLIC_COUNTER_PORTAL_URL || 'https://counter.hasttech.app').replace(/\/+$/, '')
 
 function fmtChotSo(m: CrSctMachine): string {
   if (m.chotSoCuoiThang) return 'Cuối tháng'
@@ -122,6 +125,72 @@ export function AgentsView() {
     [schedName, schedNotes, schedDraft]
   )
   const schedDirty = useDirtyState(schedFormDraft, { normalize: normalizeAgentSchedDraft })
+
+  // Modal: Link tra cứu Counter cho Khách hàng (counter.hasttech.app/v/<token>)
+  const [portalTarget, setPortalTarget] = useState<CrAgentRow | null>(null)
+  const [portalBusy, setPortalBusy] = useState(false)
+
+  const handlePortalAction = async (
+    agent: CrAgentRow,
+    payload: { action: 'enable' | 'disable' | 'rotate' | 'update'; showToner?: boolean; showLogs?: boolean },
+  ) => {
+    if (payload.action === 'rotate') {
+      const ok = await confirm(
+        `Đổi mã đường dẫn tra cứu mới cho "${agent.customerCode} — ${agent.name}"?\n\nĐường dẫn cũ sẽ lập tức trả 404 và không còn truy cập được nữa.`,
+        { confirmLabel: 'Đổi mã link mới', danger: true },
+      )
+      if (!ok) return
+    }
+    setPortalBusy(true)
+    try {
+      const res = await fetch(`/api/counter/agents/${agent.id}/portal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || 'Lỗi cập nhật link tra cứu khách hàng')
+      const d = json.data as {
+        portalEnabled: boolean
+        portalToken: string | null
+        portalShowToner: boolean
+        portalShowLogs: boolean
+      }
+      patchDashboard((prev) => ({
+        ...prev,
+        agents: prev.agents.map((x) =>
+          x.id === agent.id
+            ? {
+                ...x,
+                portalEnabled: d.portalEnabled,
+                portalToken: d.portalToken,
+                portalShowToner: d.portalShowToner,
+                portalShowLogs: d.portalShowLogs,
+              }
+            : x,
+        ),
+      }))
+      setPortalTarget((prev) =>
+        prev && prev.id === agent.id
+          ? {
+              ...prev,
+              portalEnabled: d.portalEnabled,
+              portalToken: d.portalToken,
+              portalShowToner: d.portalShowToner,
+              portalShowLogs: d.portalShowLogs,
+            }
+          : prev,
+      )
+      if (payload.action === 'enable') notify('success', 'Đã bật đường dẫn tra cứu cho khách hàng.')
+      else if (payload.action === 'disable') notify('success', 'Đã tắt đường dẫn tra cứu (link cũ ngừng hoạt động).')
+      else if (payload.action === 'rotate') notify('success', 'Đã đổi mã link mới — link cũ đã bị vô hiệu hóa.')
+      else notify('success', 'Đã cập nhật tùy chọn hiển thị cho khách hàng.')
+    } catch (e: unknown) {
+      notify('error', e instanceof Error ? e.message : 'Lỗi cập nhật link tra cứu')
+    } finally {
+      setPortalBusy(false)
+    }
+  }
 
   // Modal: OTP 6 số (10 phút)
   const [otpModal, setOtpModal] = useState<{
@@ -758,6 +827,24 @@ export function AgentsView() {
                               <CalendarClock className="w-3.5 h-3.5" />
                             </Button>
                           )}
+                          {perms?.manageCustomers && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setPortalTarget(a)}
+                              title={
+                                a.portalEnabled
+                                  ? 'Link tra cứu Counter khách hàng (Đang bật)'
+                                  : 'Cấp link tra cứu Counter cho khách hàng'
+                              }
+                              aria-label="Link tra cứu khách hàng"
+                              className={`h-7 w-7 p-0 ${
+                                a.portalEnabled ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : ''
+                              }`}
+                            >
+                              <Link2 className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
                           {perms?.downloadAgentConfig && a.agentStatus !== 'not_installed' && (() => {
                             const pending = hasPendingOnDemand(a)
                             const nextHHmm = fmtNextHeartbeatHHmm(a)
@@ -1209,6 +1296,199 @@ export function AgentsView() {
           </div>
         </div>
       )}
+
+      {/* Modal: Link tra cứu Counter cho Khách hàng (counter.hasttech.app/v/<token>) */}
+      {portalTarget && (() => {
+        const enabled = Boolean(portalTarget.portalEnabled)
+        const token = portalTarget.portalToken || ''
+        const shareUrl = token ? `${PORTAL_URL}/v/${token}` : ''
+        const showToner = portalTarget.portalShowToner !== false
+        const showLogs = portalTarget.portalShowLogs !== false
+        const previewHref =
+          typeof window !== 'undefined' &&
+          (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+          token
+            ? `/counter/portal/${token}`
+            : shareUrl
+        const zaloMsg =
+          `Kính gửi Anh/Chị (${portalTarget.name}),\n` +
+          `Gửi Anh/Chị đường dẫn riêng để theo dõi trực tiếp chỉ số Counter và thời điểm đọc tự động của máy photocopy:\n` +
+          `${shareUrl}\n` +
+          `• Lịch đọc định kỳ: ${portalTarget.scheduleLabel}\n` +
+          `• Đường dẫn chỉ xem (Read-Only), không cần đăng nhập.`
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+            <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-slate-900">Link tra cứu Counter cho Khách hàng</h3>
+                  <p className="t2 text-slate-500 truncate mt-0.5">
+                    {portalTarget.customerCode} · {portalTarget.name}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPortalTarget(null)}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                  aria-label="Đóng"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+                  <div>
+                    <div className="font-semibold text-slate-800">Cho phép khách hàng xem qua đường dẫn riêng</div>
+                    <div className="t3 text-slate-500 mt-0.5">
+                      Cô lập hoàn toàn trên <code>counter.hasttech.app</code> · chỉ xem Counter &amp; giờ đọc
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={portalBusy}
+                    onClick={() =>
+                      void handlePortalAction(portalTarget, { action: enabled ? 'disable' : 'enable' })
+                    }
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
+                      enabled ? 'bg-blue-600' : 'bg-slate-300'
+                    }`}
+                    aria-label="Bật tắt chia sẻ link khách hàng"
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                        enabled ? 'translate-x-5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {enabled && shareUrl ? (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="font-semibold text-slate-700">Đường dẫn tra cứu riêng (mã 128-bit)</label>
+                        <span className="t3 text-slate-400">Không chứa mã máy · Không cần đăng nhập</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          readOnly
+                          value={shareUrl}
+                          className="h-9 flex-1 px-2.5 rounded-md border border-slate-300 bg-slate-50 font-mono text-xs text-slate-800 outline-none"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-9 gap-1.5 shrink-0"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(shareUrl)
+                            notify('success', 'Đã copy link tra cứu cho khách hàng.')
+                          }}
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy link</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+                      <div className="font-semibold text-slate-700">Thông tin hiển thị trên trang khách</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                          <input
+                            type="checkbox"
+                            disabled={portalBusy}
+                            checked={showLogs}
+                            onChange={(e) =>
+                              void handlePortalAction(portalTarget, {
+                                action: 'update',
+                                showLogs: e.target.checked,
+                                showToner,
+                              })
+                            }
+                            className="w-4 h-4 accent-blue-600"
+                          />
+                          <span>Nhật ký thời điểm đọc Counter</span>
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                          <input
+                            type="checkbox"
+                            disabled={portalBusy}
+                            checked={showToner}
+                            onChange={(e) =>
+                              void handlePortalAction(portalTarget, {
+                                action: 'update',
+                                showToner: e.target.checked,
+                                showLogs,
+                              })
+                            }
+                            className="w-4 h-4 accent-blue-600"
+                          />
+                          <span>Hiển thị mức mực còn lại</span>
+                        </label>
+                      </div>
+                      <p className="t3 text-slate-400">
+                        Không hiển thị Sản lượng kỳ, giá tiền hay tên nhân viên nội bộ để tránh lệch với bảng thanh toán.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={portalBusy}
+                        onClick={() => void handlePortalAction(portalTarget, { action: 'rotate' })}
+                        className="border-amber-300 bg-amber-50/60 text-amber-800 hover:bg-amber-100 gap-1.5"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Đổi mã link mới</span>
+                      </Button>
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="gap-1.5"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(zaloMsg)
+                            notify('success', 'Đã copy tin nhắn mẫu gửi Zalo kèm link tra cứu.')
+                          }}
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy tin Zalo</span>
+                        </Button>
+                        <a
+                          href={previewHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-8 px-3 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-medium inline-flex items-center gap-1.5"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Xem thử</span>
+                        </a>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-slate-500">
+                    Đang tắt chia sẻ. Bật công tắc phía trên để sinh đường dẫn riêng 128-bit gửi khách hàng (nếu tắt lại,
+                    link cũ sẽ trả 404 ngay lập tức).
+                  </p>
+                )}
+              </div>
+
+              <div className="bg-slate-50 px-5 py-3 border-t border-slate-100 flex justify-end">
+                <Button variant="outline" size="sm" onClick={() => setPortalTarget(null)}>
+                  Đóng
+                </Button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Modal: 1-Time 6-Digit Pairing Code (10 min expiry) */}
       {otpModal && (

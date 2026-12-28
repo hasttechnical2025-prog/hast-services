@@ -111,6 +111,10 @@ export interface CrAgentRow {
   consentDepartment: string | null
   consentAt: string | null
   consentKtv: string | null
+  portalEnabled?: boolean
+  portalToken?: string | null
+  portalShowToner?: boolean
+  portalShowLogs?: boolean
   printerCount: number
   createdAt: string
 }

@@ -17,10 +17,15 @@
 
 ---
 
-**Cập nhật lần cuối:** 2026-12-27 (tối) · agent: GA · nhánh: `main` (**Cài đặt Thuế VAT mặc định + Ngày áp dụng + Thuê/CPC Cách A & sửa tay VAT từng bảng kê — Mig 132** đã chạy Supabase production) · đã verify xanh (`tsc` + 28/28 file test, 228 tests + `check-ui.mjs`)
+**Cập nhật lần cuối:** 2026-12-28 (sáng) · agent: GA · nhánh: `main` (**Cổng tra cứu Counter cô lập cho Khách hàng `counter.hasttech.app/v/<token>` — Mig 133** đã chạy Supabase production) · đã verify xanh (`tsc` + 28/28 file test, 228 tests + `check-ui.mjs`)
 
 ## 🏗️ Đang làm dở (in-flight)
-- **Không còn việc dở dang.** Vừa hoàn thiện & đẩy production **Cài đặt Thuế suất VAT mặc định + Ngày hiệu lực + Thuê/CPC Cách A (Mig 132)**:
+- **Không còn việc dở dang.** Vừa hoàn thiện & đẩy production **Cổng tra cứu Counter cô lập cho Khách hàng (`counter.hasttech.app`, Migration 133)**:
+  - **Migration 133 (ĐÃ CHẠY & XÁC MINH trên Supabase `gdlsyktofnvmzajocfcs`):** thêm 5 cột `portal_token` (unique 128-bit base64url 22 ký tự), `portal_enabled`, `portal_show_toner`, `portal_show_logs`, `portal_updated_at` vào `soct_cr_agents`, và tạo bảng nhật ký đọc từng lần `soct_cr_sync_logs` (RLS deny-all, `ON DELETE CASCADE`, phân loại `scheduled` / `on_demand` / `install`).
+  - **Cô lập tuyệt đối tên miền `counter.hasttech.app` (`src/proxy.ts`, `MaintenanceGate.tsx`, `UpdateChecker.tsx`):** strict allowlist chỉ mở `/v/<16..64 ký tự>` (rewrite về `/counter/portal/[token]`) và `/api/counter/portal/[token]`, trả **HTTP 404 thật** cho mọi đường dẫn nội bộ (`/`, `/login`, `/admin`, `/qlkt`, `/ktv`, `/counter`, `/deploy`, `/v/36288`…); đồng thời đóng `/counter/portal*`, `/v/*` và `/api/counter/portal/*` trên `services.hasttech.app` (chỉ mở trên `counter.hasttech.app` hoặc `localhost` dev); gắn `noindex/nofollow` & `manifest: null`.
+  - **API & Nhật ký giờ đọc:** `POST /api/counter/agent/report` tự ghi chính xác mốc giờ phút & hình thức đọc vào `soct_cr_sync_logs`; `GET /api/counter/portal/[token]` rate-limit IP (`__cr_portal__`, 15 lần sai/15p → 429) và chỉ trả dữ liệu kỹ thuật khách quan (**Tổng / Đen trắng / Màu**, mực tùy chọn, **Nhật ký thời điểm đọc** — tuyệt đối KHÔNG trả Sản lượng kỳ, trạng thái chốt/đối soát, giá tiền, IP hay tên nhân viên nội bộ); `POST /api/counter/agents/[id]/portal` cho Office bật/tắt, đổi mã link mới (hủy link cũ ngay) & chỉnh tùy chọn hiển thị (KTV không thấy token).
+  - **UI (`CustomerPortalView.tsx`, `AgentsView.tsx`):** trang khách chỉ đọc gọn đẹp trên cả PC & Mobile Zalo (3 cột Counter + Nhật ký giờ đọc có bộ lọc + Cam kết minh bạch); nút `Link2` + Modal *Link tra cứu Counter cho Khách hàng* ngay trên *Danh sách trạm Agent* (Copy link, Copy tin Zalo, Đổi mã link, Xem thử). Không đụng vào Bảng kê Word/Excel.
+- **Trước đó (`85b3314`) — Cài đặt Thuế suất VAT mặc định + Ngày hiệu lực + Thuê/CPC Cách A (Mig 132):**
   - **Lõi tính VAT (`src/lib/vat-config.ts`, `src/lib/vat-config.test.ts` — 5 tests):** 3 khóa `soct_cau_hinh` (`vat_mac_dinh`, `vat_moi`, `vat_ap_dung_tu` `YYYY-MM-DD`). `resolveDefaultVat(cfg, refDate)` đối chiếu ngày phiếu (`YYYY-MM-DD`) hoặc kỳ bảng kê (`YYYY-MM`) với ngày hiệu lực — phiếu đã tạo trong Công nợ / Kanban giữ nguyên 100% VAT cũ; phiếu tạo mới từ `01/01/2027` tự động nhảy sang `10%`, phiếu ghi lùi ngày `12/2026` vẫn nhận `8%`.
   - **Cài đặt hệ thống (`CaiDatHeThongTool.tsx` › tab `Kế toán — Hóa đơn`) & API đồng bộ (`GET/POST /api/admin/thue-cpc/vat-sync`):** 3 ô cấu hình VAT kèm Dirty-State + xem trước hiệu lực trực tiếp + nút Admin 1 chạm **`Chuyển máy/khung 8% → Mặc định`** (đặt `vat_thue_cpc = NULL` chỉ cho máy/khung đang `8%`, giữ nguyên `0%`/`5%` và không đụng bảng kê lịch sử).
   - **Đấu nối 4 cụm chứng từ:** Giao việc (`JobForm.tsx`, `types.ts` — theo `form.ngay`), Báo giá & Giám định (`BaoGiaEditor.tsx`, `GiamDinhTool.tsx`), Phí bảo trì (`PhiBaoTriModule.tsx`), Lệnh xuất hàng Kinh doanh (`lenh-xuat-hang/page.tsx`, mở `GET /api/admin/cau-hinh` cho `kinh_doanh`).
@@ -65,7 +70,8 @@
 - [ ] Nhớ xoay mới GitHub Fine-grained PAT (`CR_AGENT_GH_TOKEN`, hạn 90 ngày, tạo 2026-12-24 → hết hạn khoảng cuối tháng 03/2027).
 
 ## ⚠️ Cảnh báo / đang chờ
-- **Migration SQL:** đã chạy đồng bộ tới **`132` (`vat_mac_dinh` — `vat_thue_cpc` nullable theo Cách A)** trên Supabase production (`gdlsyktofnvmzajocfcs`) và đã gộp vào `migrations/supabase_migrations_ALL.sql`. *(Máy local đã đăng nhập `supabase` CLI với Management API.)*
+- **Tên miền `counter.hasttech.app`:** cần gắn thêm domain `counter.hasttech.app` trên Vercel Domains (cùng project hiện tại) & trỏ DNS CNAME sang Vercel để link khách hàng hoạt động trực tiếp.
+- **Migration SQL:** đã chạy đồng bộ tới **`133` (`cr_customer_portal` — `portal_*` trên `soct_cr_agents` + `soct_cr_sync_logs`)** trên Supabase production (`gdlsyktofnvmzajocfcs`) và đã gộp vào `migrations/supabase_migrations_ALL.sql`. *(Máy local đã đăng nhập `supabase` CLI với Management API.)*
 - **Chứng chỉ Fujifilm trong `ff-apeos-pcl-x64.zip` (`Certificate.cer`):** hết hạn **`2027-05-10`** — nhớ cập nhật gói driver trước hạn.
 - **Ghim Release driver (tùy chọn 4B):** nếu sau này bump `agent.cjs` lên release mới của `CR_AGENT_GH_REPO`, nên tạo 1 Release tag riêng chứa 2 file ZIP (VD `pd-drivers-v1`) và điền env `PD_DRIVER_GH_TAG` trên Vercel để không phải đính kèm lại 63 MB mỗi lần release CounterReader.
 - **GitHub PAT `CR_AGENT_GH_TOKEN`:** tạo ngày 2026-12-24 với hạn 90 ngày — trước khi hết hạn cần tạo PAT mới cập nhật trên Vercel Environment Variables.

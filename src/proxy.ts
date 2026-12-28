@@ -58,6 +58,7 @@ function isAdminCookie(token: string | undefined): boolean {
 const NOT_FOUND_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>404: This page could not be found.</title></head><body><div style="font-family:system-ui,&quot;Segoe UI&quot;,Roboto,Helvetica,Arial,sans-serif,&quot;Apple Color Emoji&quot;,&quot;Segoe UI Emoji&quot;;height:100vh;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="line-height:48px"><style>body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}</style><h1 class="next-error-h1" style="display:inline-block;margin:0 20px 0 0;padding:0 23px 0 0;font-size:24px;font-weight:500;vertical-align:top;line-height:49px">404</h1><div style="display:inline-block"><h2 style="font-size:14px;font-weight:400;line-height:49px;margin:0">This page could not be found.</h2></div></div></div></body></html>`
 
 const DEFAULT_INSTALL_HOSTS = ['setup.hasttech.app']
+const DEFAULT_PORTAL_HOSTS = ['counter.hasttech.app']
 const PUBLIC_DEPLOY_APIS = new Set([
   '/api/deploy/ps',
   '/api/deploy/cmd',
@@ -66,6 +67,8 @@ const PUBLIC_DEPLOY_APIS = new Set([
   '/api/deploy/verify',
 ])
 const SHORT_DEPLOY_CODE_RE = /^\/(\d{4,6})$/
+const PORTAL_VIEW_RE = /^\/v\/([A-Za-z0-9_-]{16,64})$/
+const PORTAL_API_RE = /^\/api\/counter\/portal\/([A-Za-z0-9_-]{16,64})$/
 
 function getCleanHost(request: NextRequest): string {
   return (request.headers.get('x-forwarded-host') || request.headers.get('host') || '')
@@ -86,6 +89,54 @@ function isInstallPortalHost(host: string): boolean {
     .map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, ''))
     .filter(Boolean)
   return DEFAULT_INSTALL_HOSTS.includes(host) || extra.includes(host)
+}
+
+function isCounterPortalHost(host: string): boolean {
+  if (!host) return false
+  const extra = (process.env.CR_PORTAL_HOST || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, ''))
+    .filter(Boolean)
+  return DEFAULT_PORTAL_HOSTS.includes(host) || extra.includes(host)
+}
+
+function handleCounterPortalHost(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl
+
+  // robots.txt riêng cho counter.hasttech.app: chặn toàn bộ bot tìm kiếm
+  if (pathname === '/robots.txt') {
+    return new NextResponse('User-agent: *\nDisallow: /\n', {
+      status: 200,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' },
+    })
+  }
+
+  // Duy nhất đường dẫn hợp lệ cho khách hàng: /v/<16..64 ký tự base64url> -> rewrite nội bộ về /counter/portal/<token>
+  const viewMatch = PORTAL_VIEW_RE.exec(pathname)
+  if (viewMatch) {
+    const url = request.nextUrl.clone()
+    url.pathname = `/counter/portal/${viewMatch[1]}`
+    const res = NextResponse.rewrite(url)
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow')
+    return res
+  }
+
+  // Duy nhất API public phục vụ trang tra cứu: /api/counter/portal/<token>
+  if (PORTAL_API_RE.test(pathname)) {
+    return NextResponse.next()
+  }
+
+  // Mọi đường dẫn khác (/, /login, /admin, /qlkt, /ktv, /m, /counter, /deploy, /v/36288, /api/*...) -> 404 THẬT
+  if (pathname.startsWith('/api/')) {
+    return NextResponse.json(
+      { error: 'Not Found' },
+      { status: 404, headers: { 'cache-control': 'no-store, must-revalidate' } }
+    )
+  }
+  return new NextResponse(NOT_FOUND_HTML, {
+    status: 404,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, must-revalidate' },
+  })
 }
 
 function handleInstallPortalHost(request: NextRequest): NextResponse {
@@ -170,13 +221,22 @@ export async function proxy(request: NextRequest) {
     return handleInstallPortalHost(request)
   }
 
-  // 2. Host chính (services.hasttech.app): ĐÓNG HẲN cổng cài đặt cách ly (/counter/install, /deploy/install & public APIs)
-  //    (chỉ mở trên setup.hasttech.app hoặc localhost khi dev) để không bao giờ lộ domain nội bộ trên máy khách.
+  // 1b. Subdomain tra cứu Counter khách hàng (counter.hasttech.app): chỉ mở đúng /v/<token> & API portal
+  if (isCounterPortalHost(host)) {
+    return handleCounterPortalHost(request)
+  }
+
+  // 2. Host chính (services.hasttech.app): ĐÓNG HẲN cổng cài đặt & cổng tra cứu khách hàng
+  //    (chỉ mở trên setup.hasttech.app / counter.hasttech.app hoặc localhost khi dev)
   const { pathname } = request.nextUrl
   if (!isLocalDevHost(host)) {
     if (
       pathname === '/counter/install' ||
       pathname.startsWith('/counter/install/') ||
+      pathname === '/counter/portal' ||
+      pathname.startsWith('/counter/portal/') ||
+      pathname === '/v' ||
+      pathname.startsWith('/v/') ||
       pathname === '/deploy/install' ||
       pathname.startsWith('/deploy/install/')
     ) {
@@ -185,7 +245,11 @@ export async function proxy(request: NextRequest) {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, must-revalidate' },
       })
     }
-    if (pathname.startsWith('/api/counter/install/') || PUBLIC_DEPLOY_APIS.has(pathname)) {
+    if (
+      pathname.startsWith('/api/counter/install/') ||
+      pathname.startsWith('/api/counter/portal/') ||
+      PUBLIC_DEPLOY_APIS.has(pathname)
+    ) {
       return NextResponse.json(
         { error: 'Not Found' },
         { status: 404, headers: { 'cache-control': 'no-store, must-revalidate' } }

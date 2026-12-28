@@ -377,6 +377,10 @@ export async function GET(request: Request) {
         consentDepartment: a.consent_department ? String(a.consent_department) : null,
         consentAt: a.consent_at ? String(a.consent_at) : null,
         consentKtv: a.consent_ktv ? String(a.consent_ktv) : null,
+        portalEnabled: isKtv ? false : Boolean(a.portal_enabled),
+        portalToken: isKtv ? null : a.portal_token ? String(a.portal_token) : null,
+        portalShowToner: isKtv ? true : a.portal_show_toner !== false,
+        portalShowLogs: isKtv ? true : a.portal_show_logs !== false,
         printerCount: printerCountByAgent.get(id) || 0,
         createdAt: String(a.created_at),
       }

@@ -9,11 +9,15 @@ export default function UpdateChecker({ intervalMs = 5 * 60 * 1000 }: { interval
   const baseline = useRef<string | null>(null)
 
   useEffect(() => {
-    // Không chạy kiểm tra bản cập nhật nội bộ trên trang cài Agent ở máy khách hàng
+    // Không chạy kiểm tra bản cập nhật nội bộ trên cổng cài đặt & cổng tra cứu ở máy khách hàng
+    const host = window.location.hostname.toLowerCase()
     if (
       window.location.pathname.startsWith('/counter/install') ||
+      window.location.pathname.startsWith('/counter/portal') ||
+      window.location.pathname.startsWith('/v/') ||
       window.location.pathname.startsWith('/deploy/install') ||
-      window.location.hostname.toLowerCase() === 'setup.hasttech.app'
+      host === 'setup.hasttech.app' ||
+      host === 'counter.hasttech.app'
     ) {
       return
     }

@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     const keyHash = hashAgentKey(rawKey)
     const { data: agent } = await supabaseAdmin
       .from('soct_cr_agents')
-      .select('id, ma_khach_hang, ten_diem, status')
+      .select('id, ma_khach_hang, ten_diem, status, last_sync_at, on_demand_requested_at')
       .eq('agent_key_hash', keyHash)
       .neq('status', 'revoked')
       .single()
@@ -53,6 +53,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       agentHost?: string
       agentVersion?: string
+      triggerType?: string
       printers?: IncomingPrinter[]
       scanInfo?: {
         lanSubnets?: string[]
@@ -60,6 +61,15 @@ export async function POST(request: Request) {
         remoteTargets?: string[]
       }
     }
+
+    const triggerType: 'scheduled' | 'on_demand' | 'install' =
+      body.triggerType === 'install' || body.triggerType === 'on_demand' || body.triggerType === 'scheduled'
+        ? body.triggerType
+        : agent.on_demand_requested_at
+          ? 'on_demand'
+          : !agent.last_sync_at
+            ? 'install'
+            : 'scheduled'
 
     const nowIso = new Date().toISOString()
     const todayKey = getVietnamDateKey(nowIso)
@@ -79,6 +89,17 @@ export async function POST(request: Request) {
     const teleCfg = await getCrTelegramConfig()
     let syncedCount = 0
     let skippedForeignCount = 0
+    const syncLogRows: Array<{
+      agent_id: string
+      printer_id: string
+      serial: string
+      model: string
+      trigger_type: 'scheduled' | 'on_demand' | 'install'
+      total: number
+      bw: number
+      color: number
+      synced_at: string
+    }> = []
 
     for (const item of incoming) {
       const serial = String(item?.serial || '').trim()
@@ -214,7 +235,24 @@ export async function POST(request: Request) {
         threshold: teleCfg.tonerAlertThreshold,
       })
 
+      syncLogRows.push({
+        agent_id: agent.id,
+        printer_id: savedPrinter.id,
+        serial,
+        model: shortModel,
+        trigger_type: triggerType,
+        total,
+        bw,
+        color,
+        synced_at: nowIso,
+      })
+
       syncedCount++
+    }
+
+    // Ghi nhật ký thời điểm đọc thực tế (dùng cho cổng tra cứu khách hàng counter.hasttech.app)
+    if (syncLogRows.length > 0) {
+      await supabaseAdmin.from('soct_cr_sync_logs').insert(syncLogRows)
     }
 
     await broadcastCounterChanged()
