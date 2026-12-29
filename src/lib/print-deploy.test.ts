@@ -35,7 +35,7 @@ describe('print-deploy catalog & script helpers', () => {
   })
 
   it('builds short command, ps1 payload, and cmd wrapper cleanly', () => {
-    expect(buildShortPsCommand('https://setup.hasttech.app/', '8429')).toBe('irm setup.hasttech.app/8429|iex')
+    expect(buildShortPsCommand('https://setup.hasttech.app/', '8429')).toBe('irm https://setup.hasttech.app/8429|iex')
     const ps1 = buildDeployPs1({
       shortCode: '8429',
       serverUrl: 'https://setup.hasttech.app',
@@ -69,6 +69,7 @@ describe('print-deploy catalog & script helpers', () => {
       },
     })
     expect(ps1).toContain('Start-Process')
+    expect(ps1).toContain("'-File', (& $q $tmpScript)")
     expect(ps1).toContain('$cfgB64 = ')
     expect(ps1).not.toContain('Pass@1234') // base64 encoded, not raw literal
 
@@ -179,6 +180,6 @@ describe('print-deploy validation & permissions', () => {
       expiresAt: '2026-12-27T04:00:00.000Z',
     })
     expect(zalo).toContain('https://setup.hasttech.app/8429')
-    expect(zalo).toContain('irm setup.hasttech.app/8429|iex')
+    expect(zalo).toContain('irm https://setup.hasttech.app/8429|iex')
   })
 })
