@@ -82,7 +82,7 @@ export function CreateSessionPanel({
   const [ffPickerOpen, setFfPickerOpen] = useState(false)
   const [ffQuery, setFfQuery] = useState('')
 
-  const [scanEnabled, setScanEnabled] = useState(true)
+  const [scanEnabled, setScanEnabled] = useState(false)
   const [locationMode, setLocationMode] = useState<'auto_data' | 'desktop' | 'custom'>('auto_data')
   const [customPath, setCustomPath] = useState('D:\\Data\\Scan')
   const [shareName, setShareName] = useState('Scan')
