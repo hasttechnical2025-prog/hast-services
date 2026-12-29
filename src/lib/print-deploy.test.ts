@@ -26,8 +26,8 @@ import {
 } from './print-deploy'
 
 describe('print-deploy catalog & script helpers', () => {
-  it('loads 59 Fujifilm models, driver packages, and client v1.1.0', () => {
-    expect(PRINT_DEPLOY_CLIENT_VERSION).toBe('1.1.0')
+  it('loads 59 Fujifilm models, driver packages, and client v1.2.0', () => {
+    expect(PRINT_DEPLOY_CLIENT_VERSION).toBe('1.2.0')
     expect(FUJIFILM_APEOS_MODELS.length).toBe(59)
     expect(findFujifilmModel('Apeos C3070')?.infFile).toBe('FFSOBPCLA.INF')
     expect(BUILTIN_DRIVER_PACKAGES.km_x64.sha256).toHaveLength(64)
