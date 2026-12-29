@@ -4,8 +4,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   ArrowLeft,
+  ChevronLeft,
   Loader2,
   Plus,
+  PlusCircle,
   Printer,
   Radio,
   RefreshCw,
@@ -114,8 +116,11 @@ export function PrintDeployView() {
 
   const role = me?.user.role || ''
   const perms = me?.permissions
+  const isKtv = role === 'ktv'
   const isAdmin = role === 'admin'
-  const backHref = role === 'ktv' ? '/ktv' : '/qlkt'
+  // Mobile: KTV về /ktv, Admin/Tech về /m; Desktop: KTV về /ktv, Admin/Tech về /qlkt
+  const desktopBackHref = isKtv ? '/ktv' : '/qlkt'
+  const mobileBackHref = isKtv ? '/ktv' : '/m'
 
   const handleCreated = (created: PdSessionView) => {
     setSessions((prev) => [created, ...prev])
@@ -129,8 +134,8 @@ export function PrintDeployView() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="flex items-center gap-2 text-sm text-slate-500">
+      <div className="min-h-screen bg-slate-100 md:bg-slate-50 flex items-center justify-center p-6">
+        <div className="flex items-center gap-2 text-[14px] md:text-sm text-slate-500">
           <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
           Đang tải Triển khai In &amp; Scan SMB…
         </div>
@@ -140,17 +145,23 @@ export function PrintDeployView() {
 
   if (deniedMsg || !me || !perms || !hasAnyPdAccess(perms)) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 text-center space-y-3 shadow-xs">
+      <div className="min-h-screen bg-slate-100 md:bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl md:rounded-xl p-6 text-center space-y-3 shadow-xs">
           <ShieldAlert className="w-8 h-8 text-amber-500 mx-auto" />
-          <h1 className="text-base font-semibold text-slate-800">Chưa được cấp quyền truy cập</h1>
-          <p className="text-xs text-slate-500 leading-relaxed">
+          <h1 className="text-[16px] md:text-base font-semibold text-slate-800">Chưa được cấp quyền truy cập</h1>
+          <p className="text-[13.5px] md:text-xs text-slate-500 leading-relaxed">
             {deniedMsg ||
               'Admin chưa bật quyền Triển khai In & Scan SMB cho tài khoản của bạn. Vui lòng liên hệ Admin để bật trong Hệ thống › Tài khoản hoặc Phân quyền.'}
           </p>
           <a
-            href={backHref}
-            className="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+            href={mobileBackHref}
+            className="md:hidden inline-flex items-center gap-1.5 px-4 h-[44px] rounded-xl border border-slate-300 bg-white text-[14px] font-medium text-slate-700"
+          >
+            <ArrowLeft className="w-4 h-4" /> Quay lại ứng dụng
+          </a>
+          <a
+            href={desktopBackHref}
+            className="hidden md:inline-flex items-center gap-1.5 px-4 h-9 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Quay lại ứng dụng
           </a>
@@ -159,19 +170,53 @@ export function PrintDeployView() {
     )
   }
 
+  const mobileTabs: Array<{ key: DeployTab; label: string; badge?: number }> = [
+    ...(perms.createSession ? [{ key: 'create' as DeployTab, label: 'Tạo phiên' }] : []),
+    { key: 'live', label: 'Đang chạy', badge: sessions.length },
+    ...(isAdmin ? [{ key: 'perms' as DeployTab, label: 'Phân quyền' }] : []),
+  ]
+  const mobileActiveColor = isKtv ? 'text-emerald-600' : 'text-blue-600'
+
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-slate-100 md:bg-slate-50 flex flex-col">
       {toastNode}
 
-      {/* Top header */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
+      {/* MOBILE HEADER: 1 dòng gọn (~54px), xanh lá cho KTV / xanh dương cho Admin & Tech Admin */}
+      <header
+        className={`md:hidden sticky top-0 z-30 h-[54px] px-2.5 text-white flex items-center justify-between gap-2 shadow-sm ${
+          isKtv ? 'bg-emerald-600' : 'bg-blue-600'
+        }`}
+      >
+        <a
+          href={mobileBackHref}
+          aria-label="Quay lại"
+          className="w-10 h-10 rounded-xl bg-white/15 active:bg-white/25 flex items-center justify-center shrink-0"
+        >
+          <ChevronLeft className="w-5 h-5" />
+        </a>
+        <h1 className="flex-1 text-center text-[16px] font-semibold truncate">
+          Triển khai In &amp; Scan
+        </h1>
+        <button
+          type="button"
+          disabled={refreshing}
+          onClick={() => void loadAll(true)}
+          aria-label="Làm mới"
+          className="w-10 h-10 rounded-xl bg-white/15 active:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+        >
+          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+        </button>
+      </header>
+
+      {/* DESKTOP HEADER: giữ nguyên bố cục gọn chuẩn PC */}
+      <header className="hidden md:block sticky top-0 z-30 bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
               <Printer className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-semibold text-slate-800 truncate">
+              <h1 className="text-base font-semibold text-slate-800 truncate">
                 Triển khai In UPD &amp; Scan SMB
               </h1>
               <p className="text-[11px] text-slate-500 truncate">
@@ -181,9 +226,7 @@ export function PrintDeployView() {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <Badge tone="emerald" className="hidden sm:inline-flex">
-              ● {me.user.full_name}
-            </Badge>
+            <Badge tone="emerald">● {me.user.full_name}</Badge>
             <Button
               type="button"
               variant="outline"
@@ -194,7 +237,7 @@ export function PrintDeployView() {
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Làm mới
             </Button>
             <a
-              href={backHref}
+              href={desktopBackHref}
               className="h-7 px-2.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center gap-1"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Quay lại
@@ -202,7 +245,6 @@ export function PrintDeployView() {
           </div>
         </div>
 
-        {/* Subtabs */}
         <div className="bg-slate-50 border-t border-slate-200">
           <div className="max-w-6xl mx-auto px-4 flex items-center gap-5 overflow-x-auto">
             {perms.createSession && (
@@ -254,7 +296,7 @@ export function PrintDeployView() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-5">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-3 md:px-4 pt-3.5 md:pt-5 pb-24 md:pb-8">
         {tab === 'create' && perms.createSession && (
           <CreateSessionPanel onCreated={handleCreated} notify={notify} />
         )}
@@ -277,6 +319,36 @@ export function PrintDeployView() {
           />
         )}
       </main>
+
+      {/* MOBILE BOTTOM NAV: vừa tầm ngón cái, đồng bộ /ktv & /counter/m */}
+      <nav
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 grid pb-[env(safe-area-inset-bottom)] ${
+          mobileTabs.length === 3 ? 'grid-cols-3' : mobileTabs.length === 2 ? 'grid-cols-2' : 'grid-cols-1'
+        }`}
+      >
+        {mobileTabs.map((t) => {
+          const active = tab === t.key
+          const Icon = t.key === 'create' ? PlusCircle : t.key === 'live' ? Radio : Shield
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              className={`relative py-2.5 flex flex-col items-center justify-center gap-0.5 text-[12.5px] font-semibold cursor-pointer ${
+                active ? mobileActiveColor : 'text-slate-400'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              {t.badge && t.badge > 0 ? (
+                <span className="absolute top-1 right-1/2 translate-x-6 min-w-[19px] h-[19px] px-1 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center">
+                  {t.badge}
+                </span>
+              ) : null}
+              <span>{t.label}</span>
+            </button>
+          )
+        })}
+      </nav>
     </div>
   )
 }

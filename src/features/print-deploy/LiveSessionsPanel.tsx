@@ -57,12 +57,14 @@ function MachineNameEditor({
   canEdit,
   onSaved,
   notify,
+  mobile = false,
 }: {
   machine: PdMachineView
   sessionId: string
   canEdit: boolean
   onSaved: (machineId: string, displayName: string) => void
   notify: (type: 'success' | 'error', msg: string) => void
+  mobile?: boolean
 }) {
   const [draft, setDraft] = useState(machine.displayName)
   const [saving, setSaving] = useState(false)
@@ -76,7 +78,11 @@ function MachineNameEditor({
   const isDirty = trimmed.length > 0 && trimmed !== machine.displayName.trim()
 
   if (!canEdit) {
-    return <span className="font-medium text-slate-800">{machine.displayName}</span>
+    return (
+      <span className={mobile ? 'text-[14.5px] font-medium text-slate-900' : 'font-medium text-slate-800'}>
+        {machine.displayName}
+      </span>
+    )
   }
 
   const handleSave = async () => {
@@ -111,25 +117,36 @@ function MachineNameEditor({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         maxLength={80}
-        className="h-8 px-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 min-w-[135px] flex-1"
+        className={
+          mobile
+            ? 'h-[44px] px-3 rounded-xl border-[1.5px] border-slate-300 bg-white text-[14.5px] text-slate-900 outline-none focus:border-blue-600 flex-1 min-w-0'
+            : 'h-8 px-2.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 min-w-[135px] flex-1'
+        }
       />
-      <Button
+      <button
         type="button"
-        size="sm"
         disabled={!isDirty || saving}
         onClick={handleSave}
-        className={justSaved ? 'bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-100' : ''}
+        className={`${
+          mobile
+            ? 'h-[44px] px-3.5 rounded-xl text-[14px]'
+            : 'h-8 px-2.5 rounded-md text-xs'
+        } font-semibold inline-flex items-center justify-center gap-1 shrink-0 transition cursor-pointer disabled:cursor-not-allowed ${
+          justSaved
+            ? 'bg-emerald-600 text-white'
+            : 'bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white'
+        }`}
       >
         {saving ? (
-          <Loader2 className="w-3 h-3 animate-spin" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
         ) : justSaved ? (
           <>
-            <Check className="w-3 h-3" /> Đã lưu
+            <Check className="w-3.5 h-3.5" /> Đã lưu
           </>
         ) : (
           'Lưu'
         )}
-      </Button>
+      </button>
     </div>
   )
 }
@@ -175,6 +192,7 @@ export function LiveSessionsPanel({
   useEffect(() => {
     if (active) {
       setAddrMode(active.scanConfig.addressMode || 'hostname')
+      setSearch('')
     }
   }, [active?.id, active?.scanConfig.addressMode]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -189,11 +207,8 @@ export function LiveSessionsPanel({
 
     list.sort((a, b) => {
       let cmp = 0
-      if (sortCol === 'reportedAt') {
-        cmp = a.reportedAt.localeCompare(b.reportedAt)
-      } else {
-        cmp = compareVi(a[sortCol], b[sortCol])
-      }
+      if (sortCol === 'reportedAt') cmp = a.reportedAt.localeCompare(b.reportedAt)
+      else cmp = compareVi(a[sortCol], b[sortCol])
       return sortAsc ? cmp : -cmp
     })
     return list
@@ -209,16 +224,17 @@ export function LiveSessionsPanel({
 
   if (!active) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-400">
-        Hiện chưa có phiên triển khai nào đang chạy. Hãy chuyển sang tab <strong>Tạo phiên mới</strong> để sinh mã 4 số.
+      <div className="bg-white border border-slate-200 rounded-2xl md:rounded-xl p-8 md:p-10 text-center text-[14px] md:text-sm text-slate-400">
+        Hiện chưa có phiên triển khai nào đang chạy. Hãy chuyển sang mục <strong>Tạo phiên</strong> để sinh mã 4 số.
       </div>
     )
   }
 
-  const shortCmd = buildShortPsCommand(installHost, active.shortCode)
-  const portalUrl = `https://${installHost.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}/${active.shortCode}`
+  const cleanHost = installHost.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+  const shortCmd = buildShortPsCommand(cleanHost, active.shortCode)
+  const portalUrl = `https://${cleanHost}/${active.shortCode}`
   const zaloMsg = buildZaloDeployMessage({
-    installHost,
+    installHost: cleanHost,
     shortCode: active.shortCode,
     siteLabel: active.siteLabel,
     expiresAt: active.expiresAt,
@@ -337,7 +353,7 @@ export function LiveSessionsPanel({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5 md:space-y-4">
       {confirmNode}
 
       {/* Switcher khi có nhiều phiên đang chạy */}
@@ -348,13 +364,13 @@ export function LiveSessionsPanel({
               key={s.id}
               type="button"
               onClick={() => onSelectId(s.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium border whitespace-nowrap transition cursor-pointer ${
+              className={`h-9 md:h-8 px-3.5 md:px-3 rounded-full text-[13px] md:text-xs font-semibold md:font-medium border whitespace-nowrap transition cursor-pointer ${
                 s.id === active.id
                   ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
               }`}
             >
-              Mã {s.shortCode}
+              {s.shortCode}
               {s.siteLabel ? ` · ${s.siteLabel}` : ''} ({s.machines.length} PC)
             </button>
           ))}
@@ -362,76 +378,90 @@ export function LiveSessionsPanel({
       )}
 
       {/* Hero card */}
-      <section className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
-          <div className="min-w-0">
+      <section className="bg-white border border-slate-200 rounded-2xl md:rounded-xl shadow-xs overflow-hidden">
+        <div className="px-3.5 md:px-4 py-3 border-b border-slate-100 md:border-slate-200 flex items-start md:items-center justify-between gap-2 flex-wrap">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm font-semibold text-slate-800">
+              <h2 className="text-[15px] md:text-sm font-semibold text-slate-900 md:text-slate-800 truncate">
                 {active.siteLabel || `Phiên cài đặt #${active.shortCode}`}
               </h2>
-              <Badge tone="emerald">● Đang hoạt động</Badge>
-              <Badge tone="amber">
-                <Clock className="w-3 h-3 mr-1" /> Còn {formatCountdown(active.expiresAt, nowMs)}
+              <Badge tone="amber" className="text-[12px] md:text-[11px]">
+                <Clock className="w-3 h-3 mr-1" /> {formatCountdown(active.expiresAt, nowMs)}
               </Badge>
-              <Badge tone="slate">Tạo bởi: {active.createdByName}</Badge>
+              <Badge tone="slate" className="hidden sm:inline-flex">
+                Tạo bởi: {active.createdByName}
+              </Badge>
             </div>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-[12.5px] md:text-xs text-slate-500 mt-1">
               {active.printers.length > 0
-                ? `${active.printers.length} máy in: ${active.printers.map((p) => `${p.printerName} (${p.ip})`).join(' · ')}`
+                ? `${active.printers.map((p) => `${p.printerName} (${p.ip})`).join(' · ')}`
                 : 'Chỉ cài Scan SMB'}
               {active.scanConfig.enabled
-                ? ` · Scan: ${formatScanLocationLabel(active.scanConfig.locationMode, active.scanConfig.customPath)} (${active.scanConfig.scanUser})`
+                ? ` · Scan: ${formatScanLocationLabel(active.scanConfig.locationMode, active.scanConfig.customPath)}`
                 : ' · Scan: Tắt'}
             </p>
           </div>
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="sm"
             disabled={busyAction === 'extend'}
             onClick={handleExtend}
+            className="hidden md:inline-flex h-8 px-2.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 items-center gap-1 cursor-pointer"
           >
             {busyAction === 'extend' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : '+ Gia hạn 2h'}
-          </Button>
+          </button>
         </div>
 
-        <div className="p-4 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-          <div className="md:col-span-5 rounded-xl border-2 border-dashed border-blue-200 bg-slate-50 p-4 text-center">
-            <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">
+        <div className="p-3.5 md:p-4 grid grid-cols-1 md:grid-cols-12 gap-3.5 md:gap-4 items-center">
+          <div className="md:col-span-5 rounded-2xl md:rounded-xl border-[1.5px] border-dashed border-blue-300 bg-slate-50 p-3.5 md:p-4 text-center">
+            <div className="text-[12px] md:text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
               Mã phiên cài đặt (4 số)
             </div>
-            <div className="font-mono text-4xl font-bold tracking-[0.25em] pl-[0.25em] text-blue-700 my-1.5">
+            <div className="font-mono text-[42px] md:text-4xl font-bold tracking-[0.25em] pl-[0.25em] text-blue-700 leading-tight my-1">
               {active.shortCode}
             </div>
-            <div className="text-xs text-slate-600 break-all">
-              Mở trên máy khách: <span className="font-mono font-medium text-blue-700">{portalUrl}</span>
+            <div className="font-mono text-[13px] md:text-xs font-semibold md:font-medium text-blue-700 break-all">
+              {cleanHost}/{active.shortCode}
             </div>
           </div>
 
           <div className="md:col-span-7 space-y-2.5">
-            <div className="text-xs font-medium text-slate-600">
+            <div className="hidden md:block text-xs font-medium text-slate-600">
               Lệnh cài nhanh 1 dòng (dán trực tiếp vào PowerShell — Win 10 &amp; Win 11 SAC)
             </div>
-            <div className="rounded-lg bg-slate-900 text-slate-100 px-3 py-2.5 font-mono text-xs break-all select-all">
+            <div className="rounded-xl md:rounded-lg bg-slate-900 text-slate-100 px-3 py-2.5 font-mono text-[13.5px] md:text-xs text-center md:text-left break-all select-all">
               {shortCmd}
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <Button
+            <div className="grid grid-cols-2 md:flex md:flex-wrap gap-2">
+              <button
                 type="button"
                 onClick={handleCopyCmd}
-                className={copiedCmd ? 'bg-emerald-600 hover:bg-emerald-700' : ''}
+                className={`col-span-2 md:col-span-1 h-[50px] md:h-9 md:px-4 rounded-2xl md:rounded-md text-white text-[15.5px] md:text-xs font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer ${
+                  copiedCmd
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-700'
+                }`}
               >
-                {copiedCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedCmd ? 'Đã copy lệnh!' : 'Copy lệnh ngắn'}
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setZaloOpen(true)}>
-                <MessageSquare className="w-3.5 h-3.5" /> Copy tin nhắn Zalo
-              </Button>
-              <Button type="button" variant="outline" onClick={handleOpenQr}>
-                <QrCode className="w-3.5 h-3.5" /> Hiện QR Code
-              </Button>
+                {copiedCmd ? <Check className="w-4 h-4 md:w-3.5 md:h-3.5" /> : <Copy className="w-4 h-4 md:w-3.5 md:h-3.5" />}
+                <span>{copiedCmd ? 'Đã copy! Dán PowerShell → Enter' : 'Copy lệnh cài nhanh'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setZaloOpen(true)}
+                className="h-[44px] md:h-9 px-3 rounded-xl md:rounded-md border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-[14px] md:text-xs font-medium text-slate-800 md:text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <MessageSquare className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                <span>Gửi Zalo</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenQr}
+                className="h-[44px] md:h-9 px-3 rounded-xl md:rounded-md border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-[14px] md:text-xs font-medium text-slate-800 md:text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <QrCode className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                <span>Mã QR</span>
+              </button>
             </div>
-            <p className="text-[11px] text-slate-500">
+            <p className="hidden md:block text-[11px] text-slate-500">
               Dán lệnh → Enter → bấm <strong>Yes</strong> UAC. Cửa sổ tự thu nhỏ chạy ngầm ~20 giây, KTV sang bàn khác ngay.
             </p>
           </div>
@@ -439,31 +469,45 @@ export function LiveSessionsPanel({
       </section>
 
       {/* Reported machines + Export bar */}
-      <section className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm font-semibold text-slate-800">Danh sách PC đã cài đặt</h2>
-              <Badge tone="blue">{active.machines.length} máy</Badge>
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Sửa <em>Tên hiển thị</em> rồi bấm <strong>Lưu</strong> trước khi xuất CSV nạp Address Book.
-            </p>
-          </div>
+      <section className="bg-white border border-slate-200 rounded-2xl md:rounded-xl shadow-xs overflow-hidden">
+        <div className="px-3.5 md:px-4 py-3 border-b border-slate-100 md:border-slate-200 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
-            <SearchInput
-              value={search}
-              onChange={setSearch}
-              placeholder="Tìm tên / IP / MAC…"
-              className="w-48 sm:w-56"
-            />
-            <Badge tone="emerald">In OK: {printOkCount}/{active.machines.length}</Badge>
+            <h2 className="text-[15px] md:text-sm font-semibold text-slate-900 md:text-slate-800">
+              PC đã cài đặt
+            </h2>
+            <Badge tone="blue" className="text-[12px] md:text-[11px]">
+              {active.machines.length} máy
+            </Badge>
+            <Badge tone="emerald" className="hidden sm:inline-flex">
+              In OK: {printOkCount}/{active.machines.length}
+            </Badge>
             {scanErrCount > 0 && <Badge tone="rose">Scan lỗi: {scanErrCount}</Badge>}
           </div>
+
+          <button
+            type="button"
+            disabled={busyAction === 'extend'}
+            onClick={handleExtend}
+            className="md:hidden text-[13.5px] font-semibold text-blue-600 cursor-pointer"
+          >
+            {busyAction === 'extend' ? 'Đang gia hạn…' : '+ Gia hạn 2h'}
+          </button>
+
+          {/* PC luôn hiện ô tìm khi có máy; Mobile chỉ hiện khi >= 4 máy để gọn màn */}
+          {active.machines.length > 0 && (
+            <div className={`${active.machines.length < 4 ? 'hidden md:block' : 'w-full md:w-56'}`}>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Tìm tên PC / IP / MAC…"
+                inputClassName="h-[44px] md:h-9 text-[15px] md:text-xs rounded-xl md:rounded-md"
+              />
+            </div>
+          )}
         </div>
 
         {filteredMachines.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-400">
+          <div className="p-8 text-center text-[14px] md:text-sm text-slate-400">
             {active.machines.length === 0
               ? 'Đang chờ máy tính khách chạy lệnh cài đặt và gửi báo cáo về…'
               : 'Không có máy tính nào khớp từ khóa tìm kiếm.'}
@@ -511,7 +555,10 @@ export function LiveSessionsPanel({
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {filteredMachines.map((m) => (
-                    <tr key={m.id} className={!m.printOk || (active.scanConfig.enabled && !m.scanOk) ? 'bg-rose-50/30' : 'hover:bg-slate-50'}>
+                    <tr
+                      key={m.id}
+                      className={!m.printOk || (active.scanConfig.enabled && !m.scanOk) ? 'bg-rose-50/30' : 'hover:bg-slate-50'}
+                    >
                       <td className="px-3 py-2 min-w-[210px]">
                         <MachineNameEditor
                           machine={m}
@@ -550,40 +597,42 @@ export function LiveSessionsPanel({
             </div>
 
             {/* Mobile cards */}
-            <div className="md:hidden divide-y divide-slate-100">
+            <div className="md:hidden p-3 space-y-2.5">
               {filteredMachines.map((m) => (
                 <div
                   key={m.id}
-                  className={`p-3 space-y-2 ${!m.printOk || (active.scanConfig.enabled && !m.scanOk) ? 'bg-rose-50/40' : 'bg-white'}`}
+                  className={`rounded-xl border p-3 space-y-2 ${
+                    !m.printOk || (active.scanConfig.enabled && !m.scanOk)
+                      ? 'border-rose-200 bg-rose-50/30'
+                      : 'border-slate-200 bg-white'
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-medium text-slate-800">{m.hostname}</span>
+                    <span className="font-mono text-[14px] font-semibold text-slate-900">{m.hostname}</span>
                     <div className="flex items-center gap-1">
-                      <Badge tone={m.printOk ? 'emerald' : 'rose'}>
+                      <Badge tone={m.printOk ? 'emerald' : 'rose'} className="text-[11.5px]">
                         {m.printOk ? 'In OK' : 'In lỗi'}
                       </Badge>
                       {active.scanConfig.enabled && (
-                        <Badge tone={m.scanOk ? 'emerald' : 'rose'}>
+                        <Badge tone={m.scanOk ? 'emerald' : 'rose'} className="text-[11.5px]">
                           {m.scanOk ? 'Scan OK' : 'Scan lỗi'}
                         </Badge>
                       )}
                     </div>
                   </div>
-                  <div className="font-mono text-[11px] text-slate-500">
-                    {m.ipAddress || '—'} · {m.macAddress || '—'}
+                  <div className="font-mono text-[12.5px] text-slate-500">
+                    {m.ipAddress || '—'}
                     {m.localScanPath ? ` · ${m.localScanPath}` : ''}
                   </div>
-                  {m.errorNote && <div className="text-[11px] text-rose-700">{m.errorNote}</div>}
+                  {m.errorNote && <div className="text-[13px] text-rose-700">{m.errorNote}</div>}
                   <MachineNameEditor
                     machine={m}
                     sessionId={active.id}
                     canEdit={permissions.editMachineName}
                     onSaved={() => void onRefresh()}
                     notify={notify}
+                    mobile
                   />
-                  <div className="text-[10.5px] text-slate-400">
-                    Báo cáo lúc: {formatVnDateTime(m.reportedAt)}
-                  </div>
                 </div>
               ))}
             </div>
@@ -591,18 +640,20 @@ export function LiveSessionsPanel({
         )}
 
         {/* Export bar separated from Close & Wipe (Chốt #3a) */}
-        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3 flex-wrap">
+        <div className="p-3.5 md:px-4 md:py-3 border-t border-slate-200 bg-slate-50 space-y-3 md:space-y-0 md:flex md:items-center md:justify-between md:gap-3 md:flex-wrap">
           {permissions.exportCsv ? (
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="inline-flex items-center gap-1.5 mr-1">
-                <span className="text-xs font-medium text-slate-600">Địa chỉ CSV:</span>
-                <div className="inline-flex bg-slate-200 p-0.5 rounded-md">
+            <div className="space-y-2.5 md:space-y-0 md:flex md:items-center md:gap-2 md:flex-wrap">
+              <div className="flex items-center justify-between md:justify-start gap-2 md:mr-1">
+                <span className="text-[13.5px] md:text-xs font-medium text-slate-700 md:text-slate-600">
+                  Địa chỉ CSV:
+                </span>
+                <div className="inline-flex bg-slate-200 p-0.5 rounded-lg md:rounded-md">
                   {(['hostname', 'ip'] as const).map((m) => (
                     <button
                       key={m}
                       type="button"
                       onClick={() => void handleChangeAddrMode(m)}
-                      className={`px-2 py-1 rounded text-[11px] font-medium cursor-pointer transition ${
+                      className={`h-8 md:h-auto px-3 md:px-2 md:py-1 rounded-md text-[13px] md:text-[11px] font-semibold md:font-medium cursor-pointer transition ${
                         addrMode === m ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                       }`}
                     >
@@ -611,91 +662,96 @@ export function LiveSessionsPanel({
                   ))}
                 </div>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busyAction !== null || active.machines.length === 0}
-                onClick={() => void handleExportCsv('km')}
-              >
-                {busyAction === 'csv-km' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                CSV Konica
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busyAction !== null || active.machines.length === 0}
-                onClick={() => void handleExportCsv('ff')}
-              >
-                {busyAction === 'csv-ff' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                CSV Fujifilm
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busyAction !== null || active.machines.length === 0}
-                onClick={() => void handleExportCsv('dhcp')}
-              >
-                {busyAction === 'csv-dhcp' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                IP–MAC (DHCP)
-              </Button>
+
+              <div className="md:hidden text-[12.5px] font-medium text-slate-500">
+                Tải file CSV (giữ nguyên phiên):
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 md:flex md:items-center md:gap-2">
+                {(
+                  [
+                    ['km', 'Konica', 'CSV Konica'],
+                    ['ff', 'Fujifilm', 'CSV Fujifilm'],
+                    ['dhcp', 'IP–MAC', 'IP–MAC (DHCP)'],
+                  ] as const
+                ).map(([fmt, mobLabel, pcLabel]) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    disabled={busyAction !== null || active.machines.length === 0}
+                    onClick={() => void handleExportCsv(fmt)}
+                    className="h-[44px] md:h-8 px-2 md:px-2.5 rounded-xl md:rounded-md border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 disabled:opacity-45 text-[14px] md:text-xs font-medium text-slate-800 md:text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {busyAction === `csv-${fmt}` ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="hidden md:inline w-3.5 h-3.5" />
+                    )}
+                    <span className="md:hidden">{mobLabel}</span>
+                    <span className="hidden md:inline">{pcLabel}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
-            <span className="text-xs text-slate-400">Chưa có quyền xuất CSV.</span>
+            <span className="text-[13px] md:text-xs text-slate-400">Chưa có quyền xuất CSV.</span>
           )}
 
           {permissions.closeSession && (
-            <Button
+            <button
               type="button"
-              variant="outline"
-              size="sm"
               disabled={busyAction !== null}
               onClick={() => void handleCloseSession()}
-              className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:border-rose-400"
+              className="w-full md:w-auto h-[44px] md:h-8 px-3 rounded-xl md:rounded-md border border-rose-200 bg-white hover:bg-rose-50 active:bg-rose-50 hover:border-rose-400 disabled:opacity-50 text-[14px] md:text-xs font-semibold text-rose-600 inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {busyAction === 'close' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-4 h-4 md:w-3.5 md:h-3.5 animate-spin" />
               ) : (
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
               )}
-              Đóng phiên &amp; Xóa sạch dữ liệu
-            </Button>
+              <span>Đóng phiên &amp; Xóa sạch dữ liệu</span>
+            </button>
           )}
         </div>
       </section>
 
-      {/* Zalo modal */}
+      {/* Zalo modal (Bottom sheet on Mobile, centered modal on PC) */}
       {zaloOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end md:items-center justify-center md:p-4"
           onClick={() => setZaloOpen(false)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden"
+            className="w-full md:max-w-md bg-white rounded-t-3xl md:rounded-xl border border-slate-200 shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-800">Tin nhắn Zalo gửi khách</h3>
+            <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-[15.5px] md:text-sm font-semibold text-slate-900 md:text-slate-800">
+                Tin nhắn Zalo gửi khách
+              </h3>
               <button
                 type="button"
                 onClick={() => setZaloOpen(false)}
-                className="p-1 rounded text-slate-400 hover:text-slate-600"
+                className="w-9 h-9 md:w-7 md:h-7 rounded-xl md:rounded bg-slate-100 md:bg-transparent text-slate-500 hover:text-slate-700 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-4 space-y-2.5">
-              <pre className="whitespace-pre-wrap text-xs leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-3 font-sans text-slate-700">
+              <pre className="whitespace-pre-wrap text-[13.5px] md:text-xs leading-relaxed bg-slate-50 border border-slate-200 rounded-xl md:rounded-lg p-3 font-sans text-slate-700">
                 {zaloMsg}
               </pre>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[12px] md:text-[11px] text-slate-500">
                 Cố ý <strong>không đính kèm mật khẩu Scan</strong> trong nội dung tin nhắn.
               </p>
             </div>
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setZaloOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setZaloOpen(false)}
+                className="flex-1 md:flex-none h-[44px] md:h-8 text-[14px] md:text-xs"
+              >
                 Đóng
               </Button>
               <Button
@@ -707,6 +763,7 @@ export function LiveSessionsPanel({
                     setZaloOpen(false)
                   }
                 }}
+                className="flex-[1.4] md:flex-none h-[44px] md:h-8 text-[14px] md:text-xs"
               >
                 <Copy className="w-3.5 h-3.5" /> Copy tin nhắn
               </Button>
@@ -718,34 +775,43 @@ export function LiveSessionsPanel({
       {/* QR modal */}
       {qrDataUrl && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end md:items-center justify-center md:p-4"
           onClick={() => setQrDataUrl(null)}
         >
           <div
-            className="w-full max-w-xs bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden"
+            className="w-full md:max-w-xs bg-white rounded-t-3xl md:rounded-xl border border-slate-200 shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-800">QR mở trang cài đặt</h3>
+            <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-[15.5px] md:text-sm font-semibold text-slate-900 md:text-slate-800">
+                QR mở trang cài đặt
+              </h3>
               <button
                 type="button"
                 onClick={() => setQrDataUrl(null)}
-                className="p-1 rounded text-slate-400 hover:text-slate-600"
+                className="w-9 h-9 md:w-7 md:h-7 rounded-xl md:rounded bg-slate-100 md:bg-transparent text-slate-500 hover:text-slate-700 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 flex flex-col items-center gap-2.5 text-center">
+            <div className="p-5 flex flex-col items-center gap-3 text-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={qrDataUrl}
                 alt={`QR ${portalUrl}`}
-                className="w-52 h-52 rounded-lg border border-slate-200 p-1 bg-white"
+                className="w-52 h-52 rounded-xl border border-slate-200 p-1.5 bg-white"
               />
-              <div className="font-mono text-xs font-medium text-blue-700 break-all">{portalUrl}</div>
+              <div className="font-mono text-[14px] md:text-xs font-semibold md:font-medium text-blue-700 break-all">
+                {portalUrl}
+              </div>
             </div>
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
-              <Button type="button" variant="outline" onClick={() => setQrDataUrl(null)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setQrDataUrl(null)}
+                className="w-full md:w-auto h-[44px] md:h-8 text-[14px] md:text-xs"
+              >
                 Đóng
               </Button>
             </div>

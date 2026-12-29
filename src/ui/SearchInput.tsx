@@ -7,12 +7,13 @@ import { cn } from '@/lib/utils'
 // Trả raw query; việc so khớp không dấu do nơi dùng (normVi) đảm nhiệm.
 // `icon`: đổi icon dẫn (mặc định Search) khi cần phân biệt nhiều ô lọc cạnh nhau (vd Hash cho
 // "số phiếu", Boxes cho "vật tư") — vẫn giữ 1 kiểu dáng chung.
-export function SearchInput({ value, onChange, placeholder = 'Tìm…', debounceMs = 200, className, icon: Icon = Search }: {
+export function SearchInput({ value, onChange, placeholder = 'Tìm…', debounceMs = 200, className, inputClassName, icon: Icon = Search }: {
   value: string
   onChange: (v: string) => void
   placeholder?: string
   debounceMs?: number
   className?: string
+  inputClassName?: string
   icon?: LucideIcon
 }) {
   const [local, setLocal] = useState(value)
@@ -35,7 +36,10 @@ export function SearchInput({ value, onChange, placeholder = 'Tìm…', debounce
         value={local}
         placeholder={placeholder}
         onChange={(e) => setLocal(e.target.value)}
-        className="w-full h-9 pl-9 pr-7 text-xs rounded-md border border-slate-300 bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+        className={cn(
+          'w-full h-9 pl-9 pr-7 text-xs rounded-md border border-slate-300 bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none',
+          inputClassName
+        )}
       />
       {local && (
         <button
