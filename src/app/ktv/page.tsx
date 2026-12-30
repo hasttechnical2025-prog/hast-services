@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
+import Link from "next/link"
 import { MapPin, Clipboard, CheckCircle, Play, AlertTriangle, RefreshCw, Inbox, Hand, Send, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Trash2, Calendar, CalendarClock, FileText, Settings, Home, Users, X, Briefcase, ClipboardList, User } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -943,24 +944,24 @@ export default function KtvMobileWeb() {
                         </button>
                       )}
                       {currentKtv.can_counter_reader && (
-                        <a href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                        <Link href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
                           <span className="text-2xl">📊</span>
                           <div className="flex-1">
                             <div className="font-semibold text-slate-800 text-sm">Cài Agent &amp; Đọc Counter</div>
                             <div className="text-xs text-slate-500">Tạo mã OTP cài đặt 1-click · kiểm tra Agent tại khách</div>
                           </div>
                           <ChevronRight className="w-5 h-5 text-slate-300" />
-                        </a>
+                        </Link>
                       )}
                       {currentKtv.can_print_deploy && (
-                        <a href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                        <Link href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
                           <span className="text-2xl">🖨️</span>
                           <div className="flex-1">
                             <div className="font-semibold text-slate-800 text-sm">Triển khai In &amp; Scan SMB</div>
                             <div className="text-xs text-slate-500">Sinh mã 4 số · cài in UPD &amp; Scan SMB · xuất CSV</div>
                           </div>
                           <ChevronRight className="w-5 h-5 text-slate-300" />
-                        </a>
+                        </Link>
                       )}
                     </div>
                   )

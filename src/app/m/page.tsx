@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
+import Link from "next/link"
 import { Activity, Printer, QrCode, ClipboardList, FileText, Boxes, AlertTriangle, Home, CalendarCheck, Users, MapPin, X, RefreshCw, Palmtree, LayoutGrid, ChevronLeft, ChevronRight, Clock, Plus, Pencil, Trash2, Bell, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -243,24 +244,24 @@ export default function OfficeMobile() {
                 <ChevronRight className="w-5 h-5 text-slate-300" />
               </button>
               {canCounter && (
-                <a href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                <Link href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
                   <Activity className="w-6 h-6 text-violet-600 shrink-0" />
                   <div className="flex-1">
                     <div className="font-semibold text-slate-800 text-sm">Đọc Counter tự động</div>
                     <div className="text-xs text-slate-500">Theo dõi sản lượng · chốt số · duyệt Agent từ xa</div>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-300" />
-                </a>
+                </Link>
               )}
               {canDeploy && (
-                <a href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                <Link href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
                   <Printer className="w-6 h-6 text-blue-600 shrink-0" />
                   <div className="flex-1">
                     <div className="font-semibold text-slate-800 text-sm">Triển khai In &amp; Scan SMB</div>
                     <div className="text-xs text-slate-500">Tạo &amp; theo dõi phiên cài in/scan · xuất CSV</div>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-300" />
-                </a>
+                </Link>
               )}
             </div>
           )

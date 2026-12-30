@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   ArrowLeft,
@@ -153,18 +154,18 @@ export function PrintDeployView() {
             {deniedMsg ||
               'Admin chưa bật quyền Triển khai In & Scan SMB cho tài khoản của bạn. Vui lòng liên hệ Admin để bật trong Hệ thống › Tài khoản hoặc Phân quyền.'}
           </p>
-          <a
+          <Link
             href={mobileBackHref}
             className="md:hidden inline-flex items-center gap-1.5 px-4 h-[44px] rounded-xl border border-slate-300 bg-white text-[14px] font-medium text-slate-700"
           >
             <ArrowLeft className="w-4 h-4" /> Quay lại ứng dụng
-          </a>
-          <a
+          </Link>
+          <Link
             href={desktopBackHref}
             className="hidden md:inline-flex items-center gap-1.5 px-4 h-9 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Quay lại ứng dụng
-          </a>
+          </Link>
         </div>
       </div>
     )
@@ -187,13 +188,13 @@ export function PrintDeployView() {
           isKtv ? 'bg-emerald-600' : 'bg-blue-600'
         }`}
       >
-        <a
+        <Link
           href={mobileBackHref}
           aria-label="Quay lại"
           className="w-10 h-10 rounded-xl bg-white/15 active:bg-white/25 flex items-center justify-center shrink-0"
         >
           <ChevronLeft className="w-5 h-5" />
-        </a>
+        </Link>
         <h1 className="flex-1 text-center text-[16px] font-semibold truncate">
           Triển khai In &amp; Scan
         </h1>
@@ -236,12 +237,12 @@ export function PrintDeployView() {
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Làm mới
             </Button>
-            <a
+            <Link
               href={desktopBackHref}
               className="h-7 px-2.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center gap-1"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Quay lại
-            </a>
+            </Link>
           </div>
         </div>
 

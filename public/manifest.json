@@ -3,6 +3,7 @@
   "short_name": "HAST",
   "description": "Hệ thống quản lý giao việc, kho hàng, bảo trì và giám định",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#1e3a8a",

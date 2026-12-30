@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import {
   Activity,
   AlertTriangle,
@@ -1536,20 +1537,20 @@ export default function AdminMobileConsole({
                       </span>
                     </Button>
                   </div>
-                  <a
+                  <Link
                     href="/counter/m"
                     className="w-full py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5"
                   >
                     <span>Mở Counter Mobile (/counter/m)</span>
                     <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  <a
+                  </Link>
+                  <Link
                     href="/deploy"
                     className="w-full py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center justify-center gap-1.5"
                   >
                     <span>Mở Triển khai In &amp; Scan (/deploy)</span>
                     <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  </Link>
                 </div>
               </>
             )}
