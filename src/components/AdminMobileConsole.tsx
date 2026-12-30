@@ -14,6 +14,7 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  Printer,
   Radio,
   RefreshCw,
   Save,
@@ -23,6 +24,7 @@ import {
   SlidersHorizontal,
   Unlock,
   Users,
+  Wrench,
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -35,7 +37,15 @@ import AccountSheet from '@/components/AccountSheet'
 import NghiPhepDuyet from '@/components/NghiPhepDuyet'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
 import { COUNTER_TOPIC, DATA_EVENT, DEPLOY_TOPIC, JOBS_TOPIC, LEAVE_EVENT, LEAVE_TOPIC } from '@/lib/realtime'
-import { isSessionLikelyStale, type PdSessionView } from '@/lib/print-deploy'
+import {
+  DEFAULT_PD_ROLE_PERMISSIONS,
+  KTV_OWN_ALLOWED_PD_PERMS,
+  PD_PERM_META,
+  isSessionLikelyStale,
+  type PdPermKey,
+  type PdRolePermissionConfig,
+  type PdSessionView,
+} from '@/lib/print-deploy'
 import { splitAndGroupExpiringContracts } from '@/lib/hd-status'
 import { chotSoDate, counterStatus, defaultBillingMonthVN } from '@/lib/thue-cpc'
 import {
@@ -185,7 +195,8 @@ export default function AdminMobileConsole({
 }) {
   const { confirm, confirmNode } = useConfirm()
   const [tab, setTab] = useState<'giamsat' | 'pheduyet' | 'hethong'>('giamsat')
-  const [sysView, setSysView] = useState<'menu' | 'nhansu' | 'counter' | 'audit' | 'baotri'>('menu')
+  const [sysView, setSysView] = useState<'menu' | 'nhansu' | 'techtools' | 'audit' | 'baotri'>('menu')
+  const [techToolTab, setTechToolTab] = useState<'counter' | 'deploy'>('counter')
   const [showSettings, setShowSettings] = useState(false)
   const [showAccount, setShowAccount] = useState(false)
 
@@ -210,7 +221,7 @@ export default function AdminMobileConsole({
   }>({ can_quet_bao_tri: true, can_bbgd_thue: false, can_tra_kho: false, can_counter_reader: false, can_print_deploy: false })
   const permDirty = useDirtyState(permDraft)
 
-  // Sub-screen: Quản trị Counter Reader (3 khối có snapshot dirty-state lưu độc lập)
+  // Sub-screen: Quản trị Tech Tools — Counter Reader (3 khối có snapshot dirty-state lưu độc lập)
   const [crLoading, setCrLoading] = useState(false)
   const [crRole, setCrRole] = useState<CrConfigurableRole>('tech_admin')
   const [crPerms, setCrPerms] = useState<Record<'admin' | CrConfigurableRole, CrPermMap> | null>(null)
@@ -226,6 +237,12 @@ export default function AdminMobileConsole({
   )
   const crConfigDirty = useDirtyState(crConfigDraft, { normalize: normalizeCrConfigMobile })
   const crReleaseDirty = useDirtyState<CrAgentReleaseScope>(crRelease.scope)
+
+  // Sub-screen: Quản trị Tech Tools — Triển khai In & Scan SMB (ma trận phân quyền)
+  const [pdLoading, setPdLoading] = useState(false)
+  const [pdRole, setPdRole] = useState<'tech_admin' | 'ktv'>('tech_admin')
+  const [pdPerms, setPdPerms] = useState<PdRolePermissionConfig | null>(null)
+  const pdPermsDirty = useDirtyState(pdPerms)
 
   // Sub-screen: Audit Logs
   const [audits, setAudits] = useState<AuditRow[]>([])
@@ -392,6 +409,19 @@ export default function AdminMobileConsole({
     }
   }, [crPermsDirty.syncFromServer, crConfigDirty.syncFromServer, crReleaseDirty.syncFromServer])
 
+  const loadDeploySettings = useCallback(async () => {
+    setPdLoading(true)
+    try {
+      const res = await getJson<{
+        data?: { rolePermissions?: PdRolePermissionConfig }
+      }>('/api/deploy/me', {})
+      const rp = res.data?.rolePermissions || DEFAULT_PD_ROLE_PERMISSIONS
+      pdPermsDirty.syncFromServer(rp, (next) => setPdPerms(next))
+    } finally {
+      setPdLoading(false)
+    }
+  }, [pdPermsDirty.syncFromServer])
+
   const loadAudits = useCallback(async (q = '') => {
     setAuditLoading(true)
     try {
@@ -411,8 +441,10 @@ export default function AdminMobileConsole({
   useEffect(() => {
     if (tab !== 'hethong') return
     if (sysView === 'nhansu') loadUsers()
-    else if (sysView === 'counter') loadCounterSettings()
-    else if (sysView === 'audit') loadAudits(auditQuery)
+    else if (sysView === 'techtools') {
+      void loadCounterSettings()
+      void loadDeploySettings()
+    } else if (sysView === 'audit') loadAudits(auditQuery)
   }, [tab, sysView]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useRealtimeRefetch(LEAVE_TOPIC, LEAVE_EVENT, () => loadRadar(), true)
@@ -531,7 +563,44 @@ export default function AdminMobileConsole({
     }
   }
 
-  // --- Handlers: Quản trị Counter Reader (3 khối có snapshot lưu độc lập, chống chạm nhầm) ---
+  // --- Handlers: Quản trị Tech Tools — In & Scan SMB ---
+  const togglePdPermDraft = (permKey: PdPermKey) => {
+    if (!pdPerms) return
+    setPdPerms({
+      ...pdPerms,
+      [pdRole]: {
+        ...pdPerms[pdRole],
+        [permKey]: !pdPerms[pdRole][permKey],
+      },
+    })
+  }
+
+  const savePdPerms = async () => {
+    if (!pdPerms || !pdPermsDirty.canSave) return
+    pdPermsDirty.setSaving(true)
+    try {
+      const r = await fetch('/api/deploy/permissions', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rolePermissions: pdPerms }),
+      })
+      const j = (await r.json().catch(() => ({}))) as {
+        data?: { rolePermissions?: PdRolePermissionConfig }
+        error?: string
+      }
+      if (!r.ok || !j.data?.rolePermissions) throw new Error(j.error || 'Không lưu được phân quyền In & Scan')
+      const saved = j.data.rolePermissions
+      setPdPerms(saved)
+      pdPermsDirty.markSaved(saved)
+      notify('success', 'Đã lưu phân quyền Triển khai In & Scan SMB.')
+    } catch (e: unknown) {
+      notify('error', e instanceof Error ? e.message : 'Lỗi lưu phân quyền In & Scan')
+    } finally {
+      pdPermsDirty.setSaving(false)
+    }
+  }
+
+  // --- Handlers: Quản trị Tech Tools — Counter Reader (3 khối có snapshot lưu độc lập, chống chạm nhầm) ---
   const toggleCrPermDraft = (permKey: CrPermKey) => {
     if (!crPerms) return
     const nextRoleMap: CrPermMap = { ...crPerms[crRole], [permKey]: !crPerms[crRole][permKey] }
@@ -717,8 +786,10 @@ export default function AdminMobileConsole({
     void loadRadar()
     if (tab === 'hethong') {
       if (sysView === 'nhansu') void loadUsers()
-      else if (sysView === 'counter') void loadCounterSettings()
-      else if (sysView === 'audit') void loadAudits(auditQuery)
+      else if (sysView === 'techtools') {
+        void loadCounterSettings()
+        void loadDeploySettings()
+      } else if (sysView === 'audit') void loadAudits(auditQuery)
     }
   }
 
@@ -819,7 +890,8 @@ export default function AdminMobileConsole({
                 type="button"
                 onClick={() => {
                   setTab('hethong')
-                  setSysView('counter')
+                  setSysView('techtools')
+                  setTechToolTab('counter')
                 }}
                 className="bg-white rounded-xl border border-slate-200 p-3 text-left hover:bg-slate-50 transition cursor-pointer"
               >
@@ -1110,22 +1182,29 @@ export default function AdminMobileConsole({
               </div>
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-semibold text-slate-900">Nhân sự &amp; Quyền KTV</div>
-                <div className="text-xs text-slate-500">Gạt 4 quyền KTV · Khóa tài khoản · Cấp lại mật khẩu</div>
+                <div className="text-xs text-slate-500">Gạt 5 quyền KTV · Khóa tài khoản · Cấp lại mật khẩu</div>
               </div>
               <ChevronRight className="w-5 h-5 text-slate-300 shrink-0" />
             </button>
 
             <button
               type="button"
-              onClick={() => setSysView('counter')}
+              onClick={() => setSysView('techtools')}
               className="w-full bg-white rounded-xl border border-slate-200 p-3.5 flex items-center gap-3 hover:bg-slate-50 transition text-left cursor-pointer"
             >
               <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                <Activity className="w-5 h-5" />
+                <Wrench className="w-5 h-5" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold text-slate-900">Quản trị Counter Reader</div>
-                <div className="text-xs text-slate-500">Phân quyền vai trò · Giới hạn đọc · Ngưỡng mực · Auto-Update</div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-slate-900">Tech Tools</span>
+                  {radar.pdSessions.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[11px] font-medium">
+                      {radar.pdSessions.length} phiên
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-slate-500">Đọc Counter tự động · Triển khai In &amp; Scan · Phân quyền</div>
               </div>
               <ChevronRight className="w-5 h-5 text-slate-300 shrink-0" />
             </button>
@@ -1298,18 +1377,55 @@ export default function AdminMobileConsole({
           </div>
         )}
 
-        {/* ── Sub 2: Quản trị Counter Reader ───────────────────────────────── */}
-        {tab === 'hethong' && sysView === 'counter' && (
+        {/* ── Sub 2: Quản trị Tech Tools (Đọc Counter + Triển khai In & Scan) ─ */}
+        {tab === 'hethong' && sysView === 'techtools' && (
           <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => setSysView('menu')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" /> Hệ thống
-            </button>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setSysView('menu')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" /> Hệ thống
+              </button>
+              <span className="text-xs font-semibold text-slate-800 inline-flex items-center gap-1">
+                <Wrench className="w-3.5 h-3.5 text-indigo-600" /> Tech Tools
+              </span>
+            </div>
 
-            {crLoading || !crPerms ? (
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/80">
+              <button
+                type="button"
+                onClick={() => setTechToolTab('counter')}
+                className={`py-2 px-2 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  techToolTab === 'counter'
+                    ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                    : 'text-slate-600 font-medium'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Đọc Counter</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTechToolTab('deploy')}
+                className={`py-2 px-2 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  techToolTab === 'deploy'
+                    ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                    : 'text-slate-600 font-medium'
+                }`}
+              >
+                <Printer className="w-3.5 h-3.5 text-blue-600" />
+                <span>In &amp; Scan SMB</span>
+                {radar.pdSessions.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold leading-none">
+                    {radar.pdSessions.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {techToolTab === 'counter' && (crLoading || !crPerms ? (
               <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-400">
                 Đang tải cấu hình Counter Reader…
               </div>
@@ -1582,19 +1698,140 @@ export default function AdminMobileConsole({
                     <span>Mở Counter Mobile (/counter/m)</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
+                </div>
+              </>
+            ))}
+
+            {techToolTab === 'deploy' && (
+              <>
+                <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900">Triển khai In &amp; Scan SMB</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {radar.pdSessions.length > 0
+                          ? `Đang có ${radar.pdSessions.length} phiên hoạt động`
+                          : 'Hiện không có phiên nào đang mở'}
+                      </div>
+                    </div>
+                    {radar.pdSessions.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-medium shrink-0">
+                        {radar.pdSessions.length} phiên
+                      </span>
+                    )}
+                  </div>
                   <Link
                     href="/deploy"
                     className="w-full py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center justify-center gap-1.5"
                   >
                     <span>Mở Triển khai In &amp; Scan (/deploy)</span>
-                    {radar.pdSessions.length > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
-                        {radar.pdSessions.length}
-                      </span>
-                    )}
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
                 </div>
+
+                {pdLoading || !pdPerms ? (
+                  <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-400">
+                    Đang tải phân quyền In &amp; Scan SMB…
+                  </div>
+                ) : (
+                  <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900">Phân quyền In &amp; Scan theo vai trò</div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        KTV cần bật thêm công tắc <em>In &amp; Scan</em> trong Nhân sự &amp; Quyền KTV. Vai trò Staff luôn ẩn.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100">
+                      {(
+                        [
+                          ['tech_admin', 'Tech Admin'],
+                          ['ktv', 'KTV (đã bật)'],
+                        ] as const
+                      ).map(([k, lbl]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setPdRole(k)}
+                          className={`py-1.5 rounded-md text-xs transition cursor-pointer ${
+                            pdRole === k
+                              ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                              : 'text-slate-500 font-medium'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {PD_PERM_META.filter(
+                        (row) => !row.adminOnly && (pdRole !== 'ktv' || KTV_OWN_ALLOWED_PD_PERMS.includes(row.key))
+                      ).map((row) => {
+                        const on = Boolean(pdPerms[pdRole][row.key])
+                        return (
+                          <div key={row.key} className="py-2 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="text-xs text-slate-700 leading-snug">{row.label}</div>
+                              <div className="text-[10.5px] text-slate-400 leading-snug">{row.desc}</div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => togglePdPermDraft(row.key)}
+                              aria-label={row.label}
+                              className={`relative inline-flex h-5 w-9 items-center rounded-full transition cursor-pointer shrink-0 ${
+                                on ? 'bg-slate-900' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                                  on ? 'translate-x-4' : 'translate-x-0.5'
+                                }`}
+                              />
+                            </button>
+                          </div>
+                        )
+                      })}
+                    </div>
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                      {pdPermsDirty.isDirty && pdPermsDirty.baseline && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={pdPermsDirty.saving}
+                          onClick={() => setPdPerms(pdPermsDirty.baseline)}
+                        >
+                          Hủy
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!pdPermsDirty.canSave}
+                        onClick={savePdPerms}
+                        className={`gap-1.5 text-white ${
+                          pdPermsDirty.saveState === 'saved'
+                            ? 'bg-emerald-600 hover:bg-emerald-600 disabled:opacity-95'
+                            : 'bg-slate-900 hover:bg-slate-800'
+                        }`}
+                      >
+                        {pdPermsDirty.saveState === 'saving' ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : pdPermsDirty.saveState === 'saved' ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Save className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {pdPermsDirty.saveState === 'saving'
+                            ? 'Đang lưu…'
+                            : pdPermsDirty.saveState === 'saved'
+                              ? 'Đã lưu'
+                              : 'Lưu phân quyền'}
+                        </span>
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>

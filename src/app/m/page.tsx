@@ -226,55 +226,68 @@ export default function OfficeMobile() {
               <KhoThueMobile notify={notify} />
             </div>
           ) : (
-            <div className="space-y-2">
-              <button onClick={() => setThemView('nghi')} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                <Palmtree className="w-6 h-6 text-emerald-600 shrink-0" />
-                <div className="flex-1">
-                  <div className="font-semibold text-slate-800 text-sm">Nghỉ phép {leaveCount > 0 && <span className="ml-1 text-[11px] bg-rose-500 text-white px-1.5 py-0.5 rounded-full">{leaveCount}</span>}</div>
-                  <div className="text-xs text-slate-500">Duyệt đơn nghỉ phép / ốm của KTV</div>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Quản lý
                 </div>
-                <ChevronRight className="w-5 h-5 text-slate-300" />
-              </button>
-              <button onClick={() => setThemView('ot')} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                <Clock className="w-6 h-6 text-indigo-600 shrink-0" />
-                <div className="flex-1">
-                  <div className="font-semibold text-slate-800 text-sm">Làm thêm giờ (OT)</div>
-                  <div className="text-xs text-slate-500">Ghi ca OT cho KTV · xem theo tháng</div>
-                </div>
-                <ChevronRight className="w-5 h-5 text-slate-300" />
-              </button>
-              <button onClick={() => setThemView('kho_thue')} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                <Boxes className="w-6 h-6 text-blue-600 shrink-0" />
-                <div className="flex-1">
-                  <div className="font-semibold text-slate-800 text-sm">Kho máy thuê</div>
-                  <div className="text-xs text-slate-500">Xem tồn máy thuê / CPC</div>
-                </div>
-                <ChevronRight className="w-5 h-5 text-slate-300" />
-              </button>
-              {canCounter && (
-                <Link href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                  <Activity className="w-6 h-6 text-violet-600 shrink-0" />
+                <button onClick={() => setThemView('nghi')} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                  <Palmtree className="w-6 h-6 text-emerald-600 shrink-0" />
                   <div className="flex-1">
-                    <div className="font-semibold text-slate-800 text-sm">Đọc Counter tự động</div>
-                    <div className="text-xs text-slate-500">Theo dõi sản lượng · chốt số · duyệt Agent từ xa</div>
+                    <div className="font-semibold text-slate-800 text-sm">Nghỉ phép {leaveCount > 0 && <span className="ml-1 text-[11px] bg-rose-500 text-white px-1.5 py-0.5 rounded-full">{leaveCount}</span>}</div>
+                    <div className="text-xs text-slate-500">Duyệt đơn nghỉ phép / ốm của KTV</div>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-300" />
-                </Link>
-              )}
-              {canDeploy && (
-                <Link href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                  <Printer className="w-6 h-6 text-blue-600 shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-slate-800 text-sm">Triển khai In &amp; Scan SMB</div>
-                    <div className="text-xs text-slate-500">Tạo &amp; theo dõi phiên cài in/scan · xuất CSV</div>
+                </button>
+                <button onClick={() => setThemView('ot')} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                  <Clock className="w-6 h-6 text-indigo-600 shrink-0" />
+                  <div className="flex-1">
+                    <div className="font-semibold text-slate-800 text-sm">Làm thêm giờ (OT)</div>
+                    <div className="text-xs text-slate-500">Ghi ca OT cho KTV · xem theo tháng</div>
                   </div>
-                  {deployCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold shrink-0">
-                      {deployCount} phiên
-                    </span>
+                  <ChevronRight className="w-5 h-5 text-slate-300" />
+                </button>
+                <button onClick={() => setThemView('kho_thue')} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                  <Boxes className="w-6 h-6 text-blue-600 shrink-0" />
+                  <div className="flex-1">
+                    <div className="font-semibold text-slate-800 text-sm">Kho máy thuê</div>
+                    <div className="text-xs text-slate-500">Xem tồn máy thuê / CPC</div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-slate-300" />
+                </button>
+              </div>
+
+              {(canCounter || canDeploy) && (
+                <div className="space-y-2">
+                  <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Tech Tools
+                  </div>
+                  {canCounter && (
+                    <Link href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                      <Activity className="w-6 h-6 text-violet-600 shrink-0" />
+                      <div className="flex-1">
+                        <div className="font-semibold text-slate-800 text-sm">Đọc Counter tự động</div>
+                        <div className="text-xs text-slate-500">Theo dõi sản lượng · chốt số · duyệt Agent từ xa</div>
+                      </div>
+                      <ChevronRight className="w-5 h-5 text-slate-300" />
+                    </Link>
                   )}
-                  <ChevronRight className="w-5 h-5 text-slate-300 shrink-0" />
-                </Link>
+                  {canDeploy && (
+                    <Link href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                      <Printer className="w-6 h-6 text-blue-600 shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <div className="font-semibold text-slate-800 text-sm">Triển khai In &amp; Scan SMB</div>
+                        <div className="text-xs text-slate-500">Tạo &amp; theo dõi phiên cài in/scan · xuất CSV</div>
+                      </div>
+                      {deployCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold shrink-0">
+                          {deployCount} phiên
+                        </span>
+                      )}
+                      <ChevronRight className="w-5 h-5 text-slate-300 shrink-0" />
+                    </Link>
+                  )}
+                </div>
               )}
             </div>
           )

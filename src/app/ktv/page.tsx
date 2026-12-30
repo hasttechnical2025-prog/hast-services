@@ -897,6 +897,9 @@ export default function KtvMobileWeb() {
                     </div>
                   ) : (
                     <div className="space-y-2">
+                      <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Cá nhân &amp; Hiện trường
+                      </div>
                       <button onClick={() => setCuaToiView("nghi")} className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
                         <span className="text-2xl">🌴</span>
                         <div className="flex-1">
@@ -943,25 +946,32 @@ export default function KtvMobileWeb() {
                           <ChevronRight className="w-5 h-5 text-slate-300" />
                         </button>
                       )}
-                      {currentKtv.can_counter_reader && (
-                        <Link href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                          <span className="text-2xl">📊</span>
-                          <div className="flex-1">
-                            <div className="font-semibold text-slate-800 text-sm">Cài Agent &amp; Đọc Counter</div>
-                            <div className="text-xs text-slate-500">Tạo mã OTP cài đặt 1-click · kiểm tra Agent tại khách</div>
+                      {(currentKtv.can_counter_reader || currentKtv.can_print_deploy) && (
+                        <div className="pt-2 space-y-2">
+                          <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            Tech Tools
                           </div>
-                          <ChevronRight className="w-5 h-5 text-slate-300" />
-                        </Link>
-                      )}
-                      {currentKtv.can_print_deploy && (
-                        <Link href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
-                          <span className="text-2xl">🖨️</span>
-                          <div className="flex-1">
-                            <div className="font-semibold text-slate-800 text-sm">Triển khai In &amp; Scan SMB</div>
-                            <div className="text-xs text-slate-500">Sinh mã 4 số · cài in UPD &amp; Scan SMB · xuất CSV</div>
-                          </div>
-                          <ChevronRight className="w-5 h-5 text-slate-300" />
-                        </Link>
+                          {currentKtv.can_counter_reader && (
+                            <Link href="/counter/m" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                              <span className="text-2xl">📊</span>
+                              <div className="flex-1">
+                                <div className="font-semibold text-slate-800 text-sm">Cài Agent &amp; Đọc Counter</div>
+                                <div className="text-xs text-slate-500">Tạo mã OTP cài đặt 1-click · kiểm tra Agent tại khách</div>
+                              </div>
+                              <ChevronRight className="w-5 h-5 text-slate-300" />
+                            </Link>
+                          )}
+                          {currentKtv.can_print_deploy && (
+                            <Link href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
+                              <span className="text-2xl">🖨️</span>
+                              <div className="flex-1">
+                                <div className="font-semibold text-slate-800 text-sm">Triển khai In &amp; Scan SMB</div>
+                                <div className="text-xs text-slate-500">Sinh mã 4 số · cài in UPD &amp; Scan SMB · xuất CSV</div>
+                              </div>
+                              <ChevronRight className="w-5 h-5 text-slate-300" />
+                            </Link>
+                          )}
+                        </div>
                       )}
                     </div>
                   )
