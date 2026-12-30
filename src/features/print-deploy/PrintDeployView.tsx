@@ -40,6 +40,8 @@ export function PrintDeployView() {
   const [sessions, setSessions] = useState<PdSessionView[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tab, setTab] = useState<DeployTab>('create')
+  const [openDetailSeq, setOpenDetailSeq] = useState(0)
+  const [resetListSeq, setResetListSeq] = useState(0)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [deniedMsg, setDeniedMsg] = useState<string | null>(null)
@@ -126,6 +128,7 @@ export function PrintDeployView() {
   const handleCreated = (created: PdSessionView) => {
     setSessions((prev) => [created, ...prev])
     setSelectedId(created.id)
+    setOpenDetailSeq((n) => n + 1)
     setTab('live')
   }
 
@@ -309,6 +312,8 @@ export function PrintDeployView() {
             installHost={me.installHost}
             permissions={perms}
             canViewAll={isAdmin || Boolean(perms.viewAllSessions)}
+            openDetailSeq={openDetailSeq}
+            resetListSeq={resetListSeq}
             onRefresh={() => loadAll(true)}
             notify={notify}
           />
@@ -335,7 +340,10 @@ export function PrintDeployView() {
             <button
               key={t.key}
               type="button"
-              onClick={() => setTab(t.key)}
+              onClick={() => {
+                if (t.key === 'live' && tab === 'live') setResetListSeq((n) => n + 1)
+                setTab(t.key)
+              }}
               className={`relative py-2.5 flex flex-col items-center justify-center gap-0.5 text-[12.5px] font-semibold cursor-pointer ${
                 active ? mobileActiveColor : 'text-slate-400'
               }`}
