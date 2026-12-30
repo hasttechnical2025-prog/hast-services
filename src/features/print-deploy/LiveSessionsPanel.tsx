@@ -21,8 +21,11 @@ import { Badge, SearchInput, compareVi, normVi } from '@/ui'
 import {
   buildZaloDeployMessage,
   formatCountdown,
+  formatRelativeMinutes,
   formatScanLocationLabel,
   formatVnDateTime,
+  getSessionLastActivityIso,
+  isSessionLikelyStale,
   type PdMachineView,
   type PdPermMap,
   type PdSessionView,
@@ -157,6 +160,7 @@ export function LiveSessionsPanel({
   onSelectId,
   installHost,
   permissions,
+  canViewAll = false,
   onRefresh,
   notify,
 }: {
@@ -165,6 +169,7 @@ export function LiveSessionsPanel({
   onSelectId: (id: string) => void
   installHost: string
   permissions: PdPermMap
+  canViewAll?: boolean
   onRefresh: () => Promise<void>
   notify: (type: 'success' | 'error', msg: string) => void
 }) {
@@ -327,15 +332,15 @@ export function LiveSessionsPanel({
     }
   }
 
-  const handleCloseSession = async () => {
+  const handleCloseSession = async (target: PdSessionView = active) => {
     const ok = await confirm(
-      `XÓA CỨNG (không thể hoàn tác) phiên ${active.shortCode}${active.siteLabel ? ` (${active.siteLabel})` : ''} cùng toàn bộ ${active.machines.length} máy PC đã báo cáo?\n\nHãy đảm bảo bạn đã tải đủ các file CSV cần thiết (Konica / Fujifilm / IP–MAC) trước khi đóng.`,
+      `XÓA CỨNG (không thể hoàn tác) phiên ${target.shortCode}${target.siteLabel ? ` (${target.siteLabel})` : ''} do ${target.createdByName} tạo cùng toàn bộ ${target.machines.length} máy PC đã báo cáo?\n\nHãy đảm bảo đã tải đủ các file CSV cần thiết (Konica / Fujifilm / IP–MAC) trước khi đóng.`,
       { confirmLabel: 'Xóa cứng & Đóng phiên', danger: true }
     )
     if (!ok) return
-    setBusyAction('close')
+    setBusyAction(`close:${target.id}`)
     try {
-      const res = await fetch(`/api/deploy/sessions/${encodeURIComponent(active.id)}`, {
+      const res = await fetch(`/api/deploy/sessions/${encodeURIComponent(target.id)}`, {
         method: 'DELETE',
       })
       const json = (await res.json().catch(() => ({}))) as { error?: string }
@@ -343,7 +348,7 @@ export function LiveSessionsPanel({
         notify('error', json.error || 'Không đóng được phiên.')
         return
       }
-      notify('success', `Đã đóng và xóa sạch dữ liệu phiên ${active.shortCode}.`)
+      notify('success', `Đã đóng và xóa sạch dữ liệu phiên ${target.shortCode}.`)
       await onRefresh()
     } catch {
       notify('error', 'Lỗi kết nối khi xóa phiên.')
@@ -352,29 +357,113 @@ export function LiveSessionsPanel({
     }
   }
 
+  const activeLastIso = getSessionLastActivityIso(active)
+  const activeStale = isSessionLikelyStale(active, nowMs)
+  const staleCount = sessions.filter((s) => isSessionLikelyStale(s, nowMs)).length
+
   return (
     <div className="space-y-3.5 md:space-y-4">
       {confirmNode}
 
-      {/* Switcher khi có nhiều phiên đang chạy */}
-      {sessions.length > 1 && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {sessions.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => onSelectId(s.id)}
-              className={`h-9 md:h-8 px-3.5 md:px-3 rounded-full text-[13px] md:text-xs font-semibold md:font-medium border whitespace-nowrap transition cursor-pointer ${
-                s.id === active.id
-                  ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              {s.shortCode}
-              {s.siteLabel ? ` · ${s.siteLabel}` : ''} ({s.machines.length} PC)
-            </button>
-          ))}
-        </div>
+      {/* Tổng quan tất cả phiên đang mở dành cho Admin / Tech Admin (xem KTV tạo, im ắng >30p, xóa nhanh) */}
+      {canViewAll ? (
+        <section className="bg-white border border-slate-200 rounded-2xl md:rounded-xl shadow-xs overflow-hidden">
+          <div className="px-3.5 md:px-4 py-2.5 border-b border-slate-100 md:border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-[14px] md:text-xs font-semibold text-slate-800 uppercase tracking-wide">
+                Phiên đang mở ({sessions.length})
+              </h2>
+              {staleCount > 0 && (
+                <Badge tone="amber">
+                  {staleCount} phiên im ắng &gt; 30p (có thể đã xong)
+                </Badge>
+              )}
+            </div>
+            <span className="text-[12px] md:text-[11px] text-slate-400">
+              Chọn 1 dòng để xem chi tiết / xuất CSV bên dưới
+            </span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {sessions.map((s) => {
+              const isSelected = s.id === active.id
+              const lastIso = getSessionLastActivityIso(s)
+              const stale = isSessionLikelyStale(s, nowMs)
+              const closingThis = busyAction === `close:${s.id}`
+              return (
+                <div
+                  key={s.id}
+                  className={`px-3.5 md:px-4 py-2.5 flex items-center justify-between gap-2.5 transition ${
+                    isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectId(s.id)}
+                    className="min-w-0 flex-1 space-y-1 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono text-[13.5px] md:text-xs font-bold text-blue-700">
+                        #{s.shortCode}
+                      </span>
+                      <span className="text-[14px] md:text-xs font-semibold text-slate-900 truncate">
+                        {s.siteLabel || 'Chưa đặt nhãn'}
+                      </span>
+                      <Badge tone="slate">{s.createdByName}</Badge>
+                      <Badge tone="blue">{s.machines.length} PC</Badge>
+                      {stale && <Badge tone="amber">Im ắng &gt; 30p</Badge>}
+                    </div>
+                    <div className="text-[12px] md:text-[11px] text-slate-500 flex items-center gap-2 flex-wrap">
+                      <span>
+                        {s.machines.length > 0
+                          ? `PC cuối: ${formatRelativeMinutes(lastIso, nowMs)}`
+                          : `Tạo ${formatRelativeMinutes(s.createdAt, nowMs)} · chưa có PC`}
+                      </span>
+                      <span>·</span>
+                      <span>Còn {formatCountdown(s.expiresAt, nowMs)}</span>
+                    </div>
+                  </button>
+                  {permissions.closeSession && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleCloseSession(s)}
+                      title={`Đóng & xóa sạch phiên #${s.shortCode}`}
+                      className="h-9 md:h-7 px-2.5 rounded-lg md:rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[12.5px] md:text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      {closingThis ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>Xóa</span>
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      ) : (
+        /* Switcher gọn cho KTV khi tự mở > 1 phiên */
+        sessions.length > 1 && (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {sessions.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => onSelectId(s.id)}
+                className={`h-9 md:h-8 px-3.5 md:px-3 rounded-full text-[13px] md:text-xs font-semibold md:font-medium border whitespace-nowrap transition cursor-pointer ${
+                  s.id === active.id
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                {s.shortCode}
+                {s.siteLabel ? ` · ${s.siteLabel}` : ''} ({s.machines.length} PC)
+              </button>
+            ))}
+          </div>
+        )
       )}
 
       {/* Hero card */}
@@ -388,9 +477,14 @@ export function LiveSessionsPanel({
               <Badge tone="amber" className="text-[12px] md:text-[11px]">
                 <Clock className="w-3 h-3 mr-1" /> {formatCountdown(active.expiresAt, nowMs)}
               </Badge>
-              <Badge tone="slate" className="hidden sm:inline-flex">
+              <Badge tone="slate">
                 Tạo bởi: {active.createdByName}
               </Badge>
+              {activeStale && (
+                <Badge tone="amber">
+                  Im ắng &gt; 30p · Có thể đã xong
+                </Badge>
+              )}
             </div>
             <p className="text-[12.5px] md:text-xs text-slate-500 mt-1">
               {active.printers.length > 0
@@ -399,6 +493,10 @@ export function LiveSessionsPanel({
               {active.scanConfig.enabled
                 ? ` · Scan: ${formatScanLocationLabel(active.scanConfig.locationMode, active.scanConfig.customPath)}`
                 : ' · Scan: Tắt'}
+              {' · '}
+              {active.machines.length > 0
+                ? `PC cuối: ${formatRelativeMinutes(activeLastIso, nowMs)}`
+                : `Tạo ${formatRelativeMinutes(active.createdAt, nowMs)}`}
             </p>
           </div>
           <button
@@ -704,7 +802,7 @@ export function LiveSessionsPanel({
               onClick={() => void handleCloseSession()}
               className="w-full md:w-auto h-[44px] md:h-8 px-3 rounded-xl md:rounded-md border border-rose-200 bg-white hover:bg-rose-50 active:bg-rose-50 hover:border-rose-400 disabled:opacity-50 text-[14px] md:text-xs font-semibold text-rose-600 inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              {busyAction === 'close' ? (
+              {busyAction === `close:${active.id}` ? (
                 <Loader2 className="w-4 h-4 md:w-3.5 md:h-3.5 animate-spin" />
               ) : (
                 <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />

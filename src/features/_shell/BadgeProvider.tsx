@@ -3,7 +3,7 @@ import { createContext, useContext, useState, useCallback, useEffect, useRef } f
 import { usePathname } from 'next/navigation'
 import { useSession } from './SessionProvider'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
-import { JOBS_TOPIC, CSKH_TOPIC, BAOTRI_TOPIC, GIAMDINH_TOPIC } from '@/lib/realtime'
+import { JOBS_TOPIC, CSKH_TOPIC, BAOTRI_TOPIC, GIAMDINH_TOPIC, DEPLOY_TOPIC } from '@/lib/realtime'
 import { useAlerts } from './AlertsProvider'
 
 // Badge đếm trên sidebar v2 — gom TỔNG các badge NỘI BỘ của tab con/cháu ra sidebar để gây chú ý.
@@ -21,7 +21,7 @@ export function useBadges(): BadgeCtx {
 }
 
 export function BadgeProvider({ children }: { children: React.ReactNode }) {
-  const { user, subVisible, subSubVisible } = useSession()
+  const { user, tabVisible, subVisible, subSubVisible } = useSession()
   const alerts = useAlerts()
   const pathname = usePathname()
   const [counts, setCounts] = useState<Record<string, number>>({})
@@ -56,15 +56,23 @@ export function BadgeProvider({ children }: { children: React.ReactNode }) {
       fetch('/api/admin/giam-dinh?count=1').then(r => r.ok ? r.json() : { count: 0 }).then(j => setKey('theo_doi_may.giam_dinh', j.count ?? 0)).catch(() => {})
     } else setKey('theo_doi_may.giam_dinh', 0)
 
+    // ── Tech Tools › Triển khai In & Scan: số phiên đang mở (Admin / Tech Admin có quyền) ──
+    if (user.role === 'admin' || (user.role === 'tech_admin' && tabVisible('print_deploy'))) {
+      fetch('/api/deploy/me', { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null)
+        .then(j => setKey('print_deploy', Number(j?.data?.activeSessionCount) || 0))
+        .catch(() => {})
+    } else setKey('print_deploy', 0)
+
     // ── Kanban Hóa đơn: badge cột 2 cũng ĐỌC LẠI từ chuông (effect bên dưới) — không fetch riêng.
-  }, [user, subVisible])
+  }, [user, tabVisible, subVisible])
 
   useEffect(() => { refetch() }, [refetch])
   // Đổi menu nhanh trong vòng 45s KHÔNG bắn lại 5 API count (vì đã có realtime theo đúng topic).
   useEffect(() => {
     if (Date.now() - lastFetchRef.current >= 45_000) refetch()
   }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
-  useRealtimeRefetch([JOBS_TOPIC, CSKH_TOPIC, BAOTRI_TOPIC, GIAMDINH_TOPIC], 'changed', refetch, !!user, 300000, undefined, 60000)
+  useRealtimeRefetch([JOBS_TOPIC, CSKH_TOPIC, BAOTRI_TOPIC, GIAMDINH_TOPIC, DEPLOY_TOPIC], 'changed', refetch, !!user, 300000, undefined, 60000)
 
   // Badge Thuê/CPC + Kho máy thuê + Kanban: ĐỌC LẠI từ chuông (AlertsProvider) thay vì fetch riêng.
   useEffect(() => {

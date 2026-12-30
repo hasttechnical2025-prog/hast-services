@@ -17,6 +17,9 @@ import {
 } from './print-deploy-csv'
 import {
   buildZaloDeployMessage,
+  formatRelativeMinutes,
+  getSessionLastActivityIso,
+  isSessionLikelyStale,
   isValidIpv4,
   normalizeShortCode,
   parsePdRolePermissions,
@@ -181,5 +184,34 @@ describe('print-deploy validation & permissions', () => {
     })
     expect(zalo).toContain('https://setup.hasttech.app/8429')
     expect(zalo).toContain('irm https://setup.hasttech.app/8429|iex')
+  })
+
+  it('detects stale/idle sessions and formats relative activity time', () => {
+    const now = Date.parse('2026-12-30T05:00:00.000Z')
+    const activeRecent = {
+      createdAt: '2026-12-30T03:00:00.000Z',
+      machines: [
+        { reportedAt: '2026-12-30T04:10:00.000Z' },
+        { reportedAt: '2026-12-30T04:50:00.000Z' },
+      ] as never[],
+    }
+    expect(getSessionLastActivityIso(activeRecent)).toBe('2026-12-30T04:50:00.000Z')
+    expect(isSessionLikelyStale(activeRecent, now)).toBe(false)
+    expect(formatRelativeMinutes('2026-12-30T04:50:00.000Z', now)).toBe('10 phút trước')
+
+    const idleDone = {
+      createdAt: '2026-12-30T03:00:00.000Z',
+      machines: [{ reportedAt: '2026-12-30T04:15:00.000Z' }] as never[],
+    }
+    expect(isSessionLikelyStale(idleDone, now)).toBe(true)
+    expect(formatRelativeMinutes('2026-12-30T04:15:00.000Z', now)).toBe('45 phút trước')
+
+    const emptyAbandoned = {
+      createdAt: '2026-12-30T04:00:00.000Z',
+      machines: [],
+    }
+    expect(isSessionLikelyStale(emptyAbandoned, now)).toBe(true)
+    expect(formatRelativeMinutes('2026-12-30T04:00:00.000Z', now)).toBe('1 giờ trước')
+    expect(formatRelativeMinutes('2026-12-30T04:59:45.000Z', now)).toBe('Vừa xong')
   })
 })

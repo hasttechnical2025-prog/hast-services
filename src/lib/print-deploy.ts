@@ -213,6 +213,7 @@ export interface PdMeData {
   permissions: PdPermMap
   rolePermissions?: PdRolePermissionConfig
   installHost: string
+  activeSessionCount?: number
 }
 
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
@@ -410,6 +411,53 @@ export function formatCountdown(expiresAt: string, nowMs = Date.now()): string {
   const m = Math.floor((totalSec % 3600) / 60)
   const s = totalSec % 60
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+/** Ngưỡng 30 phút im ắng để đánh dấu phiên có thể KTV đã triển khai xong nhưng quên đóng. */
+export const PD_IDLE_THRESHOLD_MS = 30 * 60 * 1000
+
+/** Mốc hoạt động cuối của phiên: thời điểm PC gần nhất báo cáo (hoặc thời điểm tạo nếu chưa có PC). */
+export function getSessionLastActivityIso(session: Pick<PdSessionView, 'createdAt' | 'machines'>): string {
+  let latestMs = new Date(session.createdAt).getTime()
+  let latestIso = session.createdAt
+  for (const m of session.machines) {
+    const ms = new Date(m.reportedAt).getTime()
+    if (!Number.isNaN(ms) && (Number.isNaN(latestMs) || ms > latestMs)) {
+      latestMs = ms
+      latestIso = m.reportedAt
+    }
+  }
+  return latestIso
+}
+
+export function getSessionIdleMs(
+  session: Pick<PdSessionView, 'createdAt' | 'machines'>,
+  nowMs = Date.now()
+): number {
+  const lastMs = new Date(getSessionLastActivityIso(session)).getTime()
+  if (Number.isNaN(lastMs)) return 0
+  return Math.max(0, nowMs - lastMs)
+}
+
+export function isSessionLikelyStale(
+  session: Pick<PdSessionView, 'createdAt' | 'machines'>,
+  nowMs = Date.now(),
+  thresholdMs = PD_IDLE_THRESHOLD_MS
+): boolean {
+  return getSessionIdleMs(session, nowMs) >= thresholdMs
+}
+
+export function formatRelativeMinutes(iso: string, nowMs = Date.now()): string {
+  const ms = new Date(iso).getTime()
+  if (Number.isNaN(ms)) return '—'
+  const diffMin = Math.max(0, Math.floor((nowMs - ms) / 60_000))
+  if (diffMin < 1) return 'Vừa xong'
+  if (diffMin < 60) return `${diffMin} phút trước`
+  const h = Math.floor(diffMin / 60)
+  const m = diffMin % 60
+  if (h < 24) return m > 0 ? `${h}g ${m}p trước` : `${h} giờ trước`
+  const d = Math.floor(h / 24)
+  return `${d} ngày trước`
 }
 
 /** Zalo message deliberately omits scanPass to keep credentials off chat history. */

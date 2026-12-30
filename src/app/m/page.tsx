@@ -15,7 +15,7 @@ import AdminMobileConsole from "@/components/AdminMobileConsole"
 import NghiPhepDuyet from "@/components/NghiPhepDuyet"
 import LamTiepBanner from "@/components/LamTiepBanner"
 import { useRealtimeRefetch } from "@/lib/useRealtime"
-import { LEAVE_TOPIC, LEAVE_EVENT } from "@/lib/realtime"
+import { LEAVE_TOPIC, LEAVE_EVENT, DEPLOY_TOPIC, DATA_EVENT } from "@/lib/realtime"
 import { fmtThoiLuong } from "@/lib/thoi-gian"
 import { thuVN, fmtNgayVN, khoangGio, type OtRow } from "@/lib/ot"
 import { phieuTaoChip, PHIEU_TAO_TONE } from "@/lib/phieu-tao"
@@ -44,6 +44,7 @@ export default function OfficeMobile() {
   const [leaveCount, setLeaveCount] = useState(0)
   const [canCounter, setCanCounter] = useState(false)
   const [canDeploy, setCanDeploy] = useState(false)
+  const [deployCount, setDeployCount] = useState(0)
   const [showSettings, setShowSettings] = useState(false)
   const [showAccount, setShowAccount] = useState(false)
   const [notif, setNotif] = useState<{ type: 'success' | 'error', msg: string } | null>(null)
@@ -92,25 +93,32 @@ export default function OfficeMobile() {
     try { const r = await fetch('/api/admin/nghi-phep?count=1'); const j = await r.json(); if (r.ok) setLeaveCount(j.count || 0) } catch { /* bỏ qua */ }
   }
   useEffect(() => { if (user && user.role !== 'admin') fetchLeaveCount() }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
+  const fetchDeployStatus = async () => {
+    try {
+      const r = await fetch('/api/deploy/me', { cache: 'no-store' })
+      if (!r.ok) { setCanDeploy(false); setDeployCount(0); return }
+      const j = await r.json()
+      const p = j?.data?.permissions
+      const ok = Boolean(p && (p.createSession || p.viewAllSessions || p.editMachineName || p.exportCsv || p.closeSession))
+      setCanDeploy(ok)
+      setDeployCount(ok ? (Number(j?.data?.activeSessionCount) || 0) : 0)
+    } catch {
+      setCanDeploy(false)
+      setDeployCount(0)
+    }
+  }
   useEffect(() => {
-    if (!user || user.role === 'admin') { setCanCounter(false); setCanDeploy(false); return }
+    if (!user || user.role === 'admin') { setCanCounter(false); setCanDeploy(false); setDeployCount(0); return }
     let cancelled = false
     fetch('/api/counter/me', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => { if (!cancelled) setCanCounter(Boolean(j?.data?.permissions?.viewCounters)) })
       .catch(() => { if (!cancelled) setCanCounter(false) })
-    fetch('/api/deploy/me', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        const p = j?.data?.permissions
-        if (!cancelled) {
-          setCanDeploy(Boolean(p && (p.createSession || p.viewAllSessions || p.editMachineName || p.exportCsv || p.closeSession)))
-        }
-      })
-      .catch(() => { if (!cancelled) setCanDeploy(false) })
+    void fetchDeployStatus()
     return () => { cancelled = true }
   }, [user])
   useRealtimeRefetch(LEAVE_TOPIC, LEAVE_EVENT, () => fetchLeaveCount(), Boolean(user && user.role !== 'admin'))
+  useRealtimeRefetch(DEPLOY_TOPIC, DATA_EVENT, () => fetchDeployStatus(), Boolean(user && user.role !== 'admin'))
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault(); setLoginLoading(true)
@@ -256,11 +264,16 @@ export default function OfficeMobile() {
               {canDeploy && (
                 <Link href="/deploy" className="w-full bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3 hover:bg-slate-50 transition text-left">
                   <Printer className="w-6 h-6 text-blue-600 shrink-0" />
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <div className="font-semibold text-slate-800 text-sm">Triển khai In &amp; Scan SMB</div>
                     <div className="text-xs text-slate-500">Tạo &amp; theo dõi phiên cài in/scan · xuất CSV</div>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-slate-300" />
+                  {deployCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold shrink-0">
+                      {deployCount} phiên
+                    </span>
+                  )}
+                  <ChevronRight className="w-5 h-5 text-slate-300 shrink-0" />
                 </Link>
               )}
             </div>
@@ -272,8 +285,8 @@ export default function OfficeMobile() {
         {([['viec', 'Việc hôm nay', CalendarCheck], ['giao', 'Giao việc', ClipboardList], ['them', 'Thêm', LayoutGrid]] as const).map(([k, label, Icon]) => (
           <button key={k} onClick={() => { setTab(k); if (k === 'them') setThemView('menu') }} className={`relative py-2.5 flex flex-col items-center gap-0.5 text-[11px] font-medium ${tab === k ? 'text-blue-600' : 'text-slate-400'}`}>
             <Icon className="w-5 h-5" />
-            {k === 'them' && leaveCount > 0 && (
-              <span className="absolute top-1 right-1/2 translate-x-4 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">{leaveCount}</span>
+            {k === 'them' && (leaveCount + deployCount) > 0 && (
+              <span className="absolute top-1 right-1/2 translate-x-4 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">{leaveCount + deployCount}</span>
             )}
             <span className="text-center leading-tight">{label}</span>
           </button>

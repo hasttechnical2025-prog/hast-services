@@ -308,6 +308,7 @@ export function PrintDeployView() {
             onSelectId={setSelectedId}
             installHost={me.installHost}
             permissions={perms}
+            canViewAll={isAdmin || Boolean(perms.viewAllSessions)}
             onRefresh={() => loadAll(true)}
             notify={notify}
           />

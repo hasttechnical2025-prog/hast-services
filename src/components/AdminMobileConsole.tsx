@@ -34,7 +34,8 @@ import AccountSettings from '@/components/AccountSettings'
 import AccountSheet from '@/components/AccountSheet'
 import NghiPhepDuyet from '@/components/NghiPhepDuyet'
 import { useRealtimeRefetch } from '@/lib/useRealtime'
-import { COUNTER_TOPIC, DATA_EVENT, JOBS_TOPIC, LEAVE_EVENT, LEAVE_TOPIC } from '@/lib/realtime'
+import { COUNTER_TOPIC, DATA_EVENT, DEPLOY_TOPIC, JOBS_TOPIC, LEAVE_EVENT, LEAVE_TOPIC } from '@/lib/realtime'
+import { isSessionLikelyStale, type PdSessionView } from '@/lib/print-deploy'
 import { splitAndGroupExpiringContracts } from '@/lib/hd-status'
 import { chotSoDate, counterStatus, defaultBillingMonthVN } from '@/lib/thue-cpc'
 import {
@@ -97,6 +98,7 @@ type RadarData = {
   crAgentsTotal: number
   crAgentsOnline: number
   crAlertsOpen: Array<{ id: string; type: string; customerName: string; model: string; message: string }>
+  pdSessions: PdSessionView[]
 }
 
 const EMPTY_RADAR: RadarData = {
@@ -117,6 +119,7 @@ const EMPTY_RADAR: RadarData = {
   crAgentsTotal: 0,
   crAgentsOnline: 0,
   crAlertsOpen: [],
+  pdSessions: [],
 }
 
 const getJson = async <T,>(url: string, fallback: T): Promise<T> => {
@@ -240,7 +243,7 @@ export default function AdminMobileConsole({
       const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10)
       const kq = encodeURIComponent('Chờ nhận,Đã nhận,Đang làm,Chưa hoàn thành')
 
-      const [cfgRes, leaveRes, pastRes, mucRes, tonRes, kanbanRes, khRes, chuaCumRes, crDashRes] =
+      const [cfgRes, leaveRes, pastRes, mucRes, tonRes, kanbanRes, khRes, chuaCumRes, crDashRes, pdRes] =
         await Promise.all([
           getJson<{ data?: Record<string, string> }>('/api/admin/cau-hinh', {}),
           getJson<{ pending?: Array<{ id: string; soct_users?: { full_name?: string } | null }> }>(
@@ -262,6 +265,7 @@ export default function AdminMobileConsole({
               alerts?: Array<{ id: string; type: string; customerName: string; model: string; message: string; resolved: boolean }>
             }
           }>('/api/counter/dashboard', {}),
+          getJson<{ data?: PdSessionView[] }>('/api/deploy/sessions', {}),
         ])
 
       const cfg = cfgRes.data || {}
@@ -334,6 +338,7 @@ export default function AdminMobileConsole({
         crAgentsTotal: activeCrAgents.length,
         crAgentsOnline: activeCrAgents.filter((a) => a.agentStatus === 'online').length,
         crAlertsOpen: openCrAlerts,
+        pdSessions: Array.isArray(pdRes.data) ? pdRes.data : [],
       })
     } finally {
       setRadarLoading(false)
@@ -412,12 +417,16 @@ export default function AdminMobileConsole({
 
   useRealtimeRefetch(LEAVE_TOPIC, LEAVE_EVENT, () => loadRadar(), true)
   useRealtimeRefetch(COUNTER_TOPIC, DATA_EVENT, () => loadRadar(), true)
+  useRealtimeRefetch(DEPLOY_TOPIC, DATA_EVENT, () => loadRadar(), true)
   useRealtimeRefetch(JOBS_TOPIC, 'changed', () => loadRadar(), tab === 'giamsat')
+
+  const pdStaleCount = radar.pdSessions.filter((s) => isSessionLikelyStale(s)).length
 
   // Đếm theo SỐ LOẠI CẢNH BÁO đang bật (gọn rõ ràng thay vì cộng dồn từng dòng thành 99+)
   const urgentCount =
     (radar.leavePending.length > 0 ? 1 : 0) +
     (radar.crAlertsOpen.length > 0 ? 1 : 0) +
+    (radar.pdSessions.length > 0 ? 1 : 0) +
     (radar.unfinishedPast.length > 0 ? 1 : 0) +
     (radar.mucSapHetCount > 0 || radar.tonThapItems.length > 0 ? 1 : 0) +
     (radar.kanban.col1 > 0 || radar.kanban.col2 > 0 ? 1 : 0)
@@ -893,6 +902,35 @@ export default function AdminMobileConsole({
                             {radar.crAlertsOpen.length}
                           </span>
                         </div>
+                      )}
+
+                      {radar.pdSessions.length > 0 && (
+                        <Link
+                          href="/deploy"
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 text-left"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-800">
+                              Phiên Triển khai In &amp; Scan đang mở
+                            </div>
+                            <div className="text-slate-500 truncate">
+                              {pdStaleCount > 0 ? `${pdStaleCount} phiên im ắng > 30p · ` : ''}
+                              {radar.pdSessions
+                                .slice(0, 2)
+                                .map((s) => `${s.createdByName} (#${s.shortCode}, ${s.machines.length} PC)`)
+                                .join(' · ')}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
+                              pdStaleCount > 0
+                                ? 'bg-amber-500 text-white'
+                                : 'bg-blue-100 text-blue-700'
+                            }`}
+                          >
+                            {radar.pdSessions.length} ›
+                          </span>
+                        </Link>
                       )}
 
                       {radar.unfinishedPast.length > 0 && (
@@ -1549,6 +1587,11 @@ export default function AdminMobileConsole({
                     className="w-full py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center justify-center gap-1.5"
                   >
                     <span>Mở Triển khai In &amp; Scan (/deploy)</span>
+                    {radar.pdSessions.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
+                        {radar.pdSessions.length}
+                      </span>
+                    )}
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
                 </div>

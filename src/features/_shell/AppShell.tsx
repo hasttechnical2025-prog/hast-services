@@ -38,9 +38,11 @@ function CountPill({ n }: { n: number }) {
   if (!n) return null
   return <span className="ml-auto inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white t3 font-bold shrink-0">{n}</span>
 }
-// Key badge của 1 mục con = "cha.con" (vd cong_viec.hoan_phieu). Bỏ trống nếu không có permSub.
+// Key badge của 1 mục con = "cha.con" (vd cong_viec.hoan_phieu), hoặc permParent nếu là công cụ top-level (vd print_deploy).
 function childBadgeKey(c: V2Child): string | null {
-  return c.permSub ? `${c.permParent}.${c.permSub}` : null
+  if (c.permSub) return `${c.permParent}.${c.permSub}`
+  if (c.permTopLevel) return c.permParent
+  return null
 }
 
 type Gate = { isAdmin: boolean; role: string; tabVisible: (p: string) => boolean; subVisible: (p: string, s: string) => boolean }
@@ -234,6 +236,7 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
                   >
                     <Ic className={cn('w-4 h-4 shrink-0', isExpanded ? 'text-blue-600' : 'text-slate-400')} />
                     <span className="flex-1 truncate">{p.label}</span>
+                    {!isExpanded && <CountPill n={parentSum} />}
                   </button>
                 ) : (
                   <Link
@@ -289,6 +292,7 @@ function Sidebar({ parent, child }: { parent?: string; child?: string }) {
                             )}
                           />
                           <span className="flex-1 truncate">{c.label}</span>
+                          <CountPill n={bk ? (counts[bk] || 0) : 0} />
                           <ExternalLink className={cn('w-3 h-3 shrink-0', c.tone === 'emerald' ? 'text-emerald-400' : c.tone === 'blue' ? 'text-blue-400' : 'text-slate-400')} />
                         </a>
                       )
