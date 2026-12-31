@@ -309,14 +309,14 @@ export default function AdminBatchScanQR() {
             <option value="">-- Chọn KTV đi bảo trì --</option>
             {(() => {
               const todayVN = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
-              const rank = (s: string) => (s === 'none' ? 0 : s === 'pending' ? 1 : 2)
+              const rank = (s: string) =>
+                s === 'none' ? 0 : s === 'pending' ? 1 : s === 'approved_half' ? 2 : 3
               return technicians
                 .filter((t) => t.is_active !== false)
                 .map((t) => ({ user: t, leave: evaluateKtvLeaveOnDate(leavesToday, todayVN, t.id) }))
-                .filter(({ leave }) => !leave.blocked)
                 .sort((a, b) => rank(a.leave.status) - rank(b.leave.status))
                 .map(({ user: t, leave }) => (
-                  <option key={t.id} value={t.id}>
+                  <option key={t.id} value={t.id} disabled={leave.blocked}>
                     {t.full_name}{leave.label ? ` (${leave.label})` : ''}
                   </option>
                 ))

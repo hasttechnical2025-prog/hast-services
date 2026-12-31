@@ -145,10 +145,6 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
         user: u,
         leave: evaluateKtvLeaveOnDate(leavesOnDate, form.ngay, u.id),
       }))
-      .filter(
-        ({ user: u, leave }) =>
-          !leave.blocked || u.id === form.ktv_id || u.id === form.ktv2_id
-      )
       .sort((a, b) => rank(a.leave.status) - rank(b.leave.status))
   }, [users, leavesOnDate, form.ngay, form.ktv_id, form.ktv2_id])
   const set = <K extends keyof JForm>(k: K, v: JForm[K]) => setForm(prev => ({ ...prev, [k]: v }))
@@ -542,7 +538,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
               <select className={inp} value={form.ktv_id} onChange={e => { const v = e.target.value; setForm(p => ({ ...p, ktv_id: v, ktv2_id: p.ktv2_id === v ? '' : p.ktv2_id })) }}>
                 <option value="">-- Chưa giao --</option>
                 {techOptions.map(({ user: u, leave }) => (
-                  <option key={u.id} value={u.id}>
+                  <option key={u.id} value={u.id} disabled={leave.blocked}>
                     {u.full_name}{u.is_active === false ? ' (Ngừng)' : ''}{leave.label ? ` (${leave.label})` : ''}
                   </option>
                 ))}
@@ -552,7 +548,7 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
               <select className={inp} value={form.ktv2_id} onChange={e => set('ktv2_id', e.target.value)}>
                 <option value="">— Không —</option>
                 {techOptions.filter(({ user: u }) => u.id !== form.ktv_id).map(({ user: u, leave }) => (
-                  <option key={u.id} value={u.id}>
+                  <option key={u.id} value={u.id} disabled={leave.blocked}>
                     {u.full_name}{u.is_active === false ? ' (Ngừng)' : ''}{leave.label ? ` (${leave.label})` : ''}
                   </option>
                 ))}

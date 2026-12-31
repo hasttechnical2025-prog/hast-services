@@ -848,11 +848,11 @@ function GiaoViecMobile({ customers, technicians, loaiOptions, notify }: {
   const [saving, setSaving] = useState(false)
 
   const ktvOptions = useMemo(() => {
-    const rank = (s: string) => (s === 'none' ? 0 : s === 'pending' ? 1 : 2)
+    const rank = (s: string) =>
+      s === 'none' ? 0 : s === 'pending' ? 1 : s === 'approved_half' ? 2 : 3
     return technicians
       .filter((t) => t.role === 'ktv' && t.is_active !== false)
       .map((t) => ({ user: t, leave: evaluateKtvLeaveOnDate(leavesToday, today, t.id) }))
-      .filter(({ leave }) => !leave.blocked)
       .sort((a, b) => rank(a.leave.status) - rank(b.leave.status))
   }, [technicians, leavesToday, today])
   const selected = customers.find(c => c.id === form.id_khach_hang)
@@ -938,7 +938,7 @@ function GiaoViecMobile({ customers, technicians, loaiOptions, notify }: {
           <select value={form.ktv_id} onChange={e => setForm({ ...form, ktv_id: e.target.value, ktv2_id: e.target.value === form.ktv2_id ? "" : form.ktv2_id })} className="w-full h-10 px-2 rounded-md border border-slate-200 text-sm bg-white outline-none">
             <option value="">— Chưa giao —</option>
             {ktvOptions.map(({ user: t, leave }) => (
-              <option key={t.id} value={t.id}>
+              <option key={t.id} value={t.id} disabled={leave.blocked}>
                 {t.full_name}{leave.label ? ` (${leave.label})` : ''}
               </option>
             ))}
@@ -949,7 +949,7 @@ function GiaoViecMobile({ customers, technicians, loaiOptions, notify }: {
           <select value={form.ktv2_id} onChange={e => setForm({ ...form, ktv2_id: e.target.value })} disabled={!form.ktv_id} className="w-full h-10 px-2 rounded-md border border-slate-200 text-sm bg-white outline-none disabled:bg-slate-100">
             <option value="">— Không —</option>
             {ktvOptions.filter(({ user: t }) => t.id !== form.ktv_id).map(({ user: t, leave }) => (
-              <option key={t.id} value={t.id}>
+              <option key={t.id} value={t.id} disabled={leave.blocked}>
                 {t.full_name}{leave.label ? ` (${leave.label})` : ''}
               </option>
             ))}
