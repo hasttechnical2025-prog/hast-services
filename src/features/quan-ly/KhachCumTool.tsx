@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { BoxLoading, usePaged, ListFrame, SearchInput, normVi } from '@/ui'
 import { isDirtyValue, normDirtyText } from '@/lib/dirty-state'
+import { validateVietnamMst } from '@/lib/invoice-math'
 import type { CustomerItem } from './CustomerListTool'
 
 type MinvoiceField = 'ten' | 'dia_chi' | 'email' | 'mst' | 'qhns'
@@ -667,7 +668,21 @@ export function KhachCumTool({
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-600">Mã số thuế</label>
-                  <Input placeholder="MST" className="bg-white h-9 font-mono" value={newMst} onChange={e => setNewMst(e.target.value)} />
+                  {(() => {
+                    const mc = validateVietnamMst(newMst)
+                    return (
+                      <>
+                        <Input
+                          placeholder="10 số / 10-3 số"
+                          className={`bg-white h-9 font-mono ${!mc.ok ? 'border-rose-400 focus:ring-rose-300' : mc.warning ? 'border-amber-400 focus:ring-amber-300' : ''}`}
+                          value={newMst}
+                          onChange={e => setNewMst(e.target.value)}
+                        />
+                        {!mc.ok && mc.error && <p className="text-[11px] text-rose-600 leading-snug">{mc.error}</p>}
+                        {mc.ok && mc.warning && <p className="text-[11px] text-amber-700 leading-snug">{mc.warning}</p>}
+                      </>
+                    )
+                  })()}
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-600" title="Mã đơn vị quan hệ ngân sách (chỉ đơn vị hưởng ngân sách NN)">Mã QHNS</label>
@@ -719,7 +734,21 @@ export function KhachCumTool({
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600">Mã số thuế</label>
-                    <Input className="bg-white h-9 font-mono" value={edMst} onChange={e => setEdMst(e.target.value)} />
+                    {(() => {
+                      const mc = validateVietnamMst(edMst)
+                      return (
+                        <>
+                          <Input
+                            placeholder="10 số / 10-3 số"
+                            className={`bg-white h-9 font-mono ${!mc.ok ? 'border-rose-400 focus:ring-rose-300' : mc.warning ? 'border-amber-400 focus:ring-amber-300' : ''}`}
+                            value={edMst}
+                            onChange={e => setEdMst(e.target.value)}
+                          />
+                          {!mc.ok && mc.error && <p className="text-[11px] text-rose-600 leading-snug">{mc.error}</p>}
+                          {mc.ok && mc.warning && <p className="text-[11px] text-amber-700 leading-snug">{mc.warning}</p>}
+                        </>
+                      )
+                    })()}
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-600" title="Mã đơn vị quan hệ ngân sách (chỉ đơn vị hưởng ngân sách NN)">Mã QHNS</label>

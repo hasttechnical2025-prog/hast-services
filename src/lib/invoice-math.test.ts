@@ -6,6 +6,7 @@ import {
   calcInvoiceTotals,
   solveUnitPriceFromAfterVat,
   checkInvoicePreflight,
+  validateVietnamMst,
 } from './invoice-math'
 
 describe('aggVatTu', () => {
@@ -156,10 +157,46 @@ describe('checkInvoicePreflight', () => {
 
   it('cho qua sạch sẽ khi đầy đủ thông tin', () => {
     const r = checkInvoicePreflight({
-      buyer: { ten: 'Công ty ABC', mst: '0108234567', dia_chi: 'Hà Nội' },
+      buyer: { ten: 'Công ty ABC', mst: '0100233103', dia_chi: 'Hà Nội' },
       items: [{ ten_hang: 'Mực TN514K', so_luong: 2, don_gia: 1388888.89, vat: 8 }],
     })
     expect(r.blocked).toBe(false)
     expect(r.issues).toHaveLength(0)
+  })
+
+  it('validateVietnamMst & preflight: chặn MST thiếu/thừa/sai định dạng, cảnh báo checksum, cho qua 10 số / 10-3 số / 12 số CCCD / trống', () => {
+    // 10 chữ số chuẩn (CTCP Siêu Thanh Hà Nội)
+    expect(validateVietnamMst('0100233103')).toEqual({ ok: true, kind: 'enterprise_10', checksumOk: true })
+    // 13 chữ số chi nhánh có dấu -
+    expect(validateVietnamMst('0100233103-001')).toEqual({ ok: true, kind: 'branch_13', checksumOk: true })
+    // 12 chữ số CCCD cá nhân (TT 86/2024)
+    expect(validateVietnamMst('001090012345')).toEqual({ ok: true, kind: 'personal_cccd_12', checksumOk: true })
+    // Trống -> không chặn
+    expect(validateVietnamMst('')).toEqual({ ok: true, kind: 'empty', checksumOk: true })
+
+    // Thiếu số (9 số) -> CHẶN CỨNG
+    const shortRes = checkInvoicePreflight({
+      buyer: { ten: 'Công ty ABC', mst: '010023310', dia_chi: 'Hà Nội' },
+      items: [{ ten_hang: 'Mực', so_luong: 1, don_gia: 100000, vat: 8 }],
+    })
+    expect(shortRes.blocked).toBe(true)
+    expect(shortRes.errors.map(e => e.code)).toContain('invalid_mst')
+
+    // 13 số liền thiếu dấu gạch ngang -> CHẶN CỨNG kèm gợi ý định dạng
+    const noDash = validateVietnamMst('0100233103001')
+    expect(noDash.ok).toBe(false)
+    expect(noDash.error).toContain('0100233103-001')
+
+    // Chứa chữ cái / khoảng trắng -> CHẶN CỨNG
+    expect(validateVietnamMst('0100 233103').ok).toBe(false)
+    expect(validateVietnamMst('010023310A').ok).toBe(false)
+
+    // Đủ 10 số nhưng gõ nhầm 1 số (sai chữ số kiểm tra) -> cảnh báo warning, không chặn cứng
+    const badChk = checkInvoicePreflight({
+      buyer: { ten: 'Công ty ABC', mst: '0100233104', dia_chi: 'Hà Nội' },
+      items: [{ ten_hang: 'Mực', so_luong: 1, don_gia: 100000, vat: 8 }],
+    })
+    expect(badChk.blocked).toBe(false)
+    expect(badChk.warnings.map(w => w.code)).toContain('mst_checksum')
   })
 })

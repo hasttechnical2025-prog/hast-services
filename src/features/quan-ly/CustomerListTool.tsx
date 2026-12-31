@@ -11,6 +11,7 @@ import { hdbtStatus, hdExpiryBucket } from '@/lib/hd-status'
 import { LOAI_HD_BAO_TRI, fmtThang, moTaLichBaoTri, todayIsoVN } from '@/lib/bao-tri'
 import { usePaged, ListFrame, SearchInput, fmtDate, normVi, useDirtyState } from '@/ui'
 import { normDirtyText } from '@/lib/dirty-state'
+import { validateVietnamMst } from '@/lib/invoice-math'
 
 export interface CustomerClusterRef {
   ten_khach_hang?: string | null
@@ -648,7 +649,21 @@ export function CustomerListTool({
                     <>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-slate-600">Mã số thuế <span className="font-normal text-slate-400">(hóa đơn)</span></label>
-                        <Input value={editing.ma_so_thue || ''} onChange={(e) => setEditing({ ...editing, ma_so_thue: e.target.value })} placeholder="MST của điểm máy này" className="bg-white font-mono h-9" />
+                        {(() => {
+                          const mc = validateVietnamMst(editing.ma_so_thue)
+                          return (
+                            <>
+                              <Input
+                                value={editing.ma_so_thue || ''}
+                                onChange={(e) => setEditing({ ...editing, ma_so_thue: e.target.value })}
+                                placeholder="10 số / 10-3 số"
+                                className={`bg-white font-mono h-9 ${!mc.ok ? 'border-rose-400 focus:ring-rose-300' : mc.warning ? 'border-amber-400 focus:ring-amber-300' : ''}`}
+                              />
+                              {!mc.ok && mc.error && <p className="text-[11px] text-rose-600 leading-snug">{mc.error}</p>}
+                              {mc.ok && mc.warning && <p className="text-[11px] text-amber-700 leading-snug">{mc.warning}</p>}
+                            </>
+                          )
+                        })()}
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold text-slate-600">Email nhận HĐ</label>

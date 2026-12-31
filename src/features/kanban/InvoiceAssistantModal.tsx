@@ -269,6 +269,9 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
     allMienPhi,
   })
 
+  const mstErr = preflight.errors.find(e => e.code === 'invalid_mst')
+  const mstWarn = preflight.warnings.find(w => w.code === 'mst_checksum')
+
   const switchAfterMode = (mode: AfterVatMode) => {
     setAfterVatMode(mode)
     setDraftRows(prev =>
@@ -562,8 +565,16 @@ export default function InvoiceAssistantModal(props: InvoiceAssistantModalProps)
             </div>
             <div>
               <div className="t3 font-bold text-slate-400 uppercase">Mã số thuế</div>
-              <div className="font-mono font-semibold text-slate-800 mt-0.5">
-                {buyer.mst ? buyer.mst : <span className="text-slate-400 italic font-sans font-normal">Chưa khai báo MST</span>}
+              <div className={`font-mono font-semibold mt-0.5 ${mstErr ? 'text-rose-600' : mstWarn ? 'text-amber-700' : 'text-slate-800'}`}>
+                {buyer.mst ? (
+                  <span className="inline-flex items-center gap-1 flex-wrap">
+                    <span>{buyer.mst}</span>
+                    {mstErr && <span className="font-sans text-[11px] font-bold text-rose-600">⚠ Sai định dạng MST</span>}
+                    {!mstErr && mstWarn && <span className="font-sans text-[11px] font-semibold text-amber-700">⚠ Kiểm tra lại số</span>}
+                  </span>
+                ) : (
+                  <span className="text-slate-400 italic font-sans font-normal">Chưa khai báo MST</span>
+                )}
               </div>
             </div>
             <div>

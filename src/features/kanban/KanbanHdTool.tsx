@@ -10,6 +10,7 @@ import {
   tenHangKeToan,
   calcInvoiceTotals,
   checkInvoicePreflight,
+  validateVietnamMst,
   type AggVatTuRow,
 } from "@/lib/invoice-math"
 import { currentYmVN, todayIsoVN } from "@/lib/bao-tri"
@@ -2593,14 +2594,18 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
         const canhBao = kdItems.reduce((n, it) => n + ((Number(it.don_gia) || 0) === 0 || !String(it.dvt || '').trim() || (Number(it.so_luong) || 0) === 0 ? 1 : 0), 0)
         const vatRates = [...new Set(kdItems.filter(it => (Number(it.don_gia) || 0) > 0).map(it => Number(it.vat) || 0))]
         const multiVat = vatRates.length > 1
+        const mstCheck = validateVietnamMst(t.ma_so_thue)
+        const kdBlocked = multiVat || !mstCheck.ok
         const lt = Number(t.lam_tron) || 0
         const tong = calcInvoiceTotals(kdItems, lt).tong
         return (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
-              <div className="p-4 bg-amber-50 border-b border-amber-200">
-                <h3 className="text-base font-semibold text-amber-800 flex items-center gap-2"><AlertCircle className="w-5 h-5" /> Kiểm tra trước khi bàn giao kế toán (lệnh KD)</h3>
-                <p className="text-xs text-amber-700 mt-1">Soi kỹ <b>Tên hàng · SL · ĐVT · MST/địa chỉ khách</b> như trên hóa đơn dưới đây. Sau khi bàn giao sẽ <b>KHÓA sửa</b> — kế toán lên hóa đơn ngay.{t.so_lenh ? ` · Lệnh: ${t.so_lenh}` : ''}</p>
+              <div className={`p-4 border-b ${kdBlocked ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'}`}>
+                <h3 className={`text-base font-semibold flex items-center gap-2 ${kdBlocked ? 'text-rose-800' : 'text-amber-800'}`}><AlertCircle className="w-5 h-5" /> {kdBlocked ? 'Chưa thể bàn giao (lệnh KD) — kiểm tra lỗi bên dưới' : 'Kiểm tra trước khi bàn giao kế toán (lệnh KD)'}</h3>
+                <p className={`text-xs mt-1 ${kdBlocked ? 'text-rose-700' : 'text-amber-700'}`}>Soi kỹ <b>Tên hàng · SL · ĐVT · MST/địa chỉ khách</b> như trên hóa đơn dưới đây. Sau khi bàn giao sẽ <b>KHÓA sửa</b> — kế toán lên hóa đơn ngay.{t.so_lenh ? ` · Lệnh: ${t.so_lenh}` : ''}</p>
+                {!mstCheck.ok && mstCheck.error && <p className="text-xs font-semibold text-rose-700 mt-1">✕ {mstCheck.error}</p>}
+                {mstCheck.ok && mstCheck.warning && <p className="text-xs font-semibold text-amber-800 mt-1">⚠ {mstCheck.warning}</p>}
                 {canhBao > 0 && <p className="text-xs font-semibold text-rose-600 mt-1">⚠ {canhBao} dòng cần xem lại (tô đỏ bên dưới): giá 0đ / ĐVT trống / SL 0.</p>}
                 {multiVat && <p className="text-xs font-semibold text-rose-600 mt-1">⚠ Lô có nhiều thuế suất ({vatRates.map(v => v + '%').join(', ')}) — 1 hóa đơn chỉ 1 thuế suất, phải TÁCH hóa đơn riêng.</p>}
               </div>
@@ -2621,7 +2626,7 @@ export default function KanbanHdTool({ role = 'staff', currentUserId, showNotifi
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={() => setKdReview(null)} className="h-9 text-xs">Hủy</Button>
                   <Button variant="outline" onClick={() => { setKdReview(null); setKdActive(t) }} className="h-9 text-xs">Mở chi tiết lệnh</Button>
-                  <Button onClick={() => { const fn = kdReview.onConfirm; setKdReview(null); fn() }} className="h-9 text-xs bg-blue-600 hover:bg-blue-700 text-white">Bàn giao kế toán →</Button>
+                  <Button disabled={kdBlocked} onClick={() => { if (kdBlocked) return; const fn = kdReview.onConfirm; setKdReview(null); fn() }} className="h-9 text-xs bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white">Bàn giao kế toán →</Button>
                 </div>
               </div>
             </div>

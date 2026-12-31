@@ -214,10 +214,109 @@ export function solveUnitPriceFromAfterVat(
   }
 }
 
+export type MstCheckResult = {
+  ok: boolean
+  kind: 'empty' | 'enterprise_10' | 'branch_13' | 'personal_cccd_12' | 'invalid'
+  checksumOk: boolean
+  error?: string
+  warning?: string
+}
+
+const VN_MST_WEIGHTS = [31, 29, 23, 19, 17, 13, 7, 5, 3]
+
+function verifyVnMst10Checksum(digits10: string): boolean {
+  let sum = 0
+  for (let i = 0; i < 9; i++) {
+    sum += Number(digits10[i]) * VN_MST_WEIGHTS[i]
+  }
+  const expected = 10 - (sum % 11)
+  return expected === Number(digits10[9])
+}
+
+/**
+ * Kiểm tra Mã số thuế Việt Nam (Thông tư 105/2020/TT-BTC & Thông tư 86/2024/TT-BTC):
+ * - Rỗng -> hợp lệ (không chặn cơ quan nhà nước / công an / cá nhân không có MST).
+ * - Đã nhập -> phải khớp 1 trong 3 chuẩn:
+ *   1) 10 chữ số (Doanh nghiệp / Tổ chức độc lập)
+ *   2) 10 chữ số + "-" + 3 chữ số (Chi nhánh / Đơn vị phụ thuộc, VD: 0100233103-001)
+ *   3) 12 chữ số (Cá nhân / Hộ kinh doanh dùng CCCD theo TT 86/2024)
+ * - Với MST 10 số (và phần đầu MST 10-3 số), kiểm tra thêm chữ số kiểm tra thứ 10 (warning, không chặn cứng).
+ */
+export function validateVietnamMst(raw?: string | null): MstCheckResult {
+  const s = String(raw || '').trim()
+  if (!s) return { ok: true, kind: 'empty', checksumOk: true }
+
+  if (/^\d{10}$/.test(s)) {
+    const checksumOk = verifyVnMst10Checksum(s)
+    return {
+      ok: true,
+      kind: 'enterprise_10',
+      checksumOk,
+      ...(checksumOk
+        ? {}
+        : {
+            warning: `Mã số thuế "${s}" không khớp chữ số kiểm tra chuẩn Tổng cục Thuế — rà lại xem có gõ nhầm số không.`,
+          }),
+    }
+  }
+
+  const branchMatch = /^(\d{10})-(\d{3})$/.exec(s)
+  if (branchMatch) {
+    const base10 = branchMatch[1]
+    const suffix3 = branchMatch[2]
+    const checksumOk = verifyVnMst10Checksum(base10) && suffix3 !== '000'
+    return {
+      ok: true,
+      kind: 'branch_13',
+      checksumOk,
+      ...(checksumOk
+        ? {}
+        : {
+            warning:
+              suffix3 === '000'
+                ? `Mã số thuế chi nhánh "${s}" có mã đuôi -000 bất thường — rà lại MST chi nhánh.`
+                : `Mã số thuế chi nhánh "${s}" không khớp chữ số kiểm tra chuẩn Tổng cục Thuế — rà lại xem có gõ nhầm số không.`,
+          }),
+    }
+  }
+
+  if (/^\d{12}$/.test(s)) {
+    return { ok: true, kind: 'personal_cccd_12', checksumOk: true }
+  }
+
+  if (/^\d{13}$/.test(s)) {
+    return {
+      ok: false,
+      kind: 'invalid',
+      checksumOk: false,
+      error: `Mã số thuế "${s}" gồm 13 chữ số liền nhau — MST chi nhánh cần có dấu gạch ngang dạng XXXXXXXXXX-XXX (VD: ${s.slice(0, 10)}-${s.slice(10)}).`,
+    }
+  }
+
+  if (/[^0-9-]/.test(s)) {
+    return {
+      ok: false,
+      kind: 'invalid',
+      checksumOk: false,
+      error: `Mã số thuế "${s}" chứa ký tự hoặc khoảng trắng không hợp lệ — chỉ được gồm chữ số (và dấu "-" cho MST chi nhánh 10-3 số).`,
+    }
+  }
+
+  const digitCount = s.replace(/\D/g, '').length
+  return {
+    ok: false,
+    kind: 'invalid',
+    checksumOk: false,
+    error: `Mã số thuế "${s}" đang có ${digitCount} chữ số — MST Việt Nam phải gồm 10 số, 10 số-3 số chi nhánh (VD: 0100233103-001) hoặc 12 số CCCD.`,
+  }
+}
+
 export type PreflightIssue = {
   code:
     | 'missing_name'
     | 'missing_address'
+    | 'invalid_mst'
+    | 'mst_checksum'
     | 'no_items'
     | 'multi_vat'
     | 'missing_item_name'
@@ -262,6 +361,21 @@ export function checkInvoicePreflight(params: {
       code: 'missing_address',
       severity: 'error',
       message: 'Thiếu Địa chỉ xuất hóa đơn — cập nhật thông tin khách hàng trước khi bàn giao.',
+    })
+  }
+
+  const mstCheck = validateVietnamMst(params.buyer.mst)
+  if (!mstCheck.ok && mstCheck.error) {
+    issues.push({
+      code: 'invalid_mst',
+      severity: 'error',
+      message: `${mstCheck.error} Cập nhật lại ở Khách cụm / Khách hàng trước khi bàn giao.`,
+    })
+  } else if (mstCheck.warning) {
+    issues.push({
+      code: 'mst_checksum',
+      severity: 'warning',
+      message: mstCheck.warning,
     })
   }
 
