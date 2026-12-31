@@ -93,6 +93,7 @@ type AuditRow = {
 type RadarData = {
   maintLocked: boolean
   leavePending: Array<{ id: string; soct_users?: { full_name?: string } | null }>
+  leaveToday: Array<{ id: string; buoi?: string; trang_thai?: string; soct_users?: { full_name?: string } | null }>
   unfinishedPast: Array<{ id: string; ngay: string; ma_may?: string; soct_khach_hang?: { ten_khach_hang?: string } | null }>
   mucSapHetCount: number
   tonThapItems: Array<{ ma_hang: string; ten_hang?: string; ton_kho?: number | string }>
@@ -114,6 +115,7 @@ type RadarData = {
 const EMPTY_RADAR: RadarData = {
   maintLocked: false,
   leavePending: [],
+  leaveToday: [],
   unfinishedPast: [],
   mucSapHetCount: 0,
   tonThapItems: [],
@@ -263,10 +265,10 @@ export default function AdminMobileConsole({
       const [cfgRes, leaveRes, pastRes, mucRes, tonRes, kanbanRes, khRes, chuaCumRes, crDashRes, pdRes] =
         await Promise.all([
           getJson<{ data?: Record<string, string> }>('/api/admin/cau-hinh', {}),
-          getJson<{ pending?: Array<{ id: string; soct_users?: { full_name?: string } | null }> }>(
-            '/api/admin/nghi-phep?bell=1',
-            {}
-          ),
+          getJson<{
+            today?: RadarData['leaveToday']
+            pending?: RadarData['leavePending']
+          }>('/api/admin/nghi-phep?bell=1', {}),
           getJson<{ data?: RadarData['unfinishedPast'] }>(
             `/api/admin/cong-viec?denNgay=${yesterday}&ket_qua=${kq}&compact=1&light=1`,
             {}
@@ -329,11 +331,13 @@ export default function AdminMobileConsole({
       )
       const openCrAlerts = (crDashRes.data?.alerts || []).filter((a) => !a.resolved)
       const leavePending = leaveRes.pending || []
+      const leaveToday = leaveRes.today || []
 
       setLeaveCount(leavePending.length)
       setRadar({
         maintLocked: cfg.bao_tri === '1',
         leavePending,
+        leaveToday,
         unfinishedPast: pastRes.data || [],
         mucSapHetCount: (mucRes.data || []).filter((r) => !r.trang_thai || r.trang_thai === 'canh_bao').length,
         tonThapItems: tonRes.items || [],
@@ -463,6 +467,7 @@ export default function AdminMobileConsole({
     (radar.mucSapHetCount > 0 || radar.tonThapItems.length > 0 ? 1 : 0) +
     (radar.kanban.col1 > 0 || radar.kanban.col2 > 0 ? 1 : 0)
   const scheduleCount =
+    (radar.leaveToday.length > 0 ? 1 : 0) +
     (radar.hdbtExpiringCount > 0 ? 1 : 0) +
     (radar.thueExpiringCount > 0 ? 1 : 0) +
     (radar.counterDueCount > 0 ? 1 : 0)
@@ -1074,10 +1079,29 @@ export default function AdminMobileConsole({
 
                   {scheduleCount === 0 ? (
                     <div className="px-3.5 py-3 text-xs text-slate-400">
-                      Chưa có hợp đồng sắp hết hạn hoặc máy đến kỳ chốt số.
+                      Hôm nay chưa có ai nghỉ phép, chưa có hợp đồng sắp hết hạn hoặc máy đến kỳ chốt số.
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-100 text-xs">
+                      {radar.leaveToday.length > 0 && (
+                        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-medium text-slate-800">Nghỉ hôm nay</div>
+                            <div className="text-slate-500 truncate">
+                              {radar.leaveToday
+                                .map((d) => {
+                                  const name = d.soct_users?.full_name || '—'
+                                  const b = d.buoi === 'sang' ? ' (Sáng)' : d.buoi === 'chieu' ? ' (Chiều)' : ''
+                                  return `${name}${b}`
+                                })
+                                .join(', ')}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[11px] font-medium shrink-0">
+                            {`${radar.leaveToday.length} người`}
+                          </span>
+                        </div>
+                      )}
                       {radar.hdbtExpiringCount > 0 && (
                         <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
                           <div className="min-w-0">

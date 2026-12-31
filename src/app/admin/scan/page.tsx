@@ -5,6 +5,7 @@ import { Clipboard, QrCode, Trash2, ArrowLeft, RefreshCw, Send, XCircle } from "
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Html5QrcodeScanner, Html5QrcodeScanType } from "html5-qrcode"
+import { evaluateKtvLeaveOnDate, type KtvLeaveLite } from "@/lib/nghi-phep"
 
 type Customer = {
   id: string
@@ -25,6 +26,7 @@ export default function AdminBatchScanQR() {
   const [notification, setNotification] = useState<{ type: 'success' | 'error', message: string } | null>(null)
 
   const [technicians, setTechnicians] = useState<any[]>([])
+  const [leavesToday, setLeavesToday] = useState<KtvLeaveLite[]>([])
   const [selectedKtvId, setSelectedKtvId] = useState<string>("")
 
   // Danh sách các mã máy đã quét (mỗi mã tra SỐNG trên server, không so với snapshot cũ).
@@ -66,11 +68,19 @@ export default function AdminBatchScanQR() {
 
   const fetchInitialData = async () => {
     try {
-      // Chỉ cần danh sách KTV; mã máy được tra SỐNG khi quét (không tải trước danh sách khách -> không lệch).
-      const usersRes = await fetch('/api/admin/users?ktv=true')
+      const todayVN = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
+      // Chỉ cần danh sách KTV + lịch nghỉ hôm nay; mã máy được tra SỐNG khi quét.
+      const [usersRes, leavesRes] = await Promise.all([
+        fetch('/api/admin/users?ktv=true'),
+        fetch(`/api/admin/nghi-phep?ngay=${encodeURIComponent(todayVN)}`, { cache: 'no-store' }),
+      ])
       if (usersRes.ok) {
         const u = await usersRes.json()
         setTechnicians(u.data || [])
+      }
+      if (leavesRes.ok) {
+        const l = await leavesRes.json()
+        setLeavesToday(Array.isArray(l?.data) ? l.data : [])
       }
     } catch {
       showNotification('error', "Không tải được dữ liệu hệ thống")
@@ -297,9 +307,20 @@ export default function AdminBatchScanQR() {
             onChange={(e) => setSelectedKtvId(e.target.value)}
           >
             <option value="">-- Chọn KTV đi bảo trì --</option>
-            {technicians.map(t => (
-              <option key={t.id} value={t.id}>{t.full_name}</option>
-            ))}
+            {(() => {
+              const todayVN = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
+              const rank = (s: string) => (s === 'none' ? 0 : s === 'pending' ? 1 : 2)
+              return technicians
+                .filter((t) => t.is_active !== false)
+                .map((t) => ({ user: t, leave: evaluateKtvLeaveOnDate(leavesToday, todayVN, t.id) }))
+                .filter(({ leave }) => !leave.blocked)
+                .sort((a, b) => rank(a.leave.status) - rank(b.leave.status))
+                .map(({ user: t, leave }) => (
+                  <option key={t.id} value={t.id}>
+                    {t.full_name}{leave.label ? ` (${leave.label})` : ''}
+                  </option>
+                ))
+            })()}
           </select>
         </div>
 

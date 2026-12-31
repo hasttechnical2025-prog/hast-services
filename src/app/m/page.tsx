@@ -18,6 +18,7 @@ import { useRealtimeRefetch } from "@/lib/useRealtime"
 import { LEAVE_TOPIC, LEAVE_EVENT, DEPLOY_TOPIC, DATA_EVENT } from "@/lib/realtime"
 import { fmtThoiLuong } from "@/lib/thoi-gian"
 import { thuVN, fmtNgayVN, khoangGio, type OtRow } from "@/lib/ot"
+import { evaluateKtvLeaveOnDate, type KtvLeaveLite } from "@/lib/nghi-phep"
 import { phieuTaoChip, PHIEU_TAO_TONE } from "@/lib/phieu-tao"
 import { haptic } from "@/lib/haptic"
 import type { Job } from "@/features/giao-viec/types"
@@ -822,9 +823,19 @@ function JobEditSheet({ job, customers, technicians, loaiOptions, notify, onClos
 function GiaoViecMobile({ customers, technicians, loaiOptions, notify }: {
   customers: SharedCustomer[], technicians: SharedUser[], loaiOptions: string[], notify: (t: 'success' | 'error', m: string) => void
 }) {
-  const today = new Date().toISOString().split('T')[0]
+  const today = new Date(Date.now() + 7 * 3600 * 1000).toISOString().split('T')[0]
   const emptyForm = () => ({ ma_may: "", id_khach_hang: "", loai_cong_viec: loaiOptions[0] || '', ktv_id: "", ktv2_id: "", ghi_chu: "" })
   const [form, setForm] = useState(emptyForm())
+  const [leavesToday, setLeavesToday] = useState<KtvLeaveLite[]>([])
+
+  useEffect(() => {
+    let alive = true
+    fetch(`/api/admin/nghi-phep?ngay=${encodeURIComponent(today)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j) => { if (alive) setLeavesToday(Array.isArray(j?.data) ? j.data : []) })
+      .catch(() => { if (alive) setLeavesToday([]) })
+    return () => { alive = false }
+  }, [today])
 
   // Danh mục nạp xong: nếu loại việc đang chọn không còn trong danh sách -> nhảy về lựa chọn đầu.
   // Tránh <select> hiển thị option đầu nhưng state giữ giá trị cũ -> lưu sai loại việc.
@@ -836,7 +847,14 @@ function GiaoViecMobile({ customers, technicians, loaiOptions, notify }: {
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  const ktvs = technicians.filter(t => t.role === 'ktv')
+  const ktvOptions = useMemo(() => {
+    const rank = (s: string) => (s === 'none' ? 0 : s === 'pending' ? 1 : 2)
+    return technicians
+      .filter((t) => t.role === 'ktv' && t.is_active !== false)
+      .map((t) => ({ user: t, leave: evaluateKtvLeaveOnDate(leavesToday, today, t.id) }))
+      .filter(({ leave }) => !leave.blocked)
+      .sort((a, b) => rank(a.leave.status) - rank(b.leave.status))
+  }, [technicians, leavesToday, today])
   const selected = customers.find(c => c.id === form.id_khach_hang)
   const qq = q.trim().toLowerCase()
   const results = (qq
@@ -919,14 +937,22 @@ function GiaoViecMobile({ customers, technicians, loaiOptions, notify }: {
           <label className="text-xs font-semibold text-slate-600">KTV chính</label>
           <select value={form.ktv_id} onChange={e => setForm({ ...form, ktv_id: e.target.value, ktv2_id: e.target.value === form.ktv2_id ? "" : form.ktv2_id })} className="w-full h-10 px-2 rounded-md border border-slate-200 text-sm bg-white outline-none">
             <option value="">— Chưa giao —</option>
-            {ktvs.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}
+            {ktvOptions.map(({ user: t, leave }) => (
+              <option key={t.id} value={t.id}>
+                {t.full_name}{leave.label ? ` (${leave.label})` : ''}
+              </option>
+            ))}
           </select>
         </div>
         <div className="space-y-1">
           <label className="text-xs font-semibold text-slate-600">KTV kèm</label>
           <select value={form.ktv2_id} onChange={e => setForm({ ...form, ktv2_id: e.target.value })} disabled={!form.ktv_id} className="w-full h-10 px-2 rounded-md border border-slate-200 text-sm bg-white outline-none disabled:bg-slate-100">
             <option value="">— Không —</option>
-            {ktvs.filter(t => t.id !== form.ktv_id).map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}
+            {ktvOptions.filter(({ user: t }) => t.id !== form.ktv_id).map(({ user: t, leave }) => (
+              <option key={t.id} value={t.id}>
+                {t.full_name}{leave.label ? ` (${leave.label})` : ''}
+              </option>
+            ))}
           </select>
         </div>
       </div>

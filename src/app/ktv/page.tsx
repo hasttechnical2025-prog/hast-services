@@ -18,6 +18,8 @@ import { initClockOffset, startQueueSync, enqueueStatus, nowISO, onPendingChange
 import { haptic } from "@/lib/haptic"
 import { phutGiua, lamTronPhut, fmtThoiLuong } from "@/lib/thoi-gian"
 import { useRealtimeRefetch } from "@/lib/useRealtime"
+import { LEAVE_TOPIC, LEAVE_EVENT } from "@/lib/realtime"
+import { isKtvBlockedOnDate, type KtvLeaveLite } from "@/lib/nghi-phep"
 
 // Kênh realtime: đồng bộ với lib/realtime.ts (server phát broadcast sau mỗi thay đổi việc)
 const JOBS_TOPIC = "soct_jobs"
@@ -118,10 +120,12 @@ export default function KtvMobileWeb() {
   const [chuaHtTarget, setChuaHtTarget] = useState<{ jobId: string, phut: string, ngay_hen: string } | null>(null)
   const [pendingSync, setPendingSync] = useState(0)
   const [claimConfirm, setClaimConfirm] = useState<Job | null>(null)
-  // Chuyển việc KTV→KTV (lời mời): picker chọn người nhận + danh sách đồng nghiệp
+  // Chuyển việc KTV→KTV (lời mời): picker chọn người nhận + danh sách đồng nghiệp (theo ngày của phiếu)
   const [transferTarget, setTransferTarget] = useState<Job | null>(null)
-  const [colleagues, setColleagues] = useState<{ id: string; full_name: string; nghi?: boolean; buoi?: string }[]>([])
+  const [colleagues, setColleagues] = useState<{ id: string; full_name: string; nghi?: boolean; blocked?: boolean; buoi?: string; leaveLabel?: string; leaveStatus?: string }[]>([])
+  const [colleaguesLoading, setColleaguesLoading] = useState(false)
   const [transferring, setTransferring] = useState(false)
+  const [myLeaves, setMyLeaves] = useState<KtvLeaveLite[]>([])
   const [releaseReason, setReleaseReason] = useState("")
   const [releasing, setReleasing] = useState(false)
 
@@ -231,6 +235,17 @@ export default function KtvMobileWeb() {
     }
   }, [])
 
+  const fetchMyLeaves = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ktv/nghi-phep', { cache: 'no-store' })
+      if (!res.ok) return
+      const json = await res.json()
+      setMyLeaves(Array.isArray(json?.data) ? json.data : [])
+    } catch { /* bỏ qua */ }
+  }, [])
+
+  const isMyFullLeaveOn = (ngay: string) => isKtvBlockedOnDate(myLeaves, ngay)
+
   // Khôi phục phiên đăng nhập từ cookie httpOnly (qua API /api/auth/me)
   useEffect(() => {
     const restoreSession = async () => {
@@ -242,6 +257,7 @@ export default function KtvMobileWeb() {
             setCurrentKtv(user)
             fetchKtvJobs()
             fetchReportData(selectedReportDate)
+            void fetchMyLeaves()
           }
         }
       } catch (err) {
@@ -249,7 +265,9 @@ export default function KtvMobileWeb() {
       }
     }
     restoreSession()
-  }, [fetchKtvJobs, fetchReportData, selectedReportDate])
+  }, [fetchKtvJobs, fetchReportData, fetchMyLeaves, selectedReportDate])
+
+  useRealtimeRefetch(LEAVE_TOPIC, LEAVE_EVENT, () => { void fetchMyLeaves() }, Boolean(currentKtv))
 
   // Hàng đợi offline: hiệu chỉnh đồng hồ + tự gửi lại thao tác khi có sóng.
   // Khi hàng đợi vừa rỗng (đồng bộ xong) -> tải lại để khớp trạng thái server.
@@ -420,6 +438,7 @@ export default function KtvMobileWeb() {
         const { data: user } = await res.json()
         setCurrentKtv(user)
         fetchKtvJobs()
+        void fetchMyLeaves()
         showNotification('success', `Chào mừng ${user.full_name} vào ca!`)
       } else {
         const err = await res.json()
@@ -442,8 +461,13 @@ export default function KtvMobileWeb() {
     window.location.href = '/'
   }
 
-  // Nhận việc: nếu việc chưa tới ngày (ngay > hôm nay) -> hỏi xác nhận để KTV khỏi lỡ tay
+  // Nhận việc: chặn nếu KTV đang nghỉ phép CẢ NGÀY (đã duyệt) vào ngày thực hiện của phiếu;
+  // nếu việc chưa tới ngày (ngay > hôm nay) -> hỏi xác nhận để KTV khỏi lỡ tay
   const requestClaim = (job: Job) => {
+    if (isMyFullLeaveOn(job.ngay)) {
+      showNotification('error', `Bạn đang nghỉ phép ngày ${formatDate(job.ngay)} — không thể nhận việc này.`)
+      return
+    }
     if (isFutureJob(job)) setClaimConfirm(job)
     else handleClaim(job.id)
   }
@@ -473,15 +497,20 @@ export default function KtvMobileWeb() {
   }
 
   // ===== CHUYỂN VIỆC KTV→KTV (lời mời) =====
-  // Mở picker: tải danh sách đồng nghiệp (KTV active, trừ mình) rồi hiện modal chọn người nhận.
+  // Mở picker: tải danh sách đồng nghiệp theo ĐÚNG ngày thực hiện của phiếu (để khóa người đang nghỉ cả ngày đó).
   const openTransfer = async (job: Job) => {
     setTransferTarget(job)
-    if (colleagues.length === 0) {
-      try {
-        const res = await fetch('/api/ktv/dong-nghiep')
-        const j = await res.json()
-        if (res.ok && j.data) setColleagues(j.data)
-      } catch { /* để rỗng, người dùng thấy "không có đồng nghiệp" */ }
+    setColleaguesLoading(true)
+    try {
+      const qs = job.ngay ? `?ngay=${encodeURIComponent(job.ngay)}` : ''
+      const res = await fetch(`/api/ktv/dong-nghiep${qs}`, { cache: 'no-store' })
+      const j = await res.json()
+      if (res.ok && j.data) setColleagues(j.data)
+      else setColleagues([])
+    } catch {
+      setColleagues([])
+    } finally {
+      setColleaguesLoading(false)
     }
   }
 
@@ -723,17 +752,26 @@ export default function KtvMobileWeb() {
       </div>
 
       {inPool && (
-        <Button
-          onClick={(e) => { e.stopPropagation(); requestClaim(job) }}
-          className={`w-full gap-2 h-10 text-sm rounded-lg ${
-            isFutureJob(job)
-              ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 shadow-none'
-              : 'bg-amber-500 hover:bg-amber-600 text-white'
-          }`}
-        >
-          <Hand className="w-4 h-4" />
-          {isFutureJob(job) ? `Nhận trước (${formatDate(job.ngay).slice(0, 5)})` : 'Nhận việc này'}
-        </Button>
+        isMyFullLeaveOn(job.ngay) ? (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full h-10 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-medium flex items-center justify-center gap-1.5 select-none"
+          >
+            <span>{`Bạn đang nghỉ ngày ${formatDate(job.ngay).slice(0, 5)} — chỉ xem`}</span>
+          </div>
+        ) : (
+          <Button
+            onClick={(e) => { e.stopPropagation(); requestClaim(job) }}
+            className={`w-full gap-2 h-10 text-sm rounded-lg ${
+              isFutureJob(job)
+                ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 shadow-none'
+                : 'bg-amber-500 hover:bg-amber-600 text-white'
+            }`}
+          >
+            <Hand className="w-4 h-4" />
+            {isFutureJob(job) ? `Nhận trước (${formatDate(job.ngay).slice(0, 5)})` : 'Nhận việc này'}
+          </Button>
+        )
       )}
     </div>
   )
@@ -982,6 +1020,13 @@ export default function KtvMobileWeb() {
                       className="space-y-4"
                       onClick={() => { if (upcomingOpen) setUpcomingOpen(false) }}
                     >
+                    {/* THÔNG BÁO ĐANG NGHỈ PHÉP HÔM NAY */}
+                    {isMyFullLeaveOn(vnTodayStr) && (
+                      <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs text-blue-800 leading-relaxed">
+                        <span className="font-semibold">Hôm nay bạn đang nghỉ phép</span> — bạn vẫn xem được danh sách công việc chung, nhưng nút <b>Nhận việc</b> cho ngày nghỉ đã được khóa để tránh bấm nhầm.
+                      </div>
+                    )}
+
                     {/* NHẮC: PHIẾU CỨNG CHƯA NỘP */}
                     {unreturned.length > 0 && (
                       <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
@@ -1026,9 +1071,13 @@ export default function KtvMobileWeb() {
                               <div className="text-slate-400">Model: {job.soct_khach_hang?.model || job.ma_may || 'N/A'}</div>
                             </div>
                             <div className="flex gap-2">
-                              <Button onClick={() => acceptInvite(job.id)} disabled={transferring}
-                                className="flex-1 bg-violet-600 hover:bg-violet-700 text-white gap-2 h-10 text-sm rounded-lg">
-                                <CheckCircle className="w-4 h-4" /> Nhận việc
+                              <Button
+                                onClick={() => acceptInvite(job.id)}
+                                disabled={transferring || isMyFullLeaveOn(job.ngay)}
+                                className="flex-1 bg-violet-600 hover:bg-violet-700 disabled:bg-slate-200 disabled:text-slate-500 text-white gap-2 h-10 text-sm rounded-lg"
+                              >
+                                <CheckCircle className="w-4 h-4" />
+                                {isMyFullLeaveOn(job.ngay) ? `Đang nghỉ (${formatDate(job.ngay).slice(0, 5)})` : 'Nhận việc'}
                               </Button>
                               <Button variant="outline" onClick={() => declineInvite(job.id)} disabled={transferring}
                                 className="border-red-200 text-red-600 hover:bg-red-50 h-10 text-sm rounded-lg px-3 shrink-0">
@@ -1487,12 +1536,18 @@ export default function KtvMobileWeb() {
                   <div className="pt-2 border-t border-slate-100 flex gap-2">
                     {/* Việc trong pool: nút nhận việc */}
                     {(!activeJob.ktv_id && !activeJob.ktv2_id) && (
-                      <Button
-                        onClick={() => requestClaim(activeJob)}
-                        className="w-full bg-amber-500 hover:bg-amber-600 text-white gap-2 h-11 text-sm rounded-lg"
-                      >
-                        <Hand className="w-4 h-4" /> Nhận việc này
-                      </Button>
+                      isMyFullLeaveOn(activeJob.ngay) ? (
+                        <div className="w-full h-11 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-medium flex items-center justify-center">
+                          {`Bạn đang nghỉ phép ngày ${formatDate(activeJob.ngay)} — không thể nhận việc`}
+                        </div>
+                      ) : (
+                        <Button
+                          onClick={() => requestClaim(activeJob)}
+                          className="w-full bg-amber-500 hover:bg-amber-600 text-white gap-2 h-11 text-sm rounded-lg"
+                        >
+                          <Hand className="w-4 h-4" /> Nhận việc này
+                        </Button>
+                      )
                     )}
 
                     {/* Việc của mình, đã nhận nhưng chưa bắt đầu (gồm cả dữ liệu cũ còn 'Chờ nhận') */}
@@ -1604,17 +1659,43 @@ export default function KtvMobileWeb() {
             </div>
             <p className="px-4 pt-3 text-xs text-slate-500">Gửi <b>lời mời</b> — đồng nghiệp phải bấm "Nhận" thì việc mới chuyển. Bạn vẫn giữ việc cho tới lúc đó.</p>
             <div className="p-3 overflow-y-auto flex-1 min-h-0 space-y-1.5">
-              {colleagues.length === 0 ? (
+              {colleaguesLoading ? (
+                <p className="text-sm text-slate-400 text-center py-6">Đang tải danh sách KTV…</p>
+              ) : colleagues.length === 0 ? (
                 <p className="text-sm text-slate-400 text-center py-6">Không có KTV nào khác đang hoạt động.</p>
-              ) : [...colleagues].sort((a, b) => Number(a.nghi) - Number(b.nghi)).map(c => (
+              ) : [...colleagues]
+                .sort((a, b) => {
+                  const r = (x: typeof a) => (x.blocked ? 2 : x.nghi ? 1 : 0)
+                  return r(a) - r(b)
+                })
+                .map(c => (
                 <button
                   key={c.id}
-                  disabled={transferring}
+                  disabled={transferring || Boolean(c.blocked)}
                   onClick={() => sendInvite(transferTarget, c.id, c.full_name)}
-                  className={`w-full text-left px-3 py-3 rounded-lg border text-sm font-medium disabled:opacity-50 flex items-center justify-between ${c.nghi ? 'border-slate-100 bg-slate-50 text-slate-400 hover:border-amber-200' : 'border-slate-200 text-slate-700 hover:border-violet-300 hover:bg-violet-50'}`}
+                  className={`w-full text-left px-3 py-3 rounded-lg border text-sm font-medium flex items-center justify-between ${
+                    c.blocked
+                      ? 'border-slate-100 bg-slate-50 text-slate-400 opacity-60 cursor-not-allowed'
+                      : c.nghi
+                        ? 'border-amber-200 bg-amber-50/40 text-slate-700 hover:border-amber-300'
+                        : 'border-slate-200 text-slate-700 hover:border-violet-300 hover:bg-violet-50'
+                  }`}
                 >
-                  <span className="flex items-center gap-2">{c.full_name}{c.nghi && <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-1.5 py-0.5">nghỉ hôm nay</span>}</span>
-                  <Send className={`w-4 h-4 ${c.nghi ? 'text-slate-300' : 'text-violet-400'}`} />
+                  <span className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <span className="truncate">{c.full_name}</span>
+                    {c.leaveLabel && (
+                      <span
+                        className={`text-[10px] font-semibold rounded-full px-2 py-0.5 border ${
+                          c.blocked
+                            ? 'text-slate-500 bg-slate-100 border-slate-200'
+                            : 'text-amber-700 bg-amber-50 border-amber-200'
+                        }`}
+                      >
+                        {c.leaveLabel}
+                      </span>
+                    )}
+                  </span>
+                  <Send className={`w-4 h-4 shrink-0 ${c.blocked ? 'text-slate-300' : 'text-violet-400'}`} />
                 </button>
               ))}
             </div>

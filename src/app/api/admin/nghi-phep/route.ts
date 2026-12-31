@@ -86,15 +86,34 @@ function normalizeRow(
   }
 }
 
-// GET: ?count=1 -> số đơn chờ duyệt (badge); ?today=1 -> người nghỉ hôm nay (giờ VN); mặc định -> { pending, all }
+// GET: ?ngay=YYYY-MM-DD -> danh sách nghỉ phủ ngày đó (cho dropdown giao việc);
+// ?count=1 -> số đơn chờ duyệt (badge); ?bell=1 -> người nghỉ hôm nay + đơn chờ duyệt; ?today=1 -> người nghỉ hôm nay; mặc định -> { pending, all }
 export async function GET(request: Request) {
   try {
+    const sp = new URL(request.url).searchParams
+
+    // Tra cứu lịch nghỉ của KTV theo 1 ngày cụ thể cho dropdown Giao việc (không trả lý do cá nhân).
+    const ngayParam = (sp.get('ngay') || '').trim()
+    if (ngayParam) {
+      const staffSession = await requireRole('admin', 'tech_admin', 'staff')
+      if (!staffSession) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(ngayParam)) {
+        return NextResponse.json({ error: 'Ngày không hợp lệ (YYYY-MM-DD)' }, { status: 400 })
+      }
+      const { data, error } = await supabaseAdmin
+        .from('soct_nghi_phep')
+        .select('user_id, tu_ngay, den_ngay, buoi, trang_thai')
+        .lte('tu_ngay', ngayParam)
+        .gte('den_ngay', ngayParam)
+        .in('trang_thai', ['cho_duyet', 'da_duyet'])
+      if (error) throw error
+      return NextResponse.json({ data: data || [] })
+    }
+
     const session = await requireTab('quan_ly', 'quan_ly.nghi_phep')
     if (!session) return NextResponse.json({ error: 'Không có quyền truy cập' }, { status: 401 })
 
-    const sp = new URL(request.url).searchParams
-
-    if (sp.get('count')) {
+    if (sp.has('count')) {
       const { count, error } = await supabaseAdmin
         .from('soct_nghi_phep')
         .select('id', { count: 'exact', head: true })
@@ -104,7 +123,7 @@ export async function GET(request: Request) {
     }
 
     // Gom dữ liệu chuông trong 1 request: người nghỉ HÔM NAY + toàn bộ đơn CHỜ DUYỆT (kể cả ngày tới).
-    if (sp.get('bell')) {
+    if (sp.has('bell')) {
       const today = todayIsoVN()
       const [todayRes, pendingRes] = await Promise.all([
         supabaseAdmin
@@ -137,7 +156,7 @@ export async function GET(request: Request) {
     }
 
     // Người nghỉ HÔM NAY (đã duyệt + chờ duyệt) — theo giờ VN (UTC+7), tránh lệch ngày 00h-07h trên Vercel UTC.
-    if (sp.get('today')) {
+    if (sp.has('today')) {
       const today = todayIsoVN()
       const { data, error } = await supabaseAdmin
         .from('soct_nghi_phep')

@@ -129,3 +129,86 @@ export function canApproveLeave(
   if (!sessionId || !assignedApproverId) return false
   return sessionId === assignedApproverId
 }
+
+export interface KtvLeaveLite {
+  user_id?: string | null
+  tu_ngay: string
+  den_ngay: string
+  buoi: Buoi | string
+  trang_thai: TrangThaiNghi | string
+}
+
+export type KtvLeaveStatus = 'none' | 'pending' | 'approved_half' | 'approved_full'
+
+export interface KtvLeaveEval {
+  status: KtvLeaveStatus
+  /** true khi nghỉ CẢ NGÀY đã duyệt (hoặc duyệt cả sáng + chiều cùng ngày) -> loại khỏi dropdown & khóa nhận việc */
+  blocked: boolean
+  buoi?: Buoi
+  label: string
+}
+
+/**
+ * Đánh giá trạng thái nghỉ phép của KTV vào đúng ngày `ngay` (YYYY-MM-DD):
+ * - Đã duyệt cả ngày (hoặc duyệt cả sáng + chiều cùng ngày) -> `approved_full` (blocked = true)
+ * - Đã duyệt nửa ngày (sáng / chiều) -> `approved_half` (blocked = false, gắn nhãn cảnh báo)
+ * - Chờ duyệt -> `pending` (blocked = false, gắn chú thích)
+ * - Từ chối / không có -> `none`
+ */
+export function evaluateKtvLeaveOnDate(
+  leaves: KtvLeaveLite[],
+  ngay: string,
+  userId?: string,
+): KtvLeaveEval {
+  if (!ngay || !YMD_RE.test(ngay) || !Array.isArray(leaves) || leaves.length === 0) {
+    return { status: 'none', blocked: false, label: '' }
+  }
+  const matched = leaves.filter(
+    (l) =>
+      (!userId || l.user_id === userId) &&
+      (l.trang_thai === 'da_duyet' || l.trang_thai === 'cho_duyet') &&
+      l.tu_ngay <= ngay &&
+      l.den_ngay >= ngay
+  )
+  if (matched.length === 0) return { status: 'none', blocked: false, label: '' }
+
+  const approved = matched.filter((l) => l.trang_thai === 'da_duyet')
+  const hasApprovedFull =
+    approved.some((l) => l.buoi === 'ca_ngay') ||
+    (approved.some((l) => l.buoi === 'sang') && approved.some((l) => l.buoi === 'chieu'))
+  if (hasApprovedFull) {
+    return { status: 'approved_full', blocked: true, buoi: 'ca_ngay', label: 'Nghỉ cả ngày' }
+  }
+
+  const approvedHalf = approved.find((l) => l.buoi === 'sang' || l.buoi === 'chieu')
+  if (approvedHalf) {
+    const b: Buoi = approvedHalf.buoi === 'sang' ? 'sang' : 'chieu'
+    return {
+      status: 'approved_half',
+      blocked: false,
+      buoi: b,
+      label: b === 'sang' ? 'Nghỉ sáng' : 'Nghỉ chiều',
+    }
+  }
+
+  const pending = matched.find((l) => l.trang_thai === 'cho_duyet')
+  if (pending) {
+    const b: Buoi = pending.buoi === 'sang' ? 'sang' : pending.buoi === 'chieu' ? 'chieu' : 'ca_ngay'
+    return {
+      status: 'pending',
+      blocked: false,
+      buoi: b,
+      label: b === 'sang' ? 'Chờ duyệt nghỉ sáng' : b === 'chieu' ? 'Chờ duyệt nghỉ chiều' : 'Chờ duyệt nghỉ',
+    }
+  }
+
+  return { status: 'none', blocked: false, label: '' }
+}
+
+export function isKtvBlockedOnDate(
+  leaves: KtvLeaveLite[],
+  ngay: string,
+  userId?: string,
+): boolean {
+  return evaluateKtvLeaveOnDate(leaves, ngay, userId).blocked
+}

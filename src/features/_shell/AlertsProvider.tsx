@@ -142,7 +142,7 @@ export function BellAlertsProvider({ children }: { children: React.ReactNode }) 
     if (!user) return
     // 1 request gộp: người nghỉ HÔM NAY + toàn bộ đơn CHỜ DUYỆT (kể cả ngày tới).
     if (subVisible('quan_ly', 'nghi_phep')) {
-      getJson('/api/admin/nghi-phep?bell', { today: [], pending: [] }).then(j => {
+      getJson('/api/admin/nghi-phep?bell=1', { today: [], pending: [] }).then(j => {
         setLeaveToday((j.today || []) as LeaveRow[])
         setLeavePending((j.pending || []) as LeaveRow[])
       })

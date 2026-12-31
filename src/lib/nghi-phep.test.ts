@@ -7,6 +7,8 @@ import {
   isLeaveOverlapping,
   computeChamcongSyncSinceDate,
   canApproveLeave,
+  evaluateKtvLeaveOnDate,
+  isKtvBlockedOnDate,
 } from './nghi-phep'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -153,5 +155,56 @@ describe('canApproveLeave — phân quyền duyệt nghỉ phép theo danh sách
     expect(canApproveLeave('tech_admin', '', 'u-ta-1')).toBe(false)
     expect(canApproveLeave('staff', 'u-staff', 'u-ta-1')).toBe(false)
     expect(canApproveLeave('staff', 'u-staff', null)).toBe(false)
+  })
+})
+
+describe('evaluateKtvLeaveOnDate — chặn giao/nhận việc đúng ngày nghỉ', () => {
+  const sample = [
+    { user_id: 'ktv-1', tu_ngay: '2026-12-30', den_ngay: '2026-12-31', buoi: 'ca_ngay', trang_thai: 'da_duyet' },
+    { user_id: 'ktv-2', tu_ngay: '2026-12-31', den_ngay: '2026-12-31', buoi: 'sang', trang_thai: 'da_duyet' },
+    { user_id: 'ktv-3', tu_ngay: '2026-12-31', den_ngay: '2026-12-31', buoi: 'ca_ngay', trang_thai: 'cho_duyet' },
+    { user_id: 'ktv-4', tu_ngay: '2026-12-31', den_ngay: '2026-12-31', buoi: 'ca_ngay', trang_thai: 'tu_choi' },
+    { user_id: 'ktv-5', tu_ngay: '2026-12-31', den_ngay: '2026-12-31', buoi: 'sang', trang_thai: 'da_duyet' },
+    { user_id: 'ktv-5', tu_ngay: '2026-12-31', den_ngay: '2026-12-31', buoi: 'chieu', trang_thai: 'da_duyet' },
+  ]
+
+  it('đã duyệt cả ngày -> blocked = true đúng ngày nằm trong khoảng, ngày khác không bị chặn', () => {
+    expect(evaluateKtvLeaveOnDate(sample, '2026-12-31', 'ktv-1')).toEqual({
+      status: 'approved_full',
+      blocked: true,
+      buoi: 'ca_ngay',
+      label: 'Nghỉ cả ngày',
+    })
+    expect(isKtvBlockedOnDate(sample, '2027-01-02', 'ktv-1')).toBe(false)
+  })
+
+  it('duyệt cả sáng + chiều trong cùng ngày -> coi là nghỉ cả ngày (blocked = true)', () => {
+    expect(isKtvBlockedOnDate(sample, '2026-12-31', 'ktv-5')).toBe(true)
+  })
+
+  it('đã duyệt nửa buổi -> không chặn, gắn nhãn Nghỉ sáng / Nghỉ chiều', () => {
+    expect(evaluateKtvLeaveOnDate(sample, '2026-12-31', 'ktv-2')).toEqual({
+      status: 'approved_half',
+      blocked: false,
+      buoi: 'sang',
+      label: 'Nghỉ sáng',
+    })
+  })
+
+  it('đơn chờ duyệt -> không chặn, gắn chú thích Chờ duyệt nghỉ', () => {
+    expect(evaluateKtvLeaveOnDate(sample, '2026-12-31', 'ktv-3')).toEqual({
+      status: 'pending',
+      blocked: false,
+      buoi: 'ca_ngay',
+      label: 'Chờ duyệt nghỉ',
+    })
+  })
+
+  it('đơn đã từ chối -> none', () => {
+    expect(evaluateKtvLeaveOnDate(sample, '2026-12-31', 'ktv-4')).toEqual({
+      status: 'none',
+      blocked: false,
+      label: '',
+    })
   })
 })

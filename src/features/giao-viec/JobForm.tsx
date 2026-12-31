@@ -16,6 +16,7 @@ import { emptyForm, emptyVatTu, todayVN, LOAI_CV_CAN_VAT_TU, RENTAL_LOAI_HD, typ
 import { useSession } from '@/features/_shell/SessionProvider'
 import { parsePhuongTienList, ptMacDinh, splitGhiChu, composeGhiChu, kmZero as kmZeroFn, PHUONG_TIEN_CFG_KEY } from '@/lib/km-rule'
 import { resolveDefaultVat } from '@/lib/vat-config'
+import { evaluateKtvLeaveOnDate, type KtvLeaveLite } from '@/lib/nghi-phep'
 
 type GdVtFlat = {
   gdId: string
@@ -104,15 +105,52 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
   const [khoAdd, setKhoAdd] = useState<{ items: { ma_hang: string; ten_hang: string }[] } | null>(null)
   const [khoAdding, setKhoAdding] = useState(false)
 
-  const techs = useMemo(
-    () =>
-      users.filter(
+  // Lịch nghỉ của KTV theo ngày đang chọn trên phiếu (form.ngay):
+  // - Nghỉ cả ngày (đã duyệt): loại khỏi dropdown (chỉ giữ lại nếu đang Sửa phiếu đã gán sẵn người đó)
+  // - Nghỉ nửa ngày (sáng/chiều) hoặc Chờ duyệt: giữ ở cuối dropdown kèm nhãn cảnh báo
+  const [leavesOnDate, setLeavesOnDate] = useState<KtvLeaveLite[]>([])
+  useEffect(() => {
+    const d = (form.ngay || '').trim()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { setLeavesOnDate([]); return }
+    let alive = true
+    fetch(`/api/admin/nghi-phep?ngay=${encodeURIComponent(d)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j) => {
+        if (!alive) return
+        const rows = Array.isArray(j?.data) ? (j.data as KtvLeaveLite[]) : []
+        setLeavesOnDate(rows)
+        if (!editing) {
+          setForm((prev) => {
+            const b1 = prev.ktv_id && evaluateKtvLeaveOnDate(rows, d, prev.ktv_id).blocked
+            const b2 = prev.ktv2_id && evaluateKtvLeaveOnDate(rows, d, prev.ktv2_id).blocked
+            if (!b1 && !b2) return prev
+            return { ...prev, ktv_id: b1 ? '' : prev.ktv_id, ktv2_id: b2 ? '' : prev.ktv2_id }
+          })
+        }
+      })
+      .catch(() => { if (alive) setLeavesOnDate([]) })
+    return () => { alive = false }
+  }, [form.ngay, editing])
+
+  const techOptions = useMemo(() => {
+    const rank = (status: string) =>
+      status === 'none' ? 0 : status === 'pending' ? 1 : status === 'approved_half' ? 2 : 3
+    return users
+      .filter(
         (u) =>
           u.role === 'ktv' &&
           (u.is_active !== false || u.id === form.ktv_id || u.id === form.ktv2_id)
-      ),
-    [users, form.ktv_id, form.ktv2_id]
-  )
+      )
+      .map((u) => ({
+        user: u,
+        leave: evaluateKtvLeaveOnDate(leavesOnDate, form.ngay, u.id),
+      }))
+      .filter(
+        ({ user: u, leave }) =>
+          !leave.blocked || u.id === form.ktv_id || u.id === form.ktv2_id
+      )
+      .sort((a, b) => rank(a.leave.status) - rank(b.leave.status))
+  }, [users, leavesOnDate, form.ngay, form.ktv_id, form.ktv2_id])
   const set = <K extends keyof JForm>(k: K, v: JForm[K]) => setForm(prev => ({ ...prev, [k]: v }))
 
   // Mã máy LÀ CHÍNH.
@@ -502,12 +540,22 @@ export function JobFormModal({ editingJob, onClose, onSaved, notify, customers, 
             <div className="space-y-1.5 lg:col-span-1"><label className={lbl}>Ngày</label><DateField value={form.ngay} onChange={v => set('ngay', v)} heightClass="h-10" className="w-full" /></div>
             <div className="space-y-1.5 lg:col-span-2"><label className={lbl}>Kỹ thuật viên (chính)</label>
               <select className={inp} value={form.ktv_id} onChange={e => { const v = e.target.value; setForm(p => ({ ...p, ktv_id: v, ktv2_id: p.ktv2_id === v ? '' : p.ktv2_id })) }}>
-                <option value="">-- Chưa giao --</option>{techs.map(u => <option key={u.id} value={u.id}>{u.full_name}{u.is_active === false ? ' (Ngừng)' : ''}</option>)}
+                <option value="">-- Chưa giao --</option>
+                {techOptions.map(({ user: u, leave }) => (
+                  <option key={u.id} value={u.id}>
+                    {u.full_name}{u.is_active === false ? ' (Ngừng)' : ''}{leave.label ? ` (${leave.label})` : ''}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="space-y-1.5 lg:col-span-2"><label className={lbl}>Kỹ thuật viên (kèm)</label>
               <select className={inp} value={form.ktv2_id} onChange={e => set('ktv2_id', e.target.value)}>
-                <option value="">— Không —</option>{techs.filter(u => u.id !== form.ktv_id).map(u => <option key={u.id} value={u.id}>{u.full_name}{u.is_active === false ? ' (Ngừng)' : ''}</option>)}
+                <option value="">— Không —</option>
+                {techOptions.filter(({ user: u }) => u.id !== form.ktv_id).map(({ user: u, leave }) => (
+                  <option key={u.id} value={u.id}>
+                    {u.full_name}{u.is_active === false ? ' (Ngừng)' : ''}{leave.label ? ` (${leave.label})` : ''}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

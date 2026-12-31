@@ -11,6 +11,19 @@ import { sendTelegramMessage, editTelegramMessageText } from '@/lib/telegram'
 import { laLoaiPhucVuCSKH, syncCskhFromPhieu } from '@/lib/cskh'
 import { normReport } from '@/lib/report'
 import { ensureVatTuSnapshot } from '@/lib/vat-tu-snapshot'
+import { isKtvBlockedOnDate, type KtvLeaveLite } from '@/lib/nghi-phep'
+
+async function isKtvOnApprovedFullLeave(userId: string, ngay: string | null | undefined): Promise<boolean> {
+  if (!userId || !ngay || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) return false
+  const { data } = await supabaseAdmin
+    .from('soct_nghi_phep')
+    .select('user_id, tu_ngay, den_ngay, buoi, trang_thai')
+    .eq('user_id', userId)
+    .eq('trang_thai', 'da_duyet')
+    .lte('tu_ngay', ngay)
+    .gte('den_ngay', ngay)
+  return isKtvBlockedOnDate((data || []) as KtvLeaveLite[], ngay, userId)
+}
 
 // Giao mực / Thay vật tư BẮT BUỘC có Số phiếu + ít nhất 1 vật tư (loại khác thì không).
 // Chặn ở server để gọi API trực tiếp cũng không lọt. Trả chuỗi lỗi hoặc null.
@@ -907,8 +920,24 @@ export async function PUT(request: Request) {
     }
 
     // KTV nhận việc từ pool: chỉ nhận được nếu việc còn trống (atomic, chống tranh chấp)
+    // Chặn cứng nếu KTV đang nghỉ phép CẢ NGÀY (đã duyệt) vào ngày thực hiện của phiếu.
     // Nhận việc -> chuyển 'Chờ nhận' sang 'Đã nhận' (chưa di chuyển nên chưa Đang làm)
     if (session.role === 'ktv' && claim === true) {
+      const { data: targetJob } = await supabaseAdmin
+        .from('soct_cong_viec')
+        .select('id, ngay, ktv_id')
+        .eq('id', id)
+        .maybeSingle()
+      if (!targetJob || targetJob.ktv_id) {
+        return NextResponse.json({ error: 'Việc này đã có người nhận hoặc không tồn tại' }, { status: 409 })
+      }
+      if (await isKtvOnApprovedFullLeave(session.id, targetJob.ngay)) {
+        return NextResponse.json(
+          { error: `Bạn đang nghỉ phép ngày ${fmtDate(targetJob.ngay)} — không thể nhận việc này.` },
+          { status: 409 }
+        )
+      }
+
       const { data, error } = await supabaseAdmin
         .from('soct_cong_viec')
         // telegram_sent=true: webhook DB không bắn DM thừa cho chính KTV vừa tự bấm nhận.
@@ -1101,6 +1130,12 @@ export async function PUT(request: Request) {
       if (cur.ket_qua !== 'Đã nhận') return NextResponse.json({ error: 'Chỉ chuyển khi việc còn ở "Đã nhận" (chưa bắt đầu).' }, { status: 409 })
       const { data: target } = await supabaseAdmin.from('soct_users').select('id, full_name, telegram_id, role, is_active').eq('id', targetId).single()
       if (!target || target.role !== 'ktv' || target.is_active === false) return NextResponse.json({ error: 'KTV nhận không hợp lệ.' }, { status: 400 })
+      if (await isKtvOnApprovedFullLeave(targetId, cur.ngay)) {
+        return NextResponse.json(
+          { error: `${target.full_name} đang nghỉ phép ngày ${fmtDate(cur.ngay)} — không thể chuyển việc.` },
+          { status: 409 }
+        )
+      }
 
       const { error } = await supabaseAdmin.from('soct_cong_viec')
         .update({ moi_ktv_id: targetId, moi_boi: session.id, moi_luc: new Date().toISOString() }).eq('id', id)
@@ -1130,6 +1165,12 @@ export async function PUT(request: Request) {
       if (!cur) return NextResponse.json({ error: 'Không tìm thấy việc' }, { status: 404 })
       if (cur.moi_ktv_id !== session.id) return NextResponse.json({ error: 'Lời mời không dành cho bạn hoặc đã bị thu hồi.' }, { status: 409 })
       if (cur.ket_qua !== 'Đã nhận') return NextResponse.json({ error: 'Việc đã đổi trạng thái — không nhận chuyển được nữa.' }, { status: 409 })
+      if (await isKtvOnApprovedFullLeave(session.id, cur.ngay)) {
+        return NextResponse.json(
+          { error: `Bạn đang nghỉ phép ngày ${fmtDate(cur.ngay)} — không thể nhận việc chuyển.` },
+          { status: 409 }
+        )
+      }
       const fromId = cur.moi_boi
 
       const { error } = await supabaseAdmin.from('soct_cong_viec').update({
